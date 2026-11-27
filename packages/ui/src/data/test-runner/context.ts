@@ -30,6 +30,8 @@ export type TestRunnerContext = {
   filters: TestFilters;
   /** Tri-state expand-all: true (all open), false (all closed), null (default). */
   expandAll: boolean | null;
+  /** The tree nodes that close once they pass (see TestRunnerProps.collapseOnPass). */
+  collapseOnPass?: ((node: Test) => boolean) | undefined;
   /** In-flight action flags driving button disabled/spinner states. */
   busy: { rerun?: boolean; stop?: boolean };
   /** "tree" (tree beside detail, the default when absent) or "list" (one row per test, detail beneath). */

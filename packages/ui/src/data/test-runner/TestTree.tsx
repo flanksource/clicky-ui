@@ -42,6 +42,7 @@ export function TestTree({ className, actions }: { className?: string; actions?:
       expandAll={runner.expandAll}
       onExpandAllChange={runner.onExpandAllChange}
       defaultOpen={(node, depth) => depth < 1 || hasFailed(node)}
+      {...(runner.collapseOnPass ? { collapseWhen: (node: Test) => runner.collapseOnPass!(node) && testStatus(node) === "passed" } : {})}
       showSearch
       searchLabel="Filter tests"
       getSearchText={(node) => `${node.name} ${node.framework ?? ""}`}

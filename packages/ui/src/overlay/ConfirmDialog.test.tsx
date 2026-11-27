@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useState } from "react";
-import { ConfirmDialog, type ConfirmOptions } from "./ConfirmDialog";
+import { ConfirmDialog, type ConfirmDialogProps, type ConfirmOptions } from "./ConfirmDialog";
 import { useConfirm, useConfirmMemory } from "./useConfirm";
 import { forgetConfirm, isConfirmRemembered } from "./confirmMemory";
 
@@ -116,6 +116,53 @@ describe("useConfirmMemory", () => {
     window.localStorage.setItem("clicky-ui:confirm:undefined", "confirmed");
     const { result } = renderHook(() => useConfirmMemory(undefined));
     expect(result.current.remembered).toBe(false);
+  });
+});
+
+describe("ConfirmDialog pending and error", () => {
+  const dialog = (extra: Partial<ConfirmDialogProps> = {}) => {
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    render(<ConfirmDialog open title="Delete group?" confirmLabel="Delete" variant="destructive" onConfirm={onConfirm} onCancel={onCancel} {...extra} />);
+    return { onConfirm, onCancel };
+  };
+
+  it("leaves the confirm button live and unmarked when nothing is pending", () => {
+    const { onConfirm } = dialog();
+    const confirm = screen.getByRole("button", { name: "Delete" });
+    expect(confirm).toBeEnabled();
+    expect(confirm).not.toHaveAttribute("aria-busy");
+    fireEvent.click(confirm);
+    expect(onConfirm).toHaveBeenCalledOnce();
+  });
+
+  it("disables and marks the confirm button busy while pending, so it cannot fire twice", () => {
+    const { onConfirm } = dialog({ pending: true });
+    const confirm = screen.getByRole("button", { name: /Delete/ });
+    expect(confirm).toBeDisabled();
+    expect(confirm).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(confirm);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("keeps Cancel and Escape available while pending, as the library's other submit dialogs do", () => {
+    const { onCancel } = dialog({ pending: true });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onCancel).toHaveBeenCalledTimes(2);
+  });
+
+  it("announces a server refusal as an alert, separate from the warning callout", () => {
+    dialog({ warning: "Deletes every member.", error: "409: group is in use" });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("409: group is in use");
+    expect(alert).toHaveAttribute("data-slot", "modal-error");
+    expect(screen.getByText("Deletes every member.").closest('[role="alert"]')).toBeNull();
+  });
+
+  it("renders no alert without an error", () => {
+    dialog({ warning: "Deletes every member." });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

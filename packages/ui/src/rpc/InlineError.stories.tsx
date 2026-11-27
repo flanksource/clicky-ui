@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, within } from "storybook/test";
 import { InlineError } from "./InlineError";
 
 const httpError = Object.assign(new Error("request failed: 500 Internal Server Error"), {
@@ -37,6 +38,30 @@ export const WithRequestDetails: Story = {
 
 export const MessageOnly: Story = {
   args: { title: "Something went wrong", error: new Error("network timeout after 30s") },
+  render: (args) => (
+    <div className="max-w-lg">
+      <InlineError {...args} />
+    </div>
+  ),
+};
+
+export const WithRetry: Story = {
+  args: { title: "Failed to load widgets", error: httpError, onRetry: () => {} },
+  render: (args) => (
+    <div className="max-w-lg">
+      <InlineError {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    // The title and message are the alert; Retry sits beside it, so its label changing is not announced again.
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Failed to load widgets");
+    await expect(canvas.getByRole("alert")).not.toContainElement(canvas.getByRole("button", { name: "Retry" }));
+  },
+};
+
+export const Retrying: Story = {
+  args: { title: "Failed to load widgets", error: httpError, onRetry: () => {}, retrying: true },
   render: (args) => (
     <div className="max-w-lg">
       <InlineError {...args} />

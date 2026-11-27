@@ -399,19 +399,18 @@ export function SchemaActionForm({
     <div className="flex items-center justify-end gap-2">
       {footerActions?.({ value, action, canSubmit })}
       {target ? (
+        // The split button chooses where the form saves, so it reads as a save
+        // regardless of the action's own label: Save keeps the current target,
+        // the menu offers "Save to" each of the others.
         <SplitButton
-          label={
-            isSubmitting
-              ? "Saving…"
-              : `${submitLabel} to ${target.label(target.current)}`
-          }
+          label={isSubmitting ? "Saving…" : "Save"}
           onClick={() => void handleSubmit()}
           disabled={isSubmitting || !canSubmit}
           title="Choose where to save"
           items={target.choices
             .filter((choice) => choice !== target.current)
             .map((choice) => ({
-              label: `${submitLabel} to ${target.label(choice)}`,
+              label: `Save to ${target.label(choice)}`,
               onSelect: () => {
                 setValue((draft) => ({ ...draft, [target.name]: choice }));
                 void handleSubmit({ [target.name]: choice });

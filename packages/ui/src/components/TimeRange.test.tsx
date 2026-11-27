@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
-import { TimeRange } from "./TimeRange";
+import { TimeRange, type TimeRangeProps } from "./TimeRange";
 
 describe("TimeRange", () => {
   it("renders an icon-only trigger that names the current range when compact", () => {
@@ -275,5 +275,379 @@ describe("TimeRange", () => {
     fireEvent.click(screen.getByRole("button", { name: /today/i }));
 
     expect(onApply).toHaveBeenCalledWith("2026-05-05", "2026-05-05");
+  });
+
+  // Every case names its zone explicitly so none depends on the machine's zone. Europe/Berlin is
+  // UTC+1 in winter (CET) and UTC+2 in summer (CEST); DST ends 2026-10-25 03:00 local (01:00Z).
+  describe("absolute values in the selected time zone", () => {
+    function openWith(from: string, timeZone = "Europe/Berlin") {
+      const onApply = vi.fn();
+      render(
+        <TimeRange
+          from={from}
+          to="now"
+          onApply={onApply}
+          timeEnabled
+          timeZone={timeZone}
+          timeZones={["Europe/Berlin", "UTC", "Asia/Kolkata"]}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: /time range filter/i }));
+      return onApply;
+    }
+    const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+    const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    it("shows a Z instant as wall time in the selected zone, not as its UTC digits", () => {
+      openWith("2026-10-27T12:00:00.000Z");
+      expect(field("Time range from").value).toBe("2026-10-27");
+      expect(field("Time range from time").value).toBe("13:00");
+    });
+
+    it("shows a numeric-offset instant as wall time in the selected zone", () => {
+      openWith("2026-10-27T12:00:00+05:00");
+      expect(field("Time range from time").value).toBe("08:00");
+    });
+
+    it("uses the summer offset for a summer instant", () => {
+      openWith("2026-07-01T12:00:00Z");
+      expect(field("Time range from time").value).toBe("14:00");
+    });
+
+    it("rolls the displayed date over when the zone is past midnight", () => {
+      openWith("2026-10-27T23:30:00Z");
+      expect(field("Time range from").value).toBe("2026-10-28");
+      expect(field("Time range from time").value).toBe("00:30");
+    });
+
+    it("re-applies the original instant untouched, keeping its seconds and milliseconds", () => {
+      const onApply = openWith("2026-10-27T12:00:30.500Z");
+      apply();
+      expect(onApply).toHaveBeenCalledWith("2026-10-27T12:00:30.500Z", "now");
+    });
+
+    it("sends the intended instant when the time is edited: 13:00 to 13:30 in Berlin is 12:30Z", () => {
+      const onApply = openWith("2026-10-27T12:00:00.000Z");
+      fireEvent.change(field("Time range from time"), { target: { value: "13:30" } });
+      apply();
+      expect(onApply).toHaveBeenCalledWith("2026-10-27T13:30:00+01:00", "now");
+      expect(new Date(onApply.mock.calls[0]![0]).toISOString()).toBe("2026-10-27T12:30:00.000Z");
+    });
+
+    it("sends the intended instant when the date is edited", () => {
+      const onApply = openWith("2026-10-27T12:00:00.000Z");
+      fireEvent.change(field("Time range from"), { target: { value: "2026-07-01" } });
+      apply();
+      expect(onApply).toHaveBeenCalledWith("2026-07-01T13:00:00+02:00", "now");
+    });
+
+    it("re-displays the same instant when the zone selector changes, and still re-applies it untouched", () => {
+      const onApply = openWith("2026-10-27T12:00:00.000Z");
+      fireEvent.change(screen.getByLabelText("Time range timezone"), { target: { value: "Asia/Kolkata" } });
+      expect(field("Time range from time").value).toBe("17:30");
+      apply();
+      expect(onApply).toHaveBeenCalledWith("2026-10-27T12:00:00.000Z", "now");
+    });
+
+    it("encodes local midnight with the correct offset", () => {
+      const onApply = openWith("2026-10-27T12:00:00.000Z");
+      fireEvent.change(field("Time range from time"), { target: { value: "00:00" } });
+      apply();
+      expect(onApply).toHaveBeenCalledWith("2026-10-27T00:00:00+01:00", "now");
+    });
+
+    it("encodes a wall time before the autumn DST change with the summer offset", () => {
+      const onApply = openWith("2026-10-24T12:00:00.000Z");
+      fireEvent.change(field("Time range from"), { target: { value: "2026-10-25" } });
+      fireEvent.change(field("Time range from time"), { target: { value: "01:30" } });
+      apply();
+      expect(onApply).toHaveBeenCalledWith("2026-10-25T01:30:00+02:00", "now");
+    });
+
+    it("shows the trigger label as wall time in the selected zone, not the raw string", () => {
+      render(
+        <TimeRange
+          from="2026-10-27T12:00:00.000Z"
+          to="2026-10-27T14:30:00+00:00"
+          onApply={vi.fn()}
+          timeEnabled
+          timeZone="Europe/Berlin"
+        />,
+      );
+      expect(screen.getByRole("button", { name: /time range filter/i })).toHaveTextContent("2026-10-27 13:00 -> 2026-10-27 15:30");
+    });
+
+    it("shows an absolute start against now in the selected zone, and relative values as typed", () => {
+      const { rerender } = render(<TimeRange from="2026-07-01T12:00:00Z" to="now" onApply={vi.fn()} timeEnabled timeZone="Asia/Kolkata" />);
+      expect(screen.getByRole("button", { name: /time range filter/i })).toHaveTextContent("2026-07-01 17:30");
+      rerender(<TimeRange from="now-90m" to="now" onApply={vi.fn()} timeEnabled timeZone="Asia/Kolkata" />);
+      expect(screen.getByRole("button", { name: /time range filter/i })).toHaveTextContent("now-90m");
+    });
+
+    it("keeps the raw label when time fields (and so a zone) are not enabled", () => {
+      render(<TimeRange from="2026-10-27T12:00:00.000Z" to="now" onApply={vi.fn()} />);
+      expect(screen.getByRole("button", { name: /time range filter/i })).toHaveTextContent("2026-10-27T12:00:00.000Z");
+    });
+
+    it("leaves a typed wall time in the zone it was entered in", () => {
+      const onApply = openWith("");
+      fireEvent.change(field("Time range from"), { target: { value: "2026-10-27" } });
+      fireEvent.change(field("Time range from time"), { target: { value: "09:15" } });
+      apply();
+      expect(onApply).toHaveBeenCalledWith("2026-10-27T09:15:00+01:00", "now");
+    });
+  });
+
+  describe("a date picked without a time", () => {
+    function pick(date: string, timeZone: string, props: Partial<TimeRangeProps> = {}) {
+      const onApply = vi.fn();
+      render(<TimeRange from="" to="now" onApply={onApply} timeEnabled timeZone={timeZone} timeZones={[timeZone, "UTC"]} {...props} />);
+      const label = props.label ?? "Time range";
+      fireEvent.click(screen.getByRole("button", { name: `${label} filter` }));
+      fireEvent.change(screen.getByLabelText(`${label} from`), { target: { value: date } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      return onApply;
+    }
+
+    it.each([
+      ["a winter day in Berlin", "2026-10-27", "Europe/Berlin", "+01:00"],
+      ["the autumn DST change day in Berlin, whose midnight is still summer time", "2026-10-25", "Europe/Berlin", "+02:00"],
+      ["the spring DST change day in Berlin, whose midnight is still winter time", "2026-03-29", "Europe/Berlin", "+01:00"],
+      ["the spring DST change day in New York", "2026-03-08", "America/New_York", "-05:00"],
+      ["the autumn DST change day in New York", "2026-11-01", "America/New_York", "-04:00"],
+      ["a half-hour zone", "2026-10-27", "Asia/Kolkata", "+05:30"],
+    ])("startOnly: the start means midnight in the selected zone on %s", (_name, date, zone, offset) => {
+      expect(pick(date, zone, { startOnly: true })).toHaveBeenCalledWith(`${date}T00:00:00${offset}`, "now");
+    });
+
+    it.each([
+      ["a winter day in Berlin", "2026-10-27", "Europe/Berlin"],
+      ["the spring DST change day in New York", "2026-03-08", "America/New_York"],
+    ])("without startOnly a bare start stays a bare date on %s", (_name, date, zone) => {
+      expect(pick(date, zone)).toHaveBeenCalledWith(date, "now");
+    });
+
+    it("keeps a same-day range as two bare dates, so it still spans the whole day", () => {
+      const onApply = vi.fn();
+      render(<TimeRange from="" to="" onApply={onApply} timeEnabled timeZone="Europe/Berlin" />);
+      fireEvent.click(screen.getByRole("button", { name: /time range filter/i }));
+      fireEvent.change(screen.getByLabelText("Time range from"), { target: { value: "2026-10-27" } });
+      fireEvent.change(screen.getByLabelText("Time range to"), { target: { value: "2026-10-27" } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      expect(onApply).toHaveBeenCalledExactlyOnceWith("2026-10-27", "2026-10-27");
+    });
+
+    it("keeps a bare end date bare so a server that rounds it up keeps the last day", () => {
+      const onApply = vi.fn();
+      render(<TimeRange from="now-7d" to="" onApply={onApply} timeEnabled timeZone="Europe/Berlin" />);
+      fireEvent.click(screen.getByRole("button", { name: /time range filter/i }));
+      fireEvent.change(screen.getByLabelText("Time range to"), { target: { value: "2026-10-27" } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      expect(onApply).toHaveBeenCalledExactlyOnceWith("now-7d", "2026-10-27");
+    });
+
+    it("keeps a bare-date preset highlighted and applies it untouched", () => {
+      const onApply = vi.fn();
+      render(
+        <TimeRange
+          from="2026-10-27"
+          to="2026-10-27"
+          onApply={onApply}
+          timeEnabled
+          timeZone="Europe/Berlin"
+          chipRows={[{ id: "day", label: "Day", chips: [{ token: "2026-10-27", label: "27 Oct", to: "2026-10-27" }] }]}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: /time range filter/i }));
+      const chip = screen.getByRole("button", { name: "2026-10-27" });
+      expect(chip).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(chip);
+      expect(onApply).toHaveBeenCalledExactlyOnceWith("2026-10-27", "2026-10-27");
+    });
+
+    it("means the same midnight when the date comes from the native calendar picker (startOnly)", () => {
+      const onApply = vi.fn();
+      render(<TimeRange startOnly from="" to="now" onApply={onApply} timeEnabled timeZone="Europe/Berlin" />);
+      fireEvent.click(screen.getByRole("button", { name: /time range filter/i }));
+      fireEvent.change(document.querySelector('input[type="date"]') as HTMLInputElement, { target: { value: "2026-10-27" } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      expect(onApply).toHaveBeenCalledWith("2026-10-27T00:00:00+01:00", "now");
+      // The instant is the zone's midnight, not UTC midnight.
+      expect(new Date(onApply.mock.calls[0]![0]).toISOString()).toBe("2026-10-26T23:00:00.000Z");
+    });
+
+    it("uses the zone chosen in the selector, not only the prop (startOnly)", () => {
+      const onApply = vi.fn();
+      render(<TimeRange startOnly from="" to="now" onApply={onApply} timeEnabled timeZone="UTC" timeZones={["UTC", "Asia/Kolkata"]} />);
+      fireEvent.click(screen.getByRole("button", { name: /time range filter/i }));
+      fireEvent.change(screen.getByLabelText("Time range timezone"), { target: { value: "Asia/Kolkata" } });
+      fireEvent.change(screen.getByLabelText("Time range from"), { target: { value: "2026-10-27" } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      expect(onApply).toHaveBeenCalledWith("2026-10-27T00:00:00+05:30", "now");
+    });
+
+    it("keeps emitting a plain date for kind=date, even with a zone configured", () => {
+      expect(pick("2026-10-27", "Europe/Berlin", { kind: "date", label: "Date range" })).toHaveBeenCalledWith("2026-10-27", "now");
+    });
+
+    it("keeps emitting a plain date for a time range without time fields, which has no zone to mean it in", () => {
+      const onApply = vi.fn();
+      render(<TimeRange from="" to="now" onApply={onApply} />);
+      fireEvent.click(screen.getByRole("button", { name: /time range filter/i }));
+      fireEvent.change(screen.getByLabelText("Time range from"), { target: { value: "2026-10-27" } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      expect(onApply).toHaveBeenCalledWith("2026-10-27", "now");
+    });
+  });
+
+  describe("startOnly", () => {
+    const open = () => fireEvent.click(screen.getByRole("button", { name: /time range filter/i }));
+
+    it("renders no end input and applies the typed start with an end of now", () => {
+      const onApply = vi.fn();
+      render(<TimeRange startOnly from="" to="" onApply={onApply} />);
+      open();
+      expect(screen.queryByLabelText("Time range to")).toBeNull();
+      expect(screen.getByLabelText("Time range from")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Time range from"), { target: { value: "now-2h" } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      expect(onApply).toHaveBeenCalledExactlyOnceWith("now-2h", "now");
+    });
+
+    it("applies an unset start as an unset range", () => {
+      const onApply = vi.fn();
+      render(<TimeRange startOnly from="now-1h" to="now" onApply={onApply} />);
+      open();
+      fireEvent.change(screen.getByLabelText("Time range from"), { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      expect(onApply).toHaveBeenCalledExactlyOnceWith("", "");
+    });
+
+    it("ignores an end the host still passes, in the label and in what it applies", () => {
+      const onApply = vi.fn();
+      render(<TimeRange startOnly from="now-90m" to="2026-10-27T12:00:00Z" onApply={onApply} />);
+      expect(screen.getByRole("button", { name: /time range filter/i })).toHaveTextContent(/^now-90m$/);
+      open();
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      expect(onApply).toHaveBeenCalledWith("now-90m", "now");
+    });
+
+    it("offers only chips and presets that end at now, and applies them with an end of now", () => {
+      const onApply = vi.fn();
+      render(
+        <TimeRange
+          startOnly
+          from=""
+          to=""
+          onApply={onApply}
+          presets={["min", "this", "last", { label: "Since midnight", from: "now/d", to: "now" }, { label: "Last week", from: "now/w-1w", to: "now/w" }]}
+        />,
+      );
+      open();
+      expect(screen.getByRole("button", { name: "now-15m" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "this week" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "last week" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Last week/ })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /Since midnight/ }));
+      expect(onApply).toHaveBeenCalledWith("now/d", "now");
+    });
+
+    it("applies a date and time as an offset instant in the selected zone", () => {
+      const onApply = vi.fn();
+      render(<TimeRange startOnly from="" to="" onApply={onApply} timeEnabled timeZone="Europe/Berlin" />);
+      open();
+      fireEvent.change(screen.getByLabelText("Time range from"), { target: { value: "2026-10-27" } });
+      fireEvent.change(screen.getByLabelText("Time range from time"), { target: { value: "13:30" } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      expect(onApply).toHaveBeenCalledWith("2026-10-27T13:30:00+01:00", "now");
+    });
+
+    it("still renders both inputs by default", () => {
+      render(<TimeRange from="" to="" onApply={vi.fn()} />);
+      open();
+      expect(screen.getByLabelText("Time range to")).toBeInTheDocument();
+    });
+  });
+
+  // New York springs forward 2026-03-08: 02:00 EST (07:00Z) becomes 03:00 EDT, so wall times
+  // 02:00-02:59 do not exist. Berlin springs forward 2026-03-29 and falls back 2026-10-25.
+  describe("wall times around a DST change", () => {
+    function encode(date: string, time: string, timeZone: string) {
+      const onApply = vi.fn();
+      render(<TimeRange from="" to="now" onApply={onApply} timeEnabled timeZone={timeZone} timeZones={[timeZone, "UTC"]} />);
+      fireEvent.click(screen.getByRole("button", { name: /time range filter/i }));
+      fireEvent.change(screen.getByLabelText("Time range from"), { target: { value: date } });
+      fireEvent.change(screen.getByLabelText("Time range from time"), { target: { value: time } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      return onApply.mock.calls[0]![0] as string;
+    }
+
+    it.each([
+      ["01:59", "-05:00", "2026-03-08T06:59:00.000Z"],
+      ["03:00", "-04:00", "2026-03-08T07:00:00.000Z"],
+      ["03:30", "-04:00", "2026-03-08T07:30:00.000Z"],
+      ["04:00", "-04:00", "2026-03-08T08:00:00.000Z"],
+      ["06:59", "-04:00", "2026-03-08T10:59:00.000Z"],
+      ["07:00", "-04:00", "2026-03-08T11:00:00.000Z"],
+    ])("New York %s on the spring-forward day is %s", (time, offset, instant) => {
+      const sent = encode("2026-03-08", time, "America/New_York");
+      expect(sent).toBe(`2026-03-08T${time}:00${offset}`);
+      expect(new Date(sent).toISOString()).toBe(instant);
+    });
+
+    // Rule: a wall time that does not exist takes the offset from before the gap, so it lands after
+    // the gap (the clock jumps forward), the same in every zone and what `new Date(...)` does.
+    it.each([
+      ["New York", "2026-03-08", "02:30", "America/New_York", "-05:00", "2026-03-08T07:30:00.000Z"],
+      ["Berlin", "2026-03-29", "02:30", "Europe/Berlin", "+01:00", "2026-03-29T01:30:00.000Z"],
+    ])("resolves a non-existent %s time forward, past the gap", (_zone, date, time, timeZone, offset, instant) => {
+      const sent = encode(date, time, timeZone);
+      expect(sent).toBe(`${date}T${time}:00${offset}`);
+      expect(new Date(sent).toISOString()).toBe(instant);
+    });
+
+    // Rule: a wall time that occurs twice (the clock falls back) is its first occurrence, the same in every zone.
+    it.each([
+      ["New York", "2026-11-01", "01:30", "America/New_York", "-04:00", "2026-11-01T05:30:00.000Z"],
+      ["Berlin", "2026-10-25", "02:30", "Europe/Berlin", "+02:00", "2026-10-25T00:30:00.000Z"],
+    ])("resolves an ambiguous %s time to its first occurrence", (_zone, date, time, timeZone, offset, instant) => {
+      const sent = encode(date, time, timeZone);
+      expect(sent).toBe(`${date}T${time}:00${offset}`);
+      expect(new Date(sent).toISOString()).toBe(instant);
+    });
+  });
+
+  describe("an invalid time zone", () => {
+    const message = (zone: string, source: string) => `TimeRange: ${source} ${JSON.stringify(zone)} is not a valid IANA time zone`;
+
+    // React logs the error it rethrows from render.
+    beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
+    afterEach(() => vi.restoreAllMocks());
+
+    it("fails the render naming the bad timeZone prop, even for a value with no offset", () => {
+      expect(() => render(<TimeRange from="now-1h" to="now" onApply={vi.fn()} timeEnabled timeZone="Mars/Olympus" />)).toThrow(
+        message("Mars/Olympus", "the timeZone prop"),
+      );
+    });
+
+    it("fails the render naming a bad entry of timeZones", () => {
+      expect(() =>
+        render(<TimeRange from="" to="" onApply={vi.fn()} timeEnabled timeZone="UTC" timeZones={["UTC", "Not/AZone"]} />),
+      ).toThrow(message("Not/AZone", "an entry of timeZones"));
+    });
+
+    it("does not touch the zone at all when time fields are off", () => {
+      expect(() => render(<TimeRange from="now-1h" to="now" onApply={vi.fn()} timeZone="Mars/Olympus" />)).not.toThrow();
+    });
+
+    it("accepts every real zone it is given and sends a real offset, never a silent +00:00", () => {
+      const onApply = vi.fn();
+      render(<TimeRange from="" to="now" onApply={onApply} timeEnabled timeZone="Asia/Kolkata" />);
+      fireEvent.click(screen.getByRole("button", { name: /time range filter/i }));
+      fireEvent.change(screen.getByLabelText("Time range from"), { target: { value: "2026-10-27" } });
+      fireEvent.change(screen.getByLabelText("Time range from time"), { target: { value: "10:00" } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      expect(onApply).toHaveBeenCalledWith("2026-10-27T10:00:00+05:30", "now");
+    });
   });
 });

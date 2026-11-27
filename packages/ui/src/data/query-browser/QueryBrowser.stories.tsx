@@ -203,6 +203,47 @@ export const SqlResults: Story = {
   },
 };
 
+export const RunsOnMount: Story = {
+  args: {
+    id: "storybook-query-browser-run-on-mount",
+    title: "Service health",
+    language: "sql",
+    initialQuery: "SELECT observed_at, service, status, region, duration_ms\nFROM service_health",
+    initialOptions: { database: "operations", readOnly: true },
+    optionsSchema,
+    runOnMount: true,
+    execute: executeSampleQuery,
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "`runOnMount` runs the seeded query once, through the same action as Run, as soon as the browser has it. It does not run again on re-render or after the query is edited. Without it the browser waits for Run.",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    // No click: the rows are there because the browser ran the seeded query itself.
+    await expect(within(canvasElement).findByText("Checkout API")).resolves.toBeVisible();
+  },
+};
+
+export const RunsOnMountWithError: Story = {
+  args: {
+    id: "storybook-query-browser-run-on-mount-error",
+    title: "Broken query",
+    language: "sql",
+    initialQuery: "SELECT missing_column FROM service_health",
+    runOnMount: true,
+    execute: async () => {
+      throw new QueryBrowserExecutionError("query execution failed");
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).findByText("query execution failed")).resolves.toBeVisible();
+  },
+};
+
 export const ProviderError: Story = {
   args: {
     id: "storybook-query-browser-error",

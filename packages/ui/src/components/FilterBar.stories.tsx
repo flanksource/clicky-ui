@@ -424,6 +424,61 @@ export const LookupIconsWithPlaceholder: Story = {
   },
 };
 
+// Labels differ from values so the story shows typed label text committing the option's value.
+const CUSTOM_VALUE_OPTIONS = [
+  { value: "svc/api", label: "api" },
+  { value: "svc/web", label: "web" },
+  { value: "svc/worker", label: "worker" },
+];
+
+function LookupCustomValueShowcase() {
+  const [service, setService] = useState("");
+  return (
+    <div className="grid gap-2">
+      <FilterBar
+        filters={[
+          {
+            key: "service",
+            kind: "lookup",
+            label: "Service",
+            value: service,
+            onChange: setService,
+            options: CUSTOM_VALUE_OPTIONS,
+            placeholder: "Service",
+            allowCustomValue: true,
+          },
+        ]}
+        onApply={() => undefined}
+      />
+      <p className="text-xs text-muted-foreground">
+        Committed value: <code data-testid="committed-value">{service || "(none)"}</code>
+      </p>
+    </div>
+  );
+}
+
+export const LookupAllowCustomValue: Story = {
+  render: () => <LookupCustomValueShowcase />,
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "A `lookup` filter with `allowCustomValue: true` lets the operator commit text the options do not contain yet (for example a service that has not reported in). No \"Use …\" entry is offered for a single-value lookup: typed text is committed when the operator presses Enter or leaves the field. Text that equals an option's label (ignoring case) commits that option's value instead (`web` commits `svc/web`). Without the flag (the default) only listed options can be committed.",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByLabelText("Service");
+    await userEvent.click(input);
+    await userEvent.type(input, "billing-new{Enter}");
+    await expect(canvas.getByTestId("committed-value")).toHaveTextContent("billing-new");
+    await userEvent.clear(input);
+    await userEvent.type(input, "WEB{Enter}");
+    await expect(canvas.getByTestId("committed-value")).toHaveTextContent("svc/web");
+  },
+};
+
 export const TreeFilter: Story = {
   render: () => <TreeFilterShowcase />,
   parameters: {

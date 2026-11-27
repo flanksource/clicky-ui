@@ -110,6 +110,12 @@ export function ProfileSourceSection({
   const connectionID = profileConnectionID(draft.provider?.connection ?? "");
   const providerType = draft.provider?.type ?? "";
   const inlineConnectionSchema = providerOptionsSchema(providerType, "connection");
+  const optionExtensions = draftRootedExtensions({
+    draft,
+    onChange,
+    pointer: "/provider/options",
+    ...profileFormExtensions(),
+  });
   return (
     <div className="grid h-full min-h-0 min-w-0 grid-cols-1 gap-4">
       <SectionCard
@@ -173,8 +179,8 @@ export function ProfileSourceSection({
                   })
                 }
                 showPreferencesMenu={false}
-                pre={profileFormExtensions().pre}
-                post={profileFormExtensions().post}
+                pre={optionExtensions.pre}
+                post={optionExtensions.post}
               />
             ) : null}
           </div>
@@ -227,8 +233,8 @@ export function ProfileSourceSection({
                 })
               }
               showPreferencesMenu={false}
-              pre={profileFormExtensions().pre}
-              post={profileFormExtensions().post}
+              pre={optionExtensions.pre}
+              post={optionExtensions.post}
             />
           </div>
         </SectionCard>
@@ -269,22 +275,13 @@ export function ProfileSchemaSection({
   post?: PostExtension[];
 }) {
   const configured = profileFormExtensions();
-  const fullRootPre = (pre ?? configured.pre).map<PreExtension>(
-    (extension) => (field, context) =>
-      extension(field, {
-        ...context,
-        rootValue: draft,
-        onRootChange: onChange,
-      }),
-  );
-  const fullRootPost = (post ?? configured.post).map<PostExtension>(
-    (extension) => (field, nodes, context) =>
-      extension(field, nodes, {
-        ...context,
-        rootValue: draft,
-        onRootChange: onChange,
-      }),
-  );
+  const extensions = draftRootedExtensions({
+    draft,
+    onChange,
+    pointer: "",
+    pre: pre ?? configured.pre,
+    post: post ?? configured.post,
+  });
   return (
     <SectionCard title={title} description={description}>
       <JsonSchemaForm
@@ -299,13 +296,47 @@ export function ProfileSchemaSection({
         )}
         onChange={(next) => onChange(mergeProfileProjection(draft, keys, next))}
         showPreferencesMenu={false}
-        pre={fullRootPre}
-        post={fullRootPost}
+        pre={extensions.pre}
+        post={extensions.post}
         {...(layout ? { layout } : {})}
         {...(lookupFetcher ? { lookupFetcher } : {})}
       />
     </SectionCard>
   );
+}
+
+/**
+ * Host widgets read and write the whole profile — the query builder takes its
+ * parameter list from draft.params — but a section form only holds a slice of
+ * it. This re-roots the extension context at the draft, with `pointer` locating
+ * the slice so a widget's instancePath still addresses its own field.
+ */
+function draftRootedExtensions({
+  draft,
+  onChange,
+  pointer,
+  pre,
+  post,
+}: EditorSectionProps & {
+  pointer: string;
+  pre: PreExtension[];
+  post: PostExtension[];
+}): { pre: PreExtension[]; post: PostExtension[] } {
+  const root = { rootValue: draft, onRootChange: onChange };
+  return {
+    pre: pre.map((extension) => (field, context) =>
+      extension(field, { ...context, ...root }),
+    ),
+    post: post.map((extension) => (field, nodes, context) =>
+      extension(field, nodes, {
+        ...context,
+        ...root,
+        ...(context?.instancePath !== undefined
+          ? { instancePath: `${pointer}${context.instancePath}` }
+          : {}),
+      }),
+    ),
+  };
 }
 
 type EditorSectionProps = {

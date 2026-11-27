@@ -115,6 +115,10 @@ function portOptions(resource: WorkloadResource | undefined): ComboboxOption[] {
   }));
 }
 
+// An ingress is reached on its scheme's well-known port, so an unset port is
+// shown as that port rather than written as a default.
+const SCHEME_PORTS: Record<string, string> = { http: "80", https: "443" };
+
 function validPort(port: string) {
   if (!/^\d+$/.test(port)) return false;
   const number = Number(port);
@@ -364,7 +368,8 @@ export function EndpointSelector({
       (previous && sameTarget(previous.target, target) ||
         exposed.includes(currentPort))
       ? currentPort
-      : (preferredEndpointPort(resource.ports, preferredPorts) ?? defaults?.port);
+      : (preferredEndpointPort(resource.ports, preferredPorts) ??
+        (kind === "ingress" ? undefined : defaults?.port));
     const next: EndpointWorkloadValue = {
       mode: activeMode as EndpointWorkloadMode,
       target,
@@ -397,6 +402,10 @@ export function EndpointSelector({
       : "";
   const showPort =
     activeMode !== "url" && (activeMode !== "ingress" || showIngressPort);
+  const schemePort =
+    activeMode === "ingress" && isWorkloadValue(value) && value.scheme
+      ? SCHEME_PORTS[value.scheme.toLowerCase()]
+      : undefined;
 
   return (
     <div className={cn("@container/endpoint space-y-density-2", className)}>
@@ -531,6 +540,7 @@ export function EndpointSelector({
                       ) : undefined
                     }
                     allowCustomValue={allowCustomPort}
+                    {...(schemePort ? { placeholder: schemePort } : {})}
                     ariaLabel="Port"
                   />
                 </Field>

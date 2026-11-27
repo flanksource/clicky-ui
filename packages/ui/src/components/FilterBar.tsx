@@ -162,6 +162,13 @@ export type FilterBarLookupFilter = {
   /** Suggestions for the lookup input. */
   options: FilterBarLookupOption[];
   onChange: (value: string) => void;
+  /**
+   * Lets the operator commit text that is not in `options`, instead of restricting the field to the
+   * listed options; default false. A single-value lookup offers no "Use ..." entry: the typed text is
+   * committed as the value when the operator presses Enter or leaves the field. Text equal to one
+   * option's label (ignoring case) commits that option's `value`, not the label.
+   */
+  allowCustomValue?: boolean;
   placeholder?: string;
   /** Native input type for the lookup field. */
   inputType?: FilterBarLookupInputType;
@@ -425,6 +432,11 @@ export type FilterBarRangeProps = {
   onApply: (from: string, to: string) => void;
   /** Presets or preset groups shown in the range popup. */
   presets?: Array<FilterBarRangePreset | TimeRangePresetGroup>;
+  /**
+   * Collects only the start: no end input, and the applied end is always `now` (see `TimeRange`).
+   * For an API that takes one "since" instant. Default false.
+   */
+  startOnly?: boolean;
   /** Enables time inputs when using date-time values. */
   timeEnabled?: boolean;
   /** Selected timezone. */
@@ -1304,6 +1316,19 @@ function lookupOptionsToCombobox(
   }));
 }
 
+/**
+ * What a single-value lookup commits for what the Combobox emitted. Without `allowCustomValue` the
+ * Combobox can only emit a listed option's value, so it passes through. With it, typed text is
+ * emitted as typed: text equal to exactly one option's label (ignoring case) is that option, so its
+ * value is committed rather than the label; any other text is a custom value as typed.
+ */
+function resolveLookupText(filter: FilterBarLookupFilter, text: string): string {
+  if (!filter.allowCustomValue || filter.options.some((option) => option.value === text)) return text;
+  const wanted = text.trim().toLowerCase();
+  const matches = filter.options.filter((option) => (option.label ?? option.value).toLowerCase() === wanted);
+  return matches.length === 1 ? matches[0]!.value : text;
+}
+
 function WorkloadFilterField({
   filter,
   grow,
@@ -1407,8 +1432,8 @@ function LookupFilterValueControl({
       id={filterInputId(filter)}
       options={lookupOptionsToCombobox(filter.options)}
       value={filter.value}
-      onChange={filter.onChange}
-      allowCustomValue={false}
+      onChange={(text) => filter.onChange(resolveLookupText(filter, text))}
+      allowCustomValue={filter.allowCustomValue ?? false}
       size="sm"
       className="w-full"
       {...(filter.placeholder !== undefined
@@ -1539,6 +1564,7 @@ export function FilterBarRangePanel({
   to = "",
   onApply,
   presets,
+  startOnly,
   timeEnabled,
   timeZone,
   timeZones,
@@ -1558,6 +1584,7 @@ export function FilterBarRangePanel({
         onApply={onApply}
         {...(disabled !== undefined ? { disabled } : {})}
         {...(presets ? { presets } : {})}
+        {...(startOnly !== undefined ? { startOnly } : {})}
         {...(timeEnabled !== undefined ? { timeEnabled } : {})}
         {...(timeZone ? { timeZone } : {})}
         {...(timeZones ? { timeZones } : {})}
@@ -1798,8 +1825,8 @@ function LookupFilterField({
       {...comboboxLabelProps(filter)}
       options={lookupOptionsToCombobox(filter.options)}
       value={filter.value}
-      onChange={filter.onChange}
-      allowCustomValue={false}
+      onChange={(text) => filter.onChange(resolveLookupText(filter, text))}
+      allowCustomValue={filter.allowCustomValue ?? false}
       size="sm"
       className={cn(lookupFieldWidthClass(grow), filter.className)}
       {...(filter.placeholder !== undefined
@@ -2812,6 +2839,7 @@ function RangeControlButton({
   to = "",
   onApply,
   presets,
+  startOnly,
   timeEnabled,
   timeZone,
   timeZones,
@@ -2832,6 +2860,7 @@ function RangeControlButton({
       compact={compact}
       {...(disabled !== undefined ? { disabled } : {})}
       {...(presets ? { presets } : {})}
+      {...(startOnly !== undefined ? { startOnly } : {})}
       {...(timeEnabled !== undefined ? { timeEnabled } : {})}
       {...(timeZone ? { timeZone } : {})}
       {...(timeZones ? { timeZones } : {})}

@@ -169,3 +169,75 @@ export const Default: Story = {};
 export const Playground: Story = {
   render: (args) => <TimeRangePlayground {...args} />,
 };
+
+function UtcInstantInBerlin() {
+  const [from, setFrom] = useState("2026-10-27T12:00:00.000Z");
+  const [to, setTo] = useState("now");
+  return (
+    <div className="max-w-xl space-y-4">
+      <TimeRange
+        from={from}
+        to={to}
+        timeEnabled
+        timeZone="Europe/Berlin"
+        timeZones={["Europe/Berlin", "UTC", "Asia/Kolkata"]}
+        onApply={(nextFrom, nextTo) => {
+          setFrom(nextFrom);
+          setTo(nextTo);
+        }}
+      />
+      <div className="rounded-md border border-border bg-muted/30 px-3 py-2 font-mono text-xs">
+        from={from} to={to}
+      </div>
+    </div>
+  );
+}
+
+function StartOnlyShowcase() {
+  const [from, setFrom] = useState("2026-10-27T12:00:00.000Z");
+  const [to, setTo] = useState("now");
+  return (
+    <div className="max-w-xl space-y-4">
+      <TimeRange
+        startOnly
+        label="Since"
+        from={from}
+        to={to}
+        timeEnabled
+        timeZone="Europe/Berlin"
+        timeZones={["Europe/Berlin", "UTC"]}
+        onApply={(nextFrom, nextTo) => {
+          setFrom(nextFrom);
+          setTo(nextTo);
+        }}
+      />
+      <div className="rounded-md border border-border bg-muted/30 px-3 py-2 font-mono text-xs">
+        from={from || "empty"} to={to || "empty"}
+      </div>
+    </div>
+  );
+}
+
+export const StartOnly: Story = {
+  render: () => <StartOnlyShowcase />,
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "`startOnly` collects a single \"since\" instant: the end input is gone and every applied range ends at `now`. Chips and presets whose end is not `now` (this week, last month) are not offered. The trigger label shows the absolute start as wall time in the selected zone (`2026-10-27 13:00` for `2026-10-27T12:00:00.000Z` in Europe/Berlin). A date picked without a time means midnight in that zone, applied as `2026-10-27T00:00:00+01:00`.",
+      },
+    },
+  },
+};
+
+export const AbsoluteInstantInSelectedZone: Story = {
+  render: () => <UtcInstantInBerlin />,
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "An absolute `from` with `Z` or a numeric offset is shown as wall time in the selected zone (`2026-10-27T12:00:00.000Z` reads 13:00 in Europe/Berlin) and re-applied as the same instant when left unchanged. Editing the time or date sends the instant the operator sees in that zone: 13:00 to 13:30 sends `2026-10-27T13:30:00+01:00`.",
+      },
+    },
+  },
+};
