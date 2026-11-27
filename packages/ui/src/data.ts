@@ -123,6 +123,7 @@ export {
   formatRelativeTime,
   formatTimestamp,
   parseTimestamp,
+  resolveDateMath,
   modeToFormat,
   type RelativeTimeOptions,
   type TimestampFormat,

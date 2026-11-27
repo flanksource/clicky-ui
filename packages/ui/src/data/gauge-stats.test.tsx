@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { seriesStats } from "./gauge-stats";
 import type { TimeseriesPoint } from "./TimeseriesPanel.model";
 
-const pts = (values: number[]): TimeseriesPoint[] =>
+const pts = (values: (number | null)[]): TimeseriesPoint[] =>
   values.map((value, i) => ({ at: `t${i}`, value }));
 
 describe("seriesStats", () => {
@@ -19,6 +19,24 @@ describe("seriesStats", () => {
       avg: 5,
       count: 4,
     });
+  });
+
+  it("leaves missing samples out of min/max/avg/count", () => {
+    expect(seriesStats(pts([2, null, 8, 5]))).toEqual({
+      current: 5,
+      min: 2,
+      max: 8,
+      avg: 5,
+      count: 3,
+    });
+  });
+
+  it("returns null when the latest sample is a gap, rather than presenting an older value as current", () => {
+    expect(seriesStats(pts([2, 8, null]))).toBeNull();
+  });
+
+  it("returns null when every sample is a gap", () => {
+    expect(seriesStats(pts([null, null]))).toBeNull();
   });
 
   it("applies the transform to each value before reducing", () => {

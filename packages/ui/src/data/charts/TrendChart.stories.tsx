@@ -48,4 +48,22 @@ export const SingleSeries: Story = {
   },
 };
 
+export const MissingPoints: Story = {
+  args: {
+    series: [
+      { label: "worker group", values: DAYS.map((_, i) => (i >= 6 && i <= 9 ? null : 40 + ((i * 17) % 35))) },
+      { label: "request rate", values: DAYS.map((_, i) => (i === 0 || i === 20 ? null : 60 + ((i * 29) % 50))) },
+    ],
+    variant: "area",
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "`null` marks a point a series does not have (a group absent at that tick, a rate not yet computable on the first tick). It is drawn as a gap, with no segment across it and no point on it, and its hover title says `no data` instead of 0. An isolated point between two gaps is drawn as a dot.",
+      },
+    },
+  },
+};
+
 export const Empty: Story = { args: { x: [], series: [] } };

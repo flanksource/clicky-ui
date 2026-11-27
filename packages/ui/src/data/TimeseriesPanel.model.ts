@@ -1,9 +1,10 @@
 import type { StaticIconComponent } from "./Icon";
-import { latestOf } from "./TimeseriesPanel.axes";
+import { latestReading } from "./TimeseriesPanel.axes";
 
 export interface TimeseriesPoint {
   at: string;
-  value: number;
+  /** `null` means "no reading at this time": the chart breaks the line there. */
+  value: number | null;
 }
 
 export interface TimeseriesResponse {
@@ -233,17 +234,19 @@ export interface BreakdownItem {
   label: string;
   color: string;
   unit?: string;
-  value: number;
+  /** null when the series' latest sample is a gap ("no data"); it counts as nothing toward the total. */
+  value: number | null;
   percent: number;
 }
 
 /**
  * One row of the merged chart data: the timestamp in `at` plus each series'
- * value under its key.
+ * value under its key. A series with no sample at this timestamp is absent
+ * (`undefined`); one that reported "no reading" is an explicit `null`.
  */
 export interface MergedRow {
   at: string;
-  [seriesKey: string]: string | number | undefined;
+  [seriesKey: string]: string | number | null | undefined;
 }
 
 export function resolveBreakdown(
@@ -251,15 +254,20 @@ export function resolveBreakdown(
   rows: MergedRow[],
   total?: number,
 ): { items: BreakdownItem[]; total: number } {
-  const withValue = series.map((s) => ({ s, value: s.current ?? latestOf(rows, s.key) ?? 0 }));
-  const denom = total ?? withValue.reduce((acc, w) => acc + w.value, 0);
+  // An explicit `current` wins; else the newest sample, where a gap is "no data" (null), not 0, and a
+  // series that never reported is 0 as before.
+  const withValue = series.map((s) => {
+    const latest = latestReading(rows, s.key);
+    return { s, value: s.current ?? (latest === undefined ? 0 : latest) };
+  });
+  const denom = total ?? withValue.reduce((acc, w) => acc + (w.value ?? 0), 0);
   const items = withValue.map(({ s, value }) => ({
     key: s.key,
     label: s.label,
     color: s.color,
     ...(s.unit ? { unit: s.unit } : {}),
     value,
-    percent: denom > 0 ? Math.min(100, Math.max(0, (value / denom) * 100)) : 0,
+    percent: value === null || denom <= 0 ? 0 : Math.min(100, Math.max(0, (value / denom) * 100)),
   }));
   return { items, total: denom };
 }
@@ -272,7 +280,7 @@ export function mergeSeries(
   series.forEach((s, i) => {
     for (const p of pointsBySeries[i] ?? []) {
       const row = rows.get(p.at) ?? { at: p.at };
-      row[s.key] = s.transform ? s.transform(p.value) : p.value;
+      row[s.key] = p.value !== null && s.transform ? s.transform(p.value) : p.value;
       rows.set(p.at, row);
     }
   });

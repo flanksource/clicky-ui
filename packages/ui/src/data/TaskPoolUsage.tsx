@@ -80,11 +80,16 @@ export function TaskPoolSummary({ basePath, expanded, onExpandedChange, controls
   const values = readings.map((reading) => latestValue(reading.data));
   const [busy, slots, queued, supervisors] = values;
   const loaded = busy !== undefined && slots !== undefined && queued !== undefined && supervisors !== undefined;
+  // A series that answered with points but whose newest point is a gap has no current reading: that is
+  // not "loading", which only ever ends when a reading arrives.
+  const hasGap = readings.some((reading) => reading.data && reading.data.points.length > 0 && latestValue(reading.data) === undefined);
   const text = error
     ? `metrics unavailable: ${error.message}`
     : loaded
       ? [`${busy} busy`, countOf(slots, "slot"), `${queued} queued`, countOf(supervisors, "supervisor")].join(" · ")
-      : "loading";
+      : hasGap
+        ? "no data"
+        : "loading";
   // The line shows the zero-valued queue and supervisor counts only in its
   // name and tooltip: on a phone toolbar they would crowd out the two
   // numbers that are moving.

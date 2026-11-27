@@ -117,6 +117,27 @@ describe("TaskPoolSummary", () => {
     expect(screen.queryByText("gauges")).not.toBeInTheDocument();
   });
 
+  it("says there is no data, not loading, when a series' newest point is a gap", async () => {
+    const fake = createFakeEventSourceFactory();
+    render(<SummaryHarness factory={fake.factory} />);
+    await waitFor(() => expect(fake.opened).toHaveLength(1));
+    const at = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
+
+    act(() => fake.latest().emit("snapshot", {
+      series: [
+        { id: "pool:workers-busy", source: "pool:workers-busy", points: [{ at: at(2000), value: 3 }, { at: at(1000), value: null }] },
+        series("pool:workers-limit", 8),
+        series("pool:slots-used", 3),
+        series("pool:slots-capacity", 8),
+        series("pool:queued", 0),
+        series("pool:supervisors", 0),
+      ],
+    }));
+
+    const toggle = await screen.findByRole("button", { name: "Worker pool: no data" });
+    expect(toggle.textContent).toBe("no data");
+  });
+
   it("says the pool metrics failed instead of showing stale counts", async () => {
     const fake = createFakeEventSourceFactory();
     render(<SummaryHarness factory={fake.factory} />);

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { formatShort } from "../../lib/format";
 import { ChartEmpty, ChartFrame, WithLegend } from "./chart-marks";
 import { CHART_INK, chartColor } from "./chart-palette";
@@ -14,13 +15,19 @@ import {
   X_AXIS_BAND,
   X_LABEL_INSET,
 } from "./chart-scale";
-import type { ChartSeries } from "./StackedBarChart";
+
+/**
+ * One line of a `TrendChart`. `null` marks a point that is missing (a group absent at that tick, a
+ * rate not yet computable): it is drawn as a gap, never as 0. Unlike `ChartSeries` (shared with
+ * `StackedBarChart`, where every bar has a height) a trend series may have gaps.
+ */
+export type TrendSeries = { label: string; values: (number | null)[]; color?: string };
 
 export type TrendChartProps = {
   /** ISO dates or labels, drawn evenly spaced. */
   x: string[];
-  /** `values[i]` is the series' value at `x[i]`. */
-  series: ChartSeries[];
+  /** `values[i]` is the series' value at `x[i]`, or `null` where it has none. Other non-finite numbers throw. */
+  series: TrendSeries[];
   width: number;
   height: number;
   variant?: "line" | "area";
@@ -53,13 +60,15 @@ export function TrendChart({ x, series, width, height, variant = "line", legend,
     if (entry.values.length !== x.length) {
       throw new Error(`TrendChart: series "${entry.label}" has ${entry.values.length} values for ${x.length} x positions`);
     }
-    entry.values.forEach((value, index) => assertFinite("TrendChart", `${entry.label}[${index}]`, value));
+    entry.values.forEach((value, index) => {
+      if (value !== null) assertFinite("TrendChart", `${entry.label}[${index}]`, value);
+    });
   });
   if (x.length === 0 || series.length === 0) return <ChartEmpty className={className} height={height} width={width} />;
 
   const tickFormat = yFormat ?? formatShort;
   const valueFormat = yFormat ?? formatChartValue;
-  const all = series.flatMap((entry) => entry.values);
+  const all = series.flatMap((entry) => entry.values.filter((value): value is number => value !== null));
   const ticks = niceTicks(Math.min(0, ...all), Math.max(0, ...all));
   const left = Math.max(...ticks.map((tick) => textWidth(tickFormat(tick)))) + GAP;
   const plot: Plot = {
@@ -93,7 +102,7 @@ export function TrendChart({ x, series, width, height, variant = "line", legend,
               index={index}
               key={`${index}-${label}`}
               plot={plot}
-              title={`${label} — ${series.map((entry) => `${entry.label}: ${valueFormat(entry.values[index]!)}`).join(" · ")}`}
+              title={`${label} — ${series.map((entry) => `${entry.label}: ${formatPoint(entry.values[index]!, valueFormat)}`).join(" · ")}`}
             />
           ))}
         </ChartFrame>
@@ -139,6 +148,30 @@ function Axes({
   );
 }
 
+function formatPoint(value: number | null, format: (n: number) => string): string {
+  return value === null ? "no data" : format(value);
+}
+
+type Run = { start: number; points: { x: number; y: number }[] };
+
+/** Consecutive present values: a `null` ends a run, so no segment is drawn across it. */
+function presentRuns(plot: Plot, values: (number | null)[]): Run[] {
+  const runs: Run[] = [];
+  let open: Run | null = null;
+  for (const [index, value] of values.entries()) {
+    if (value === null) {
+      open = null;
+      continue;
+    }
+    if (!open) {
+      open = { start: index, points: [] };
+      runs.push(open);
+    }
+    open.points.push({ x: xAt(plot, index), y: yAt(plot, value) });
+  }
+  return runs;
+}
+
 function SeriesMark({
   label,
   values,
@@ -147,29 +180,35 @@ function SeriesMark({
   variant,
 }: {
   label: string;
-  values: number[];
+  values: (number | null)[];
   color: string;
   plot: Plot;
   variant: "line" | "area";
 }) {
-  const points = values.map((value, index) => `${xAt(plot, index)},${yAt(plot, value)}`);
   const zero = yAt(plot, 0);
-  const lastX = xAt(plot, values.length - 1);
-  const lastY = yAt(plot, values[values.length - 1]!);
+  const runs = presentRuns(plot, values);
+  const endsAtLastX = (run: Run) => run.start + run.points.length === values.length;
   return (
     <g data-series={label}>
-      {variant === "area" && (
-        <path
-          d={`M${xAt(plot, 0)},${zero} L${points.join(" L")} L${lastX},${zero} Z`}
-          data-mark="area"
-          fill={color}
-          fillOpacity={0.12}
-        />
-      )}
-      {values.length > 1 && (
-        <polyline fill="none" points={points.join(" ")} stroke={color} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} />
-      )}
-      <circle cx={lastX} cy={lastY} fill={color} r={4} stroke={CHART_INK.surface} strokeWidth={2} />
+      {runs.map((run) => {
+        const points = run.points.map((point) => `${point.x},${point.y}`);
+        const first = run.points[0]!;
+        const last = run.points[run.points.length - 1]!;
+        const isolated = run.points.length === 1;
+        return (
+          <Fragment key={run.start}>
+            {variant === "area" && !isolated && (
+              <path d={`M${first.x},${zero} L${points.join(" L")} L${last.x},${zero} Z`} data-mark="area" fill={color} fillOpacity={0.12} />
+            )}
+            {!isolated && (
+              <polyline fill="none" points={points.join(" ")} stroke={color} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} />
+            )}
+            {(endsAtLastX(run) || isolated) && (
+              <circle cx={last.x} cy={last.y} fill={color} r={endsAtLastX(run) ? 4 : 3} stroke={CHART_INK.surface} strokeWidth={2} />
+            )}
+          </Fragment>
+        );
+      })}
     </g>
   );
 }

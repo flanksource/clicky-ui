@@ -416,6 +416,45 @@ export const CollectingData: Story = {
 };
 
 /**
+ * A point with `value: null` is "no reading at this time": the line breaks
+ * there instead of bridging the hole, the tooltip reads "no data" at that
+ * moment, and the legend shows "no data" when the latest sample is a gap
+ * rather than the last known value. CPU stops reporting for the last stretch
+ * (and for a short hole mid-way); the load series is complete and sampled at
+ * interleaved timestamps. A series with a gap is drawn as one line per run, so
+ * its line is bridged across rows that merely belong to another series.
+ */
+export const MissingSamples: Story = {
+  args: {
+    title: "Host",
+    baseUrl: "/api/v1/metrics/",
+    unit: "short",
+    refreshMs: 0,
+    series: [
+      { id: "host.cpu", label: "CPU", unit: "percent" },
+      { id: "host.load", label: "load", unit: "short" },
+    ],
+    fetcher: async (url) => {
+      const isCpu = url.includes("cpu");
+      // Load samples fall halfway between CPU's, so every row belongs to one series only: the gap
+      // must break CPU's line without breaking it at each of load's rows.
+      const points = buildPoints(url, isCpu ? 60 : 4, isCpu ? 20 : 1).map((p, i) =>
+        isCpu
+          ? (i >= 20 && i < 26) || i >= POINTS - 8
+            ? { ...p, value: null }
+            : p
+          : { ...p, at: new Date(Date.parse(p.at) + STEP_MS / 2).toISOString() },
+      );
+      return { id: url, points };
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("no data")).toBeInTheDocument();
+  },
+};
+
+/**
  * Function-backed series: each entry supplies `load({ range, signal })` instead
  * of a URL, so no `baseUrl`/`fetcher` is needed. The `id` is then the cache
  * identity and must be unique per data source. `referenceLines` draws a fixed
