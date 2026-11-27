@@ -5,6 +5,7 @@ import type {
   JvmClassSource,
   JvmCompilation,
   JvmEvaluation,
+  JvmGarbageCollector,
   JvmLogger,
   JvmMetrics,
   JvmPatch,
@@ -40,6 +41,30 @@ function array(operation: string, field: string, value: unknown): unknown[] {
   return value;
 }
 
+/**
+ * A GarbageCollectorMXBean count or time. The JVM's -1 ("undefined for this collector"), an explicit
+ * null and a field the agent did not send all mean the collector does not report it: null. Any other
+ * negative or non-numeric value is not a reading and fails, naming the field.
+ */
+function collectorReading(operation: string, index: number, field: string, value: unknown): number | null {
+  if (value === undefined || value === null || value === -1) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`${operation}: expected garbageCollectors[${index}].${field} to be a non-negative number, -1 or null, received ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+function garbageCollectors(value: unknown): JvmGarbageCollector[] {
+  return array("jvm.metrics", "garbageCollectors", value ?? []).map((row, index) => {
+    const collector = record(`jvm.metrics: garbageCollectors[${index}]`, row);
+    return {
+      ...collector,
+      collectionCount: collectorReading("jvm.metrics", index, "collectionCount", collector.collectionCount),
+      collectionTime: collectorReading("jvm.metrics", index, "collectionTime", collector.collectionTime),
+    } as unknown as JvmGarbageCollector;
+  });
+}
+
 /** Copies only the keys that are set, so optional params are omitted rather than sent as undefined. */
 function defined(params: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined));
@@ -56,14 +81,19 @@ export function jvmOperationClient(call: JvmOperationCall): JvmDiagnosticsClient
   const list = async (operation: string, params: Record<string, unknown>, signal?: AbortSignal) =>
     array(operation, "result", await read(operation, params, signal));
 
+  const readStatus = async (signal?: AbortSignal): Promise<JvmStatus> => {
+    const value = await object("jvm.status", {}, signal);
+    if (typeof value.allowMutation !== "boolean") throw new Error("jvm.status: expected allowMutation to be a boolean");
+    const status: JvmStatus = { allowMutation: value.allowMutation };
+    if (typeof value.instrumentation === "boolean") status.instrumentation = value.instrumentation;
+    // The agent leaves patches out (or null) while not instrumented: it cannot know them then. The rows
+    // are passed through as reported and checked by `patchesFromStatus`, so a bad row fails only the register.
+    if (value.patches !== undefined && value.patches !== null) status.patches = value.patches as JvmPatch[];
+    return status;
+  };
+
   return {
-    async status(options) {
-      const value = await object("jvm.status", {}, options?.signal);
-      if (typeof value.allowMutation !== "boolean") throw new Error("jvm.status: expected allowMutation to be a boolean");
-      const status: JvmStatus = { allowMutation: value.allowMutation };
-      if (typeof value.instrumentation === "boolean") status.instrumentation = value.instrumentation;
-      return status;
-    },
+    status: (options) => readStatus(options?.signal),
 
     async searchMBeans(pattern, options) {
       const names = await list("jvm.jmx.search", { pattern }, options?.signal);
@@ -141,17 +171,13 @@ export function jvmOperationClient(call: JvmOperationCall): JvmDiagnosticsClient
     async renewClassLease(target) {
       await mutate("jvm.classes.lease", { ...target });
     },
-    async patches(options) {
-      return (await list("jvm.classes.patches", {}, options?.signal)) as JvmPatch[];
-    },
-
     async metrics(options) {
       const value = await object("jvm.metrics", {}, options?.signal);
       record("jvm.metrics", value.runtime);
       record("jvm.metrics", value.memory);
       return {
         ...value,
-        garbageCollectors: value.garbageCollectors ?? [],
+        garbageCollectors: garbageCollectors(value.garbageCollectors),
         connectors: value.connectors ?? [],
         dataSources: value.dataSources ?? [],
       } as JvmMetrics;

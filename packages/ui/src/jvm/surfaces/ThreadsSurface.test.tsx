@@ -264,6 +264,40 @@ describe("ThreadsSurface", () => {
     });
   });
 
+  describe("frameActions", () => {
+    it("attaches the host's frame action to every frame of the selected thread's default stack, and only to frames", async () => {
+      const { client } = spiedClient();
+      const asked: string[] = [];
+      renderSurface(client, {
+        initial: { thread: "22" },
+        frameActions: (frame) => {
+          asked.push(frame.kind);
+          return frame.kind === "frame" ? <button type="button" aria-label={`open ${frame.functionName}`} /> : null;
+        },
+      });
+      const expected = threadStackFixture(22).frames.map((frame) => `open ${frame.className}.${frame.methodName}`);
+      await screen.findAllByText(/Ledger\.post/);
+      const labels = screen.getAllByRole("button", { name: /^open / }).map((button) => button.getAttribute("aria-label"));
+      expect(labels).toEqual(expected);
+      // The host was also asked about the stack's non-frame row (the lock annotation) and declined it.
+      expect(asked).toContain("waiting_to_lock");
+    });
+
+    it("renders the selected thread's stack with no frame buttons when the host supplies no frameActions", async () => {
+      const { client } = spiedClient();
+      renderSurface(client, { initial: { thread: "22" } });
+      await screen.findAllByText(/Ledger\.post/);
+      expect(screen.queryAllByRole("button", { name: /^open / })).toHaveLength(0);
+    });
+
+    it("refuses renderStack together with frameActions", () => {
+      const { client } = spiedClient();
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(() => renderSurface(client, { renderStack: () => <p>custom</p>, frameActions: () => null })).toThrow("renderStack or frameActions, not both");
+      consoleError.mockRestore();
+    });
+  });
+
   it("lists every thread of the fixture snapshot", async () => {
     const { client } = spiedClient();
     renderSurface(client);

@@ -24,7 +24,7 @@ export function usePatchActions() {
   const [failures, setFailures] = useState<PatchFailure[]>([]);
 
   const refresh = useCallback(
-    () => Promise.all([queryClient.invalidateQueries({ queryKey: keys.patches }), queryClient.invalidateQueries({ queryKey: keys.classSources })]),
+    () => Promise.all([queryClient.invalidateQueries({ queryKey: keys.status }), queryClient.invalidateQueries({ queryKey: keys.classSources })]),
     [queryClient, keys],
   );
 
@@ -82,7 +82,7 @@ export function usePatchActions() {
         setFailures([failureOf(patch, error)]);
       } finally {
         setBusyKey(undefined);
-        await queryClient.invalidateQueries({ queryKey: keys.patches });
+        await queryClient.invalidateQueries({ queryKey: keys.status });
       }
     },
     [client, queryClient, keys],

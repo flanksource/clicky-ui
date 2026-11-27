@@ -11,7 +11,6 @@ import type {
   JvmLogger,
   JvmMetrics,
   JvmOgnlRequest,
-  JvmPatch,
   JvmPatchRequest,
   JvmStatus,
   JvmThreadStack,
@@ -33,6 +32,12 @@ export type JvmRequestOptions = { signal?: AbortSignal | undefined };
  * `MutationGate`, so an implementation can send them with mutation allowed.
  */
 export interface JvmDiagnosticsClient {
+  /**
+   * The agent's capabilities, which also carry the patch register: `status().patches` is the only
+   * way the patches are read (`patchesFromStatus`, `useJvmPatches`), so an implementation reports
+   * them here, while instrumented, rather than through a separate call. Reading them must not
+   * change the JVM: the Java agent's own register operation attaches the instrumentation.
+   */
   status(options?: JvmRequestOptions): Promise<JvmStatus>;
 
   /** Canonical ObjectNames matching a JMX pattern; `""` matches every MBean. */
@@ -61,7 +66,6 @@ export interface JvmDiagnosticsClient {
   patchClass(request: JvmPatchRequest): Promise<JvmCompilation>;
   restoreClass(target: JvmClassTarget): Promise<void>;
   renewClassLease(target: JvmClassTarget & { seconds: number }): Promise<void>;
-  patches(options?: JvmRequestOptions): Promise<JvmPatch[]>;
 
   metrics(options?: JvmRequestOptions): Promise<JvmMetrics>;
 

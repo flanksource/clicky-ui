@@ -46,7 +46,9 @@ export function fakeJvmClient({ status = { allowMutation: true }, names = MBEAN_
     mutations: [],
     writes: [],
     invocations: [],
-    status: () => delay(status),
+    // Like the agent: the register rides on the status while instrumentation is attached, and a status
+    // that says `instrumentation: false` carries none.
+    status: () => delay(status.instrumentation === false ? status : { ...status, patches: [...patches.values()].map((patch) => ({ ...patch })) }),
 
     searchMBeans: () => delay(names),
     mbeanInfo: async (objectName) => {
@@ -102,7 +104,6 @@ export function fakeJvmClient({ status = { allowMutation: true }, names = MBEAN_
       if (!patch) throw new Error(`${target.class} is not patched`);
       patch.leaseExpiresAt = Date.now() + target.seconds * 1000;
     },
-    patches: () => delay([...patches.values()].map((patch) => ({ ...patch }))),
 
     metrics: () => delay({ ...METRICS, capturedAt: new Date().toISOString() }),
 

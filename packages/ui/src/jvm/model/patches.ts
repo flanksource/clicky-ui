@@ -28,10 +28,12 @@ export function canRestorePatch(patch: JvmPatch): boolean {
 /**
  * Milliseconds until the agent restores the original bytecode, or null when no
  * lease is scheduled. Null means the JVM keeps the patch until someone restores
- * it, so callers must render it as its own state rather than as 0.
+ * it, so callers must render it as its own state rather than as 0. The agent
+ * writes "no lease" as `leaseExpiresAt: 0`, so 0, null and absent are all null;
+ * only a real expiry in the past reads as 0 ("restoring now").
  */
 export function leaseRemainingMs(patch: JvmPatch, now: number): number | null {
-  if (patch.leaseExpiresAt === undefined || patch.leaseExpiresAt === null) return null;
+  if (!patch.leaseExpiresAt) return null;
   return Math.max(0, patch.leaseExpiresAt - now);
 }
 

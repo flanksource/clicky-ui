@@ -1,4 +1,5 @@
 import { cn } from "../../lib/utils";
+import { leaseRemainingMs } from "../model/patches";
 import type { JvmClassRef, JvmPatch } from "../protocol/types";
 
 export type PatchedClassListProps = {
@@ -19,17 +20,19 @@ export function PatchedClassList({ patches, selected, onSelect, className }: Pat
       <ul className="max-h-32 overflow-auto">
         {patched.map((patch) => {
           const current = selected?.name === patch.class && selected.loader === patch.loader;
+          const unleased = !patch.error && leaseRemainingMs(patch, 0) === null;
           return (
             <li key={`${patch.loader}:${patch.class}`}>
               <button
                 type="button"
                 aria-current={current ? "true" : undefined}
-                title={patch.error ?? patch.class}
+                title={patch.error ?? (unleased ? `${patch.class}: no lease, nothing will restore this patch automatically` : patch.class)}
                 className={cn("w-full truncate px-2 py-1 text-left font-mono text-[11px] hover:bg-accent", current && "bg-primary/10")}
                 onClick={() => onSelect({ name: patch.class, loader: patch.loader })}
               >
                 {patch.class}
                 {patch.error ? " (stale)" : ""}
+                {unleased ? <span className="ml-1 font-sans text-yellow-700 dark:text-yellow-300">no lease</span> : null}
               </button>
             </li>
           );

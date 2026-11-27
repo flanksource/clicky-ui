@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "../../components/button";
 import { Loading } from "../../components/loading";
+import type { StackFrameActions } from "../../data/diagnostics/StackFrameRow";
 import { threadStateBadge, threadStateDot } from "../../data/diagnostics/state-styles";
 import { UiDownload, UiRefresh } from "../../icons";
 import { InlineError } from "../../rpc/InlineError";
@@ -30,6 +31,8 @@ export type ThreadDetailProps = {
   extra?: ReactNode;
   /** Replaces the default folded stack trace. */
   renderStack?: (stack: JvmThreadStack) => ReactNode;
+  /** Trailing action on each row of the default folded stack trace. Throws when given together with `renderStack`, which replaces that trace. */
+  frameActions?: StackFrameActions;
 };
 
 /** One thread's header (state, CPU, contention, lock owner) and its stack. */
@@ -49,7 +52,11 @@ export function ThreadDetail({
   dumpError,
   extra,
   renderStack,
+  frameActions,
 }: ThreadDetailProps) {
+  if (renderStack && frameActions) {
+    throw new Error("ThreadDetail takes renderStack or frameActions, not both: renderStack replaces the stack that frameActions decorates");
+  }
   return (
     <div className="flex min-h-0 flex-col gap-3 p-3 text-xs">
       <div className="flex flex-wrap items-center gap-2">
@@ -83,7 +90,7 @@ export function ThreadDetail({
         renderStack ? (
           renderStack(stack)
         ) : (
-          <FoldedStackTrace stack={stack} />
+          <FoldedStackTrace stack={stack} {...(frameActions ? { frameActions } : {})} />
         )
       ) : (
         <Loading />

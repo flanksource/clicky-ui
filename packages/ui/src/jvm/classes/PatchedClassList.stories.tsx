@@ -21,8 +21,23 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   play: async ({ args, canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole("button", { name: "com.example.orders.Ledger" }));
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /com\.example\.orders\.Ledger/ }));
     await expect(args.onSelect).toHaveBeenCalledWith({ name: "com.example.orders.Ledger", loader: APP_LOADER });
+  },
+};
+
+export const NoLease: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "A patch without a lease (absent, null, or the agent's `leaseExpiresAt: 0`) is marked \"no lease\": nothing will restore it automatically.",
+      },
+    },
+  },
+  args: { patches: [{ class: "com.example.orders.Ledger", loader: APP_LOADER, patched: true, leaseExpiresAt: 0 }] },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByRole("button")).toHaveTextContent("no lease");
   },
 };
 

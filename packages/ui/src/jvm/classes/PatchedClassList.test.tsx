@@ -18,7 +18,23 @@ describe("PatchedClassList", () => {
   it("counts and lists patched classes, leaving out restored ones", () => {
     render(<PatchedClassList patches={[ORDER_SERVICE, RESTORED, LEDGER]} onSelect={vi.fn()} />);
     expect(screen.getByText("Patched in this JVM (2)")).toBeInTheDocument();
-    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["com.example.orders.OrderService", "com.example.orders.Ledger"]);
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["com.example.orders.OrderService", "com.example.orders.Ledgerno lease"]);
+  });
+
+  it.each([
+    ["absent", {}],
+    ["null", { leaseExpiresAt: null }],
+    ["0, which is how the agent writes it", { leaseExpiresAt: 0 }],
+  ])("says plainly that a patch whose lease is %s has no lease", (_name, lease) => {
+    render(<PatchedClassList patches={[{ ...LEDGER, ...lease }]} onSelect={vi.fn()} />);
+    const button = screen.getByRole("button", { name: /Ledger/ });
+    expect(button).toHaveTextContent("no lease");
+    expect(button).toHaveAttribute("title", `${LEDGER.class}: no lease, nothing will restore this patch automatically`);
+  });
+
+  it("says nothing about the lease of a leased patch", () => {
+    render(<PatchedClassList patches={[ORDER_SERVICE]} onSelect={vi.fn()} />);
+    expect(screen.getByRole("button")).not.toHaveTextContent("no lease");
   });
 
   it("selects a patched class by name and loader", () => {
@@ -30,7 +46,7 @@ describe("PatchedClassList", () => {
 
   it("marks the class in view", () => {
     render(<PatchedClassList patches={[ORDER_SERVICE, LEDGER]} selected={{ name: LEDGER.class, loader: LEDGER.loader }} onSelect={vi.fn()} />);
-    expect(screen.getByRole("button", { name: LEDGER.class })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("button", { name: new RegExp(LEDGER.class) })).toHaveAttribute("aria-current", "true");
     expect(screen.getByRole("button", { name: ORDER_SERVICE.class })).not.toHaveAttribute("aria-current");
   });
 

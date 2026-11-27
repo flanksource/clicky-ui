@@ -40,7 +40,7 @@ describe("PatchesSurface", () => {
     fireEvent.click(restore);
     await waitFor(() => expect(client.mutations).toEqual([{ method: "restoreClass", request: { class: ORDER_SERVICE, loader: APP_LOADER } }]));
     expect(await screen.findByText("This JVM is running its original bytecode.")).toBeInTheDocument();
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jvm", "test", "patches"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jvm", "test", "status"] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jvm", "test", "class-source"] });
   });
 
@@ -87,15 +87,67 @@ describe("PatchesSurface", () => {
     expect(screen.getByRole("link", { name: "Open classes" })).toBeInTheDocument();
   });
 
-  it("surfaces a failed register read", async () => {
+  it("surfaces a failed register read, which is the status read it comes from", async () => {
     renderSurface({
       client: (client) => ({
         ...client,
-        patches: async () => {
+        status: async () => {
           throw new Error("agent unreachable");
         },
       }),
     });
     expect(await screen.findByText("Patch register unavailable")).toBeInTheDocument();
+  });
+
+  it("refuses an instrumented status that carries no register instead of showing an empty one", async () => {
+    renderSurface({ client: (client) => ({ ...client, status: async () => ({ allowMutation: true, instrumentation: true }) }) });
+    expect(await screen.findByText("Patch register unavailable")).toBeInTheDocument();
+    expect(screen.getAllByText(/instrumentation without its patches/).length).toBeGreaterThan(0);
+  });
+
+  it("refuses a status that does not say whether the JVM is instrumented instead of showing an empty register", async () => {
+    renderSurface({ client: (client) => ({ ...client, status: async () => ({ allowMutation: true }) }) });
+    expect(await screen.findByText("Patch register unavailable")).toBeInTheDocument();
+    expect(screen.getAllByText(/does not report instrumentation/).length).toBeGreaterThan(0);
+  });
+
+  it("names a malformed register row", async () => {
+    renderSurface({
+      client: (client) => ({ ...client, status: async () => ({ allowMutation: true, instrumentation: true, patches: [{ loader: "app", patched: true }] as never }) }),
+    });
+    expect(await screen.findByText("Patch register unavailable")).toBeInTheDocument();
+    expect(screen.getAllByText(/expected patches\[0\] to have a class/).length).toBeGreaterThan(0);
+  });
+
+  it("shows an empty register for a JVM that is not instrumented, from the status alone", async () => {
+    renderSurface({ status: { allowMutation: true, instrumentation: false } });
+    expect(await screen.findByText("This JVM is running its original bytecode.")).toBeInTheDocument();
+  });
+
+  it("reads the register and the status with one status call per poll", async () => {
+    const status = vi.fn();
+    renderSurface({
+      client: (client) => ({
+        ...client,
+        status: (...args) => {
+          status();
+          return client.status(...args);
+        },
+      }),
+    });
+    await screen.findByText(ORDER_SERVICE);
+    expect(status).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls out a patch whose agent lease is 0 as having no lease, not as restoring now", async () => {
+    renderSurface({
+      client: (client) => ({
+        ...client,
+        status: async () => ({ allowMutation: true, instrumentation: true, patches: [{ class: ORDER_SERVICE, loader: APP_LOADER, patched: true, leaseExpiresAt: 0 }] }),
+      }),
+    });
+    expect(await screen.findByText(/1 class has no lease/)).toBeInTheDocument();
+    expect(screen.getByRole("table")).toHaveTextContent("no lease");
+    expect(screen.queryByText("restoring now…")).toBeNull();
   });
 });

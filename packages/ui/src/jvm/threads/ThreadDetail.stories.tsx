@@ -72,6 +72,20 @@ export const HostStackAndAnalysis: Story = {
   },
 };
 
+export const FrameActions: Story = {
+  args: {
+    frameActions: (frame) =>
+      frame.kind === "frame" ? (
+        <button type="button" aria-label={`Open ${frame.functionName}`} className="rounded border border-border px-1.5 text-[10px]">
+          Source
+        </button>
+      ) : null,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getAllByRole("button", { name: /^Open / }).length).toBeGreaterThan(0);
+  },
+};
+
 export const NoDownloads: Story = {
   render: ({ onDownloadStack: _stack, onDownloadDump: _dump, ...args }) => <ThreadDetail {...args} />,
 };

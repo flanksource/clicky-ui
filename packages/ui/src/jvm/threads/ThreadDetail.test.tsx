@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import type { ParsedThreadFrame } from "../../data/diagnostics/jvm-stacktrace";
 import { THREADS, recursiveThreadText, threadStackFixture } from "../fixtures/threads";
 import type { JvmThread, JvmThreadStack } from "../protocol/types";
 import { DeadlockCallout } from "./DeadlockCallout";
@@ -96,6 +97,61 @@ describe("ThreadDetail", () => {
     expect(screen.getByText("custom stack of http-nio-8080-exec-2")).toBeInTheDocument();
     expect(screen.getByText("host analysis")).toBeInTheDocument();
     expect(screen.queryByText(/Ledger\.post/)).toBeNull();
+  });
+
+  it("attaches the host's frame action to each frame of the default stack", () => {
+    const frameActions = vi.fn((frame: ParsedThreadFrame) =>
+      frame.kind === "frame" ? <button type="button" aria-label={`open ${frame.functionName}`} /> : null,
+    );
+    detail({ frameActions });
+    const frameCalls = frameActions.mock.calls.filter(([frame]) => frame.kind === "frame");
+    expect(frameCalls.length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /^open / })).toHaveLength(frameCalls.length);
+    expect(screen.getByRole("button", { name: /^open .*Ledger\.post/ })).toBeInTheDocument();
+  });
+
+  it("adds buttons only for the actions the host supplies, leaving the rest of the detail as it was", () => {
+    const without = detail();
+    expect(screen.getAllByText(/Ledger\.post/).length).toBeGreaterThan(0);
+    const buttonsWithout = without.container.querySelectorAll("button").length;
+    without.unmount();
+
+    const { container } = detail({ frameActions: (frame) => (frame.kind === "frame" ? <button type="button">go</button> : null) });
+    expect(container.querySelectorAll("button").length - buttonsWithout).toBe(4);
+  });
+
+  it("asks the host for every row, in order, and renders an action for exactly the rows it returns one for", () => {
+    const rows = new Map<number, string>();
+    detail({
+      frameActions: (frame, index) => {
+        rows.set(index, frame.kind);
+        return frame.kind === "frame" ? <button type="button">go</button> : null;
+      },
+    });
+    // Thread 22: four frames plus the "waiting to lock" annotation row, which the host declines.
+    expect([...rows.keys()]).toEqual([0, 1, 2, 3, 4]);
+    expect([...rows.values()].filter((kind) => kind !== "frame")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "go" })).toHaveLength(4);
+  });
+
+  it("refuses renderStack together with frameActions, since the host's stack replaces the one they decorate", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() => detail({ renderStack: () => <p>custom</p>, frameActions: () => null })).toThrow("renderStack or frameActions, not both");
+    consoleError.mockRestore();
+  });
+
+  it("applies frameActions to the folded stack's frames after unfolding", () => {
+    const worker = byId(21);
+    const stack: JvmThreadStack = { thread: worker, text: recursiveThreadText(worker, 40), frames: [] };
+    detail({
+      thread: worker,
+      threadId: 21,
+      stack,
+      frameActions: (frame) => (frame.kind === "frame" ? <button type="button" aria-label="open frame" /> : null),
+    });
+    const folded = screen.getAllByRole("button", { name: "open frame" }).length;
+    fireEvent.click(screen.getByRole("button", { name: /Show all/ }));
+    expect(screen.getAllByRole("button", { name: "open frame" }).length).toBeGreaterThan(folded);
   });
 
   it("folds a deep recursion into one copy and unfolds on request", () => {
