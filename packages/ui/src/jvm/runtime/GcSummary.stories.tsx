@@ -19,3 +19,21 @@ export const Collectors: Story = {
 };
 
 export const None: Story = { args: { collectors: [] } };
+
+/** A collector the JVM cannot count or time reports -1; the protocol layer turns that into null and the tile says Unavailable. */
+export const UnknownReadings: Story = {
+  args: {
+    collectors: [
+      { name: "ZGC Cycles", collectionCount: null, collectionTime: null },
+      { name: "ZGC Pauses", collectionCount: 31, collectionTime: null },
+      { name: "Shenandoah Cycles", collectionCount: null, collectionTime: 2_400 },
+      ...METRICS.garbageCollectors.slice(0, 1),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Unavailable")).toBeInTheDocument();
+    await expect(canvas.getByText("31 · Unavailable")).toBeInTheDocument();
+    await expect(canvas.getByText("Unavailable · 2.4 s")).toBeInTheDocument();
+  },
+};

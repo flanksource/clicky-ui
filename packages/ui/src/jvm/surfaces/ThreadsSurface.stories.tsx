@@ -78,6 +78,21 @@ export const HostSlots: Story = {
   },
 };
 
+export const FrameActions: Story = {
+  args: {
+    initial: { thread: "22" },
+    frameActions: (frame) =>
+      frame.kind === "frame" ? (
+        <button type="button" aria-label={`Open ${frame.functionName}`} className="rounded border border-border px-1.5 text-[10px]">
+          Source
+        </button>
+      ) : null,
+  },
+  play: async ({ canvasElement }) => {
+    await expect((await within(canvasElement).findAllByRole("button", { name: /^Open / })).length).toBeGreaterThan(0);
+  },
+};
+
 export const WithoutDownloads: Story = {
   args: { initial: { thread: "21" }, canDownload: false },
 };

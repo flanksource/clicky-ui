@@ -9,6 +9,13 @@ export interface JvmStatus {
   allowMutation: boolean;
   /** java.lang.instrument is attached, so bytecode patches are possible. */
   instrumentation?: boolean;
+  /**
+   * Every class the agent has patched, reported only while instrumentation is attached. Absent
+   * means the agent cannot know (not attached); `patchesFromStatus` reads that as an empty register
+   * when `instrumentation` is false, and refuses it when `instrumentation` is true or not reported.
+   * Rows are checked there, not by the client, so one bad row fails only the register.
+   */
+  patches?: JvmPatch[];
 }
 
 export interface MBeanAttribute {
@@ -211,7 +218,11 @@ export interface JvmPatch {
   class: string;
   loader: string;
   patched: boolean;
-  /** Epoch ms when the lease restores the original bytecode; absent or null without a lease. */
+  /**
+   * Epoch ms when the lease restores the original bytecode. Absent, null and 0 all mean no lease:
+   * nothing will restore the patch. The operation client drops the agent's 0, and `leaseRemainingMs`
+   * reads 0 as no lease for any other client.
+   */
   leaseExpiresAt?: number | null;
   digest?: string;
   originalDigest?: string;
@@ -233,9 +244,10 @@ export interface JvmMemoryPool {
 
 export interface JvmGarbageCollector {
   name: string;
-  collectionCount: number;
-  /** Accumulated collection time in ms. */
-  collectionTime: number;
+  /** null when the collector does not report a count (the JVM's -1; the operation client converts it). */
+  collectionCount: number | null;
+  /** Accumulated collection time in ms; null when the collector does not report it (the JVM's -1; the operation client converts it). */
+  collectionTime: number | null;
 }
 
 export interface JvmRuntimeInfo {

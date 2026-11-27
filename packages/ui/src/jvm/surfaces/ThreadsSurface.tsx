@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loading } from "../../components/loading";
+import type { StackFrameActions } from "../../data/diagnostics/StackFrameRow";
 import { SplitPane } from "../../layout/SplitPane";
 import { cn } from "../../lib/utils";
 import { InlineError } from "../../rpc/InlineError";
@@ -42,6 +43,8 @@ export type ThreadsSurfaceProps = {
   toolbarActions?: ReactNode;
   /** Replaces the default folded stack trace. */
   renderStack?: (stack: JvmThreadStack) => ReactNode;
+  /** Trailing action on each row of the default folded stack trace, e.g. a link to the frame's class source. Throws when given together with `renderStack`, which replaces that trace. */
+  frameActions?: StackFrameActions;
   className?: string;
 };
 
@@ -49,14 +52,14 @@ export type ThreadsSurfaceProps = {
 const SAMPLE_MS = 200;
 const DEFAULT_POLL_MS = 5_000;
 
-type DetailProps = Pick<ThreadsSurfaceProps, "canDownload" | "renderDetailExtra" | "renderStack"> & {
+type DetailProps = Pick<ThreadsSurfaceProps, "canDownload" | "renderDetailExtra" | "renderStack" | "frameActions"> & {
   threadId: number;
   snapshotThread: JvmThread | undefined;
   cpuTimeEnabled: boolean;
   onSelectThread: (id: number) => void;
 };
 
-function ThreadDetailPanel({ threadId, snapshotThread, cpuTimeEnabled, onSelectThread, canDownload = true, renderDetailExtra, renderStack }: DetailProps) {
+function ThreadDetailPanel({ threadId, snapshotThread, cpuTimeEnabled, onSelectThread, canDownload = true, renderDetailExtra, renderStack, frameActions }: DetailProps) {
   const { client, keys, scope } = useJvm();
   const stack = useQuery({ queryKey: keys.threadStack(threadId), queryFn: ({ signal }) => client.threadStack(threadId, { signal }) });
   const dump = useMutation({
@@ -82,6 +85,7 @@ function ThreadDetailPanel({ threadId, snapshotThread, cpuTimeEnabled, onSelectT
       {...(canDownload ? { onDownloadDump: () => dump.mutate() } : {})}
       {...(loaded && renderDetailExtra ? { extra: renderDetailExtra(loaded) } : {})}
       {...(renderStack ? { renderStack } : {})}
+      {...(frameActions ? { frameActions } : {})}
     />
   );
 }
@@ -100,9 +104,13 @@ export function ThreadsSurface({
   getSearchText,
   renderDetailExtra,
   renderStack,
+  frameActions,
   toolbarActions,
   className,
 }: ThreadsSurfaceProps) {
+  if (renderStack && frameActions) {
+    throw new Error("ThreadsSurface takes renderStack or frameActions, not both: renderStack replaces the stack that frameActions decorates");
+  }
   const { client, keys } = useJvm();
   const [paused, setPaused] = useState(false);
   const snapshot = useQuery({
@@ -174,6 +182,7 @@ export function ThreadsSurface({
                 {...(canDownload !== undefined ? { canDownload } : {})}
                 {...(renderDetailExtra ? { renderDetailExtra } : {})}
                 {...(renderStack ? { renderStack } : {})}
+                {...(frameActions ? { frameActions } : {})}
               />
             )}
           </div>

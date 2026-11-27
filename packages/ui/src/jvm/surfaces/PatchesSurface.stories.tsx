@@ -60,3 +60,18 @@ export const MutationsDisabled: Story = {
 export const Empty: Story = {
   args: { patched: false },
 };
+
+export const NotInstrumented: Story = {
+  args: { status: { allowMutation: true, instrumentation: false } },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The register comes from the `jvm.status` read. A JVM whose instrumentation is not attached reports no patches, so the register is empty and the agent is never asked for it (asking would attach the instrumentation).",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText("This JVM is running its original bytecode.")).toBeInTheDocument();
+  },
+};

@@ -45,8 +45,8 @@ describe("leaseRemainingMs", () => {
     expect(leaseRemainingMs({ ...patched, leaseExpiresAt: NOW - 5 }, NOW)).toBe(0);
   });
 
-  it.each([[undefined], [null]])("returns null when leaseExpiresAt is %s", (leaseExpiresAt) => {
-    expect(leaseRemainingMs({ ...unleased, leaseExpiresAt }, NOW)).toBeNull();
+  it.each([[undefined], [null], [0]])("returns null when leaseExpiresAt is %s, the agent's 0 included", (leaseExpiresAt) => {
+    expect(leaseRemainingMs({ ...unleased, ...(leaseExpiresAt === undefined ? {} : { leaseExpiresAt }) }, NOW)).toBeNull();
   });
 });
 
@@ -69,6 +69,10 @@ describe("summarisePatches", () => {
 
   it("is empty for an empty register", () => {
     expect(summarisePatches([])).toEqual({ patched: 0, stale: 0, unleased: 0 });
+  });
+
+  it("counts a patch with the agent's lease 0 as unleased, not as expired", () => {
+    expect(summarisePatches([{ ...patched, leaseExpiresAt: 0 }])).toEqual({ patched: 1, stale: 0, unleased: 1 });
   });
 });
 

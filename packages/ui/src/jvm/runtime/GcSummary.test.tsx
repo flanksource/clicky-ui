@@ -11,6 +11,17 @@ describe("GcSummary", () => {
     expect(screen.getByText("2 · 3.5 s")).toBeInTheDocument();
   });
 
+  it.each([
+    ["both unknown", { collectionCount: null, collectionTime: null }, "Unavailable"],
+    ["only the count unknown", { collectionCount: null, collectionTime: 3_480 }, "Unavailable · 3.5 s"],
+    ["only the time unknown", { collectionCount: 7, collectionTime: null }, "7 · Unavailable"],
+    ["zero is a reading, not unknown", { collectionCount: 0, collectionTime: 0 }, "0 · 0 ms"],
+  ])("marks an unknown reading as Unavailable: %s", (_case, reading, tile) => {
+    render(<GcSummary collectors={[{ name: "ZGC Cycles", ...reading }]} />);
+    expect(screen.getByText(tile)).toBeInTheDocument();
+    expect(screen.queryByText(/-1/)).toBeNull();
+  });
+
   it("says when no collectors are reported", () => {
     render(<GcSummary collectors={[]} />);
     expect(screen.getByText("No garbage collectors reported.")).toBeInTheDocument();

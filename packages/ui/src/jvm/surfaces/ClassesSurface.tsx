@@ -20,7 +20,7 @@ import { lineForRow } from "../model/source-lines";
 import type { JvmClassQuery, JvmClassRef, JvmClassSource, JvmClassTarget, JvmCompilation } from "../protocol/types";
 import { MutationGate } from "../safety/MutationGate";
 import { mutationAllowed } from "../safety/mutation-allowed";
-import { useJvm, useJvmStatus } from "./jvm-context";
+import { useJvm, useJvmPatches, useJvmStatus } from "./jvm-context";
 
 export type { ClassesSurfaceState } from "../classes/classes-state";
 
@@ -63,7 +63,7 @@ function ClassSourcePane({ qualifiedName, state, onStateChange, canMutate, requi
   const queryClient = useQueryClient();
   const status = useJvmStatus();
   const loaders = useQuery({ queryKey: keys.classLoaders, queryFn: ({ signal }) => client.classLoaders({ signal }), staleTime: 60_000 });
-  const patches = useQuery({ queryKey: keys.patches, queryFn: ({ signal }) => client.patches({ signal }) });
+  const patches = useJvmPatches();
   const loader = state.loader ?? "";
   const decompiled = useQuery({
     queryKey: keys.classSource(qualifiedName, loader || undefined),
@@ -91,7 +91,7 @@ function ClassSourcePane({ qualifiedName, state, onStateChange, canMutate, requi
     setCompiled(null);
     setFailure(null);
   };
-  const refreshAfterWrite = () => Promise.all([queryClient.invalidateQueries({ queryKey: keys.classSources }), queryClient.invalidateQueries({ queryKey: keys.patches })]);
+  const refreshAfterWrite = () => Promise.all([queryClient.invalidateQueries({ queryKey: keys.classSources }), queryClient.invalidateQueries({ queryKey: keys.status })]);
 
   const compile = useMutation({
     mutationFn: (source: string) => client.compileClass({ ...target, source }),
@@ -239,6 +239,7 @@ function ClassSourcePane({ qualifiedName, state, onStateChange, canMutate, requi
       </div>
       {editing || patched ? <MutationGate {...gate} label="Allow replacing class bytecode" onConsentChange={setConsent} /> : null}
       {focus.note && !editing ? <p className="text-xs text-muted-foreground">{focus.note}</p> : null}
+      {patches.error ? <InlineError title="Patch register unavailable" error={patches.error} /> : null}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-border bg-muted/10">
         <div className="min-h-0 flex-1">{body}</div>
         <CompileDiagnosticsList
@@ -261,7 +262,7 @@ export function ClassesSurface({ extraPanes = [], storageKey, className, renderC
   const { client, keys } = useJvm();
   const { state, onStateChange } = props;
   const loaders = useQuery({ queryKey: keys.classLoaders, queryFn: ({ signal }) => client.classLoaders({ signal }), staleTime: 60_000 });
-  const patches = useQuery({ queryKey: keys.patches, queryFn: ({ signal }) => client.patches({ signal }) });
+  const patches = useJvmPatches();
 
   const loader = state.loader ?? "";
   const query: JvmClassQuery = {
@@ -320,11 +321,15 @@ export function ClassesSurface({ extraPanes = [], storageKey, className, renderC
             onSelectClass={(ref) => onStateChange(updateClassesState(state, { class: ref.name, loader: ref.loader, method: "", line: "" }))}
             renderClassBadge={renderClassBadge}
           />
-          <PatchedClassList
-            patches={patches.data ?? []}
-            selected={selected}
-            onSelect={(ref) => onStateChange(updateClassesState(state, { class: ref.name, loader: ref.loader, method: "", line: "" }))}
-          />
+          {patches.error ? (
+            <InlineError title="Patch register unavailable" error={patches.error} />
+          ) : (
+            <PatchedClassList
+              patches={patches.data ?? []}
+              selected={selected}
+              onSelect={(ref) => onStateChange(updateClassesState(state, { class: ref.name, loader: ref.loader, method: "", line: "" }))}
+            />
+          )}
         </div>
       ),
     },

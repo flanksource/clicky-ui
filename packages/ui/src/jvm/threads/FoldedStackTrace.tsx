@@ -3,11 +3,14 @@ import { Button } from "../../components/button";
 import { Callout } from "../../data/Callout";
 import { parseJvmThreadDump } from "../../data/diagnostics/jvm-stacktrace";
 import { JvmStackTrace } from "../../data/diagnostics/JvmStackTrace";
+import type { StackFrameActions } from "../../data/diagnostics/StackFrameRow";
 import { countStackFrames, foldRepeatedFrames } from "../model/stack-fold";
 import type { JvmThreadStack } from "../protocol/types";
 
 export type FoldedStackTraceProps = {
   stack: JvmThreadStack;
+  /** Trailing per-frame action, e.g. a link to the frame's class source. Called for every row, including lock annotations. */
+  frameActions?: StackFrameActions;
 };
 
 /**
@@ -15,7 +18,7 @@ export type FoldedStackTraceProps = {
  * copy with a note saying what was folded; the full stack is one click away and
  * is what "Download stack" saves.
  */
-export function FoldedStackTrace({ stack }: FoldedStackTraceProps) {
+export function FoldedStackTrace({ stack, frameActions }: FoldedStackTraceProps) {
   const [showAll, setShowAll] = useState(false);
   const folded = useMemo(() => foldRepeatedFrames(stack.text), [stack.text]);
   const totalFrames = useMemo(() => countStackFrames(stack.text), [stack.text]);
@@ -39,7 +42,7 @@ export function FoldedStackTrace({ stack }: FoldedStackTraceProps) {
         </Callout>
       ) : null}
       {first ? (
-        <JvmStackTrace frames={first.frames} className="space-y-0.5" />
+        <JvmStackTrace frames={first.frames} className="space-y-0.5" {...(frameActions ? { frameActions } : {})} />
       ) : (
         <pre className="overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-4">{shown}</pre>
       )}

@@ -238,7 +238,7 @@ describe("ClassesSurface patching", () => {
     expect(client.mutations).toEqual([{ method: "patchClass", request: { class: CLASS, loader: APP_LOADER, source: draft, leaseSeconds: 300 } }]);
     expect(screen.queryByRole("textbox", { name: "Replacement source" })).toBeNull();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jvm", "test", "class-source"] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jvm", "test", "patches"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["jvm", "test", "status"] });
   });
 
   it("withdraws apply when the draft changes after a clean compile", async () => {
@@ -370,5 +370,27 @@ describe("ClassesSurface patching", () => {
     const edit = await screen.findByRole("button", { name: "Edit" });
     await waitFor(() => expect(edit).toHaveAttribute("title", "This JVM has no instrumentation attached, so classes cannot be replaced."));
     expect(edit).toBeDisabled();
+  });
+
+  describe("a register that cannot be read", () => {
+    const withStatus = (status: () => Promise<JvmStatus>): JvmDiagnosticsClient => ({ ...fakeJvmClient(), status });
+
+    it("says so in the class list and the source pane, with the cause, instead of dropping the markers silently", async () => {
+      renderSurface(OPEN, { client: withStatus(async () => ({ allowMutation: true, instrumentation: true, patches: [{ loader: "app", patched: true }] as never })) });
+      await waitFor(() => expect(screen.getAllByText("Patch register unavailable")).toHaveLength(2));
+      expect(screen.getAllByText(/expected patches\[0\] to have a class/).length).toBeGreaterThan(0);
+    });
+
+    it("keeps the status, and so the mutation gate, working when only a register row is malformed", async () => {
+      renderSurface(OPEN, { client: withStatus(async () => ({ allowMutation: true, instrumentation: true, patches: [{ loader: "app", patched: true }] as never })) });
+      // Edit is enabled only once the status says mutations are allowed and instrumentation is attached.
+      expect(await editButton()).toBeEnabled();
+    });
+
+    it("refuses a status that does not report instrumentation rather than showing no patched classes", async () => {
+      renderSurface(OPEN, { client: withStatus(async () => ({ allowMutation: true })) });
+      await waitFor(() => expect(screen.getAllByText("Patch register unavailable").length).toBeGreaterThan(0));
+      expect(screen.getAllByText(/does not report instrumentation/).length).toBeGreaterThan(0);
+    });
   });
 });

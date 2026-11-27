@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Loading } from "../../components/loading";
 import { InlineError } from "../../rpc/InlineError";
 import { PatchRegister } from "../patches/PatchRegister";
@@ -7,7 +6,7 @@ import { useNow } from "../patches/use-now";
 import type { JvmPatch } from "../protocol/types";
 import { MutationGate } from "../safety/MutationGate";
 import { mutationAllowed } from "../safety/mutation-allowed";
-import { useJvm, useJvmStatus } from "./jvm-context";
+import { useJvmPatches, useJvmStatus } from "./jvm-context";
 import { usePatchActions } from "./use-patch-actions";
 
 export type PatchesSurfaceProps = {
@@ -24,15 +23,15 @@ export type PatchesSurfaceProps = {
 
 /**
  * Every class the JVM runs modified bytecode for, with lease countdowns. A
- * lease expires on its own, so the register refetches every 10s.
+ * lease expires on its own, so the register refetches every 10s with the status
+ * it is read from; a patch with no lease is called out as one nothing will undo.
  */
 export function PatchesSurface({ canMutate = true, requireConsent = true, renderClassLink, emptyHint, className }: PatchesSurfaceProps) {
-  const { client, keys } = useJvm();
   const status = useJvmStatus();
   const [consent, setConsent] = useState(false);
   const now = useNow(1000);
   const actions = usePatchActions();
-  const patches = useQuery({ queryKey: keys.patches, queryFn: ({ signal }) => client.patches({ signal }), refetchInterval: 10_000 });
+  const patches = useJvmPatches();
 
   if (patches.isPending) return <Loading />;
   if (patches.error) return <InlineError title="Patch register unavailable" error={patches.error} />;

@@ -19,6 +19,7 @@ export {
   type JvmOperationCallOptions,
 } from "./jvm/protocol/operation-client";
 export { jvmKeys } from "./jvm/protocol/query-keys";
+export { patchesFromStatus } from "./jvm/protocol/status";
 
 export {
   buildMBeanBrowserTree,
@@ -171,5 +172,5 @@ export { ClassesSurface, type ClassesSurfaceProps } from "./jvm/surfaces/Classes
 export { JvmDiagnosticsWorkspace, type JvmDiagnosticsSection, type JvmDiagnosticsWorkspaceProps } from "./jvm/surfaces/JvmDiagnosticsWorkspace";
 export { JvmStatusBar, type JvmStatusBarProps } from "./jvm/surfaces/JvmStatusBar";
 export { JvmProvider, type JvmProviderProps } from "./jvm/surfaces/JvmProvider";
-export { useJvm, useJvmStatus, type JvmContextValue } from "./jvm/surfaces/jvm-context";
+export { useJvm, useJvmPatches, useJvmStatus, type JvmContextValue } from "./jvm/surfaces/jvm-context";
 export { MBeansSurface, type MBeansSurfaceProps, type MBeansSurfaceState } from "./jvm/surfaces/MBeansSurface";
