@@ -237,6 +237,47 @@ describe("EndpointSelector", () => {
     });
   });
 
+  it.each([
+    ["http", "80"],
+    ["https", "443"],
+  ])(
+    "leaves an ingress port unset with a %s placeholder of %s instead of the service default port",
+    async (scheme, placeholder) => {
+      function ControlledSelector() {
+        const [value, setValue] = useState<EndpointSelectorValue | undefined>();
+        return (
+          <EndpointSelector
+            {...props({
+              value,
+              onChange: setValue,
+              defaultMode: "ingress",
+              showIngressPort: true,
+              showScheme: true,
+              schemes: ["http", "https"],
+              allowCustomScheme: false,
+              defaults: { scheme: "http", port: "8080" },
+            })}
+          />
+        );
+      }
+      render(<ControlledSelector />);
+
+      fireEvent.focus(screen.getAllByRole("combobox")[0]!);
+      fireEvent.mouseDown(
+        await screen.findByRole("option", {
+          name: /search\.example\.com \(search-ingress\)/,
+        }),
+      );
+      fireEvent.click(await screen.findByRole("radio", { name: scheme }));
+
+      const port = await screen.findByRole("combobox", { name: "Port" });
+      expect({
+        value: (port as HTMLInputElement).value,
+        placeholder: port.getAttribute("placeholder"),
+      }).toEqual({ value: "", placeholder });
+    },
+  );
+
   it("resolves a persisted ingress resource name to its discovered host", async () => {
     const value: EndpointSelectorValue = {
       mode: "ingress",

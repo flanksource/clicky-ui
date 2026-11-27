@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import type { LookupFetcher } from "../../components/json-schema-form-types";
+import type {
+  LookupFetcher,
+  PostExtension,
+  PostExtensionContext,
+} from "../../components/json-schema-form-types";
 import { configureProfiles } from "../profileApi";
 import { ProfileGeneralSection, ProfileSourceSection } from "./profileEditorSections";
 import { testProfileSchema } from "./testSchema";
@@ -78,5 +82,39 @@ describe("ProfileSourceSection", () => {
     const pattern = "traces-*";
     fireEvent.change(screen.getByRole("textbox", { name: "Index" }), { target: { value: pattern } });
     expect(onChange).toHaveBeenLastCalledWith({ ...draft, provider: { ...draft.provider, options: { ...options, index: pattern } } });
+  });
+
+  it("hands host widgets in the provider option forms the whole draft as their root, not the options object", () => {
+    const seen: Record<string, PostExtensionContext | undefined> = {};
+    const probe: PostExtension = (field, nodes, ctx) => {
+      if (field.schema.title) seen[field.schema.title] = ctx;
+      return nodes;
+    };
+    configureProfiles({ schema: testProfileSchema, formExtensions: { post: [probe] } });
+    // provider.options.params is the provider's own field-binding map; the
+    // profile's parameter list is draft.params. A widget rooted at the options
+    // read the map where it expected the list.
+    const draft = {
+      profile: "Traces",
+      params: [{ name: "namespace", template: "{value}-api" }],
+      provider: {
+        type: "opensearch",
+        options: { index: "traces-*", address: "", params: { namespace: { field: "process.serviceName" } } },
+      },
+    };
+    const onChange = vi.fn();
+    try {
+      render(
+        <ProfileSourceSection draft={draft} discovered={[]} sampleStale={false} onChange={onChange} onSample={vi.fn()} />,
+      );
+    } finally {
+      configureProfiles({ schema: testProfileSchema });
+    }
+
+    for (const [title, key] of [["Address", "address"], ["Index", "index"]] as const) {
+      expect(seen[title]).toMatchObject({ rootValue: draft, instancePath: `/provider/options/${key}` });
+      seen[title]?.onRootChange?.({ ...draft, profile: title });
+      expect(onChange).toHaveBeenLastCalledWith({ ...draft, profile: title });
+    }
   });
 });

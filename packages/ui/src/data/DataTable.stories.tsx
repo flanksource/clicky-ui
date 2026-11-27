@@ -288,6 +288,20 @@ function FewColumnsShowcase() {
   );
 }
 
+function SelectedRowShowcase() {
+  const [selected, setSelected] = useState<string | null>("worker");
+  return (
+    <DataTable<Row>
+      data={rows}
+      columns={columns}
+      getRowId={(row) => row.service}
+      defaultSort={{ key: "service", dir: "asc" }}
+      selectedRowId={selected}
+      onRowClick={(row) => setSelected(row.service)}
+    />
+  );
+}
+
 function EverythingFitsShowcase() {
   return (
     <DataTable
@@ -1314,6 +1328,29 @@ export const FewColumns: Story = {
 
 export const InitialLoading: Story = {
   render: () => <LoadingShowcase />,
+};
+
+export const SelectedRowAndSortAnnouncement: Story = {
+  render: () => <SelectedRowShowcase />,
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "`selectedRowId` marks the one row a master-detail host has open: it carries `aria-selected` and the selected-row background, while the rest are `aria-selected=\"false\"`. Sortable headers carry `aria-sort` (`ascending`, `descending` or `none`) so the sorted column is announced, not only drawn as an arrow.",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const selected = () =>
+      canvas.getAllByRole("row").filter((row) => row.getAttribute("aria-selected") === "true");
+    await expect(selected()).toHaveLength(1);
+    await expect(selected()[0]).toHaveTextContent("worker");
+    await userEvent.click(canvas.getByText("cron"));
+    await expect(selected()[0]).toHaveTextContent("cron");
+    await expect(canvas.getByRole("columnheader", { name: /Service/ })).toHaveAttribute("aria-sort", "ascending");
+    await expect(canvas.getByRole("columnheader", { name: /Status/ })).toHaveAttribute("aria-sort", "none");
+  },
 };
 
 export const EverythingFits: Story = {

@@ -59,6 +59,37 @@ type Story = StoryObj<typeof ConfirmDialog>;
 
 export const Playground: Story = {};
 
+export const PendingAndError: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "An async destructive action: while `pending` the confirm button is disabled and busy; when the server refuses, `error` shows as an alert above the footer (the `warning` callout stays for the action's risk). Cancel and Escape remain available.",
+      },
+    },
+  },
+  render: () => {
+    const [state, setState] = useState<"idle" | "pending" | "failed">("idle");
+    return (
+      <ConfirmDialog
+        open
+        title="Delete process group?"
+        message="Its processes are detached, not stopped."
+        warning="This cannot be undone."
+        confirmLabel="Delete"
+        variant="destructive"
+        pending={state === "pending"}
+        error={state === "failed" ? "409 Conflict: the group is still referenced by a rule." : undefined}
+        onConfirm={() => {
+          setState("pending");
+          setTimeout(() => setState("failed"), 800);
+        }}
+        onCancel={() => setState("idle")}
+      />
+    );
+  },
+};
+
 export const PromiseHook: Story = {
   parameters: {
     docs: {

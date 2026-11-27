@@ -67,6 +67,13 @@ export type TimeRangeProps = {
   presets?: Array<TimeRangePreset | TimeRangePresetGroup>;
   /** Explicit chip rows; overrides the built-in preset group layout. */
   chipRows?: TimeRangeChipRow[];
+  /**
+   * Collects only the start, for an API that takes a single "since" instant. The end input is not
+   * rendered and every applied range ends at `now` (an unset start applies `("", "")`). Chips and
+   * presets whose end is not `now` (this week, last month, a closed preset) cannot be expressed and
+   * are not offered; the trigger shows the start alone and ignores `to`. Default false.
+   */
+  startOnly?: boolean;
   /** Enables time fields for date-time ranges. */
   timeEnabled?: boolean;
   /** Selected timezone shown in the popup. */
@@ -233,6 +240,7 @@ export function TimeRange({
   onApply,
   presets,
   chipRows,
+  startOnly = false,
   timeEnabled = false,
   timeZone,
   timeZones,
@@ -249,14 +257,18 @@ export function TimeRange({
   const [open, setOpen] = useState(false);
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);
-  const resolvedDefaultTimeZone = timeZone ?? getDefaultTimeZone();
+  // Zones only matter once time fields are on; a control without them never reads `timeZone`.
+  const checkZone = (zone: string, source: string) => (timeEnabled ? assertTimeZone(zone, source) : zone);
+  const resolvedDefaultTimeZone = checkZone(timeZone ?? getDefaultTimeZone(), "the timeZone prop");
   const [selectedTimeZone, setSelectedTimeZone] = useState(resolvedDefaultTimeZone);
 
   const activeTimeZones = resolveTimeZones(timeZones, selectedTimeZone);
+  activeTimeZones.forEach((zone) => checkZone(zone, "an entry of timeZones"));
   const { rows: activeChipRows, presets: activePresets } = resolvePresetConfig(
     kind,
     presets,
     chipRows,
+    startOnly,
   );
 
   // The popup is portaled (floating-ui) so it escapes the `overflow` clipping of
@@ -288,25 +300,33 @@ export function TimeRange({
     }
   }, [from, open, resolvedDefaultTimeZone, to]);
 
+  // A start-only control has no end to show: a set start always runs to now.
+  const shownTo = startOnly ? (from.trim() ? "now" : "") : to;
   const buttonLabel =
-    formatSelectedPresetLabel(from, to, activeChipRows, activePresets) ??
-    formatRangeLabel(kind, from, to, emptyLabel);
+    formatSelectedPresetLabel(from, shownTo, activeChipRows, activePresets) ??
+    formatRangeLabel(kind, from, shownTo, emptyLabel, timeEnabled ? resolvedDefaultTimeZone : undefined);
   const activeToken = normalizeRangeValue(kind, from, {
     timeEnabled,
     timeZone: selectedTimeZone,
   });
 
   function applyRange(nextFrom: string, nextTo: string) {
-    onApply(
-      normalizeRangeValue(kind, nextFrom, {
-        timeEnabled,
-        timeZone: selectedTimeZone,
-      }),
-      normalizeRangeValue(kind, nextTo, {
-        timeEnabled,
-        timeZone: selectedTimeZone,
-      }),
-    );
+    const normalizedFrom = normalizeRangeValue(kind, nextFrom, {
+      timeEnabled,
+      timeZone: selectedTimeZone,
+      // Only the start of a start-only control can mean "this day's midnight": it always runs to now.
+      // A range's bare dates stay bare, so a same-day range keeps its day and a `to` keeps its day end.
+      bareDateIsZoneMidnight: startOnly,
+    });
+    const normalizedTo = startOnly
+      ? normalizedFrom
+        ? "now"
+        : ""
+      : normalizeRangeValue(kind, nextTo, {
+          timeEnabled,
+          timeZone: selectedTimeZone,
+        });
+    onApply(normalizedFrom, normalizedTo);
     setOpen(false);
   }
 
@@ -391,13 +411,13 @@ export function TimeRange({
                         value: zone,
                         label: zone,
                       }))}
-                      onChange={(event) => setSelectedTimeZone(event.target.value)}
+                      onChange={(event) => setSelectedTimeZone(checkZone(event.target.value, "the selected time zone"))}
                       className="h-7 w-40 truncate px-2 pr-7 font-mono text-xs"
                     />
                   </div>
                 )}
               </div>
-              <div className="grid gap-1.5 md:grid-cols-[1fr_auto_1fr] md:items-center">
+              <div className={cn("grid gap-1.5", !startOnly && "md:grid-cols-[1fr_auto_1fr] md:items-center")}>
                 <DraftRangeInput
                   aria-label={`${label} from`}
                   placeholder={
@@ -408,20 +428,26 @@ export function TimeRange({
                   onClear={() => setDraftFrom("")}
                   pickerKind={kind}
                   timeEnabled={timeEnabled}
+                  timeZone={selectedTimeZone}
                 />
-                <Icon
-                  icon={UiArrowRight}
-                  className="hidden text-muted-foreground text-[12px] md:block"
-                />
-                <DraftRangeInput
-                  aria-label={`${label} to`}
-                  placeholder={toPlaceholder ?? (kind === "date" ? "YYYY-MM-DD or now" : "now")}
-                  value={draftTo}
-                  onChange={setDraftTo}
-                  onClear={() => setDraftTo("")}
-                  pickerKind={kind}
-                  timeEnabled={timeEnabled}
-                />
+                {!startOnly && (
+                  <>
+                    <Icon
+                      icon={UiArrowRight}
+                      className="hidden text-muted-foreground text-[12px] md:block"
+                    />
+                    <DraftRangeInput
+                      aria-label={`${label} to`}
+                      placeholder={toPlaceholder ?? (kind === "date" ? "YYYY-MM-DD or now" : "now")}
+                      value={draftTo}
+                      onChange={setDraftTo}
+                      onClear={() => setDraftTo("")}
+                      pickerKind={kind}
+                      timeEnabled={timeEnabled}
+                      timeZone={selectedTimeZone}
+                    />
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -432,7 +458,7 @@ export function TimeRange({
               variant="ghost"
               size="sm"
               className="h-7 px-2.5 text-xs"
-              disabled={!from && !to}
+              disabled={startOnly ? !from : !from && !to}
               onClick={clearRange}
             >
               Clear
@@ -473,6 +499,7 @@ function DraftRangeInput({
   placeholder,
   pickerKind,
   timeEnabled,
+  timeZone,
   ...rest
 }: {
   value: string;
@@ -481,12 +508,14 @@ function DraftRangeInput({
   placeholder: string | undefined;
   pickerKind?: TimeRangeKind;
   timeEnabled: boolean;
+  /** Zone the date and time fields are shown and edited in. */
+  timeZone: string;
   "aria-label": string;
 }) {
   const ariaLabel = rest["aria-label"];
   const showCalendar = pickerKind !== undefined;
   const showTimeInput = pickerKind === "time" && timeEnabled;
-  const { date: datePart, time: timePart } = splitDateTime(value);
+  const { date: datePart, time: timePart } = splitDateTime(value, showTimeInput ? timeZone : undefined);
 
   function setDatePart(nextDate: string) {
     if (!showTimeInput) {
@@ -526,6 +555,23 @@ function DraftRangeInput({
 }
 
 function resolvePresetConfig(
+  kind: TimeRangeKind,
+  presets: TimeRangeProps["presets"],
+  chipRows: TimeRangeChipRow[] | undefined,
+  startOnly = false,
+) {
+  const resolved = resolveAllPresets(kind, presets, chipRows);
+  if (!startOnly) return resolved;
+  // A start-only control always ends at now, so a chip or preset with another end cannot be offered.
+  return {
+    rows: resolved.rows
+      .map((row) => ({ ...row, chips: row.chips.filter((chip) => (chip.to ?? "now") === "now") }))
+      .filter((row) => row.chips.length > 0),
+    presets: resolved.presets.filter((preset) => preset.to === "now"),
+  };
+}
+
+function resolveAllPresets(
   kind: TimeRangeKind,
   presets: TimeRangeProps["presets"],
   chipRows: TimeRangeChipRow[] | undefined,
@@ -645,13 +691,41 @@ function DraftTimeInput({
   );
 }
 
-function splitDateTime(value: string) {
+/**
+ * Splits a draft into the date and time fields. An absolute instant (`Z` or a numeric offset) is
+ * shown as wall time in `timeZone`, so the fields mean the same thing as the zone selector beside
+ * them; the draft keeps the instant itself until a field is edited. Anything else is wall time
+ * already (or date math) and splits as typed.
+ */
+function splitDateTime(value: string, timeZone?: string) {
   const trimmed = value.trim();
+  if (timeZone && hasExplicitOffset(trimmed)) {
+    const instant = new Date(trimmed);
+    if (!Number.isNaN(instant.getTime())) return wallTimeInZone(instant, timeZone);
+  }
   const match = /^(\d{4}-\d{2}-\d{2})?T?(\d{2}:\d{2})?/.exec(trimmed);
   if (!match || trimmed.startsWith("now") || /^[+-]/.test(trimmed)) {
     return { date: trimmed, time: "" };
   }
   return { date: match[1] ?? "", time: match[2] ?? "" };
+}
+
+function wallTimeInZone(instant: Date, timeZone: string) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(instant)
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
 }
 
 function ChipRowList({
@@ -767,19 +841,50 @@ function formatPresetRange({ from, to }: TimeRangePreset) {
 function normalizeRangeValue(
   kind: TimeRangeKind,
   value: string,
-  options: { timeEnabled?: boolean; timeZone?: string } = {},
+  options: { timeEnabled?: boolean; timeZone?: string; bareDateIsZoneMidnight?: boolean } = {},
 ) {
   const trimmed = value.trim();
   if (!trimmed) return "";
   if (trimmed === "now" || trimmed.startsWith("now")) return trimmed;
   if (kind === "time" && /^[+-]\d/.test(trimmed)) return `now${trimmed}`;
   if (kind === "time" && options.timeEnabled) {
-    return encodeDateTimeWithOffset(trimmed, options.timeZone ?? getDefaultTimeZone());
+    // A bare date stays a bare date, as it always did, unless the caller says it is unambiguous: a
+    // start-only control's start, where it means that day's midnight in the selected zone (left bare
+    // it would resolve as midnight UTC).
+    const bare = /^\d{4}-\d{2}-\d{2}$/.test(trimmed);
+    if (bare && !options.bareDateIsZoneMidnight) return trimmed;
+    const wallTime = bare ? `${trimmed}T00:00` : trimmed;
+    return encodeDateTimeWithOffset(wallTime, options.timeZone ?? getDefaultTimeZone());
   }
   return trimmed;
 }
 
-function formatRangeLabel(kind: TimeRangeKind, from: string, to: string, emptyLabel?: string) {
+/** Fails at the point a zone enters the component, naming it, instead of crashing later inside `Intl`. */
+function assertTimeZone(zone: string, source: string) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+  } catch (error) {
+    throw new Error(`TimeRange: ${source} ${JSON.stringify(zone)} is not a valid IANA time zone`, { cause: error });
+  }
+  return zone;
+}
+
+/** An absolute instant as `YYYY-MM-DD HH:mm` wall time in `timeZone`, the shape of the library's "iso" timestamp format. */
+function absoluteLabel(value: string, timeZone: string | undefined) {
+  if (!timeZone || !hasExplicitOffset(value)) return value;
+  const instant = new Date(value);
+  if (Number.isNaN(instant.getTime())) return value;
+  const { date, time } = wallTimeInZone(instant, timeZone);
+  return `${date} ${time}`;
+}
+
+function formatRangeLabel(
+  kind: TimeRangeKind,
+  from: string,
+  to: string,
+  emptyLabel?: string,
+  timeZone?: string,
+) {
   const trimmedFrom = from.trim();
   const trimmedTo = to.trim();
 
@@ -790,8 +895,8 @@ function formatRangeLabel(kind: TimeRangeKind, from: string, to: string, emptyLa
   }
 
   if (kind === "time") {
-    const normalizedFrom = normalizeRangeValue(kind, trimmedFrom);
-    const normalizedTo = normalizeRangeValue(kind, trimmedTo || "now");
+    const normalizedFrom = absoluteLabel(normalizeRangeValue(kind, trimmedFrom), timeZone);
+    const normalizedTo = absoluteLabel(normalizeRangeValue(kind, trimmedTo || "now"), timeZone);
     if (!normalizedFrom) return normalizedTo;
     if (normalizedTo === "now") return normalizedFrom;
     return `${normalizedFrom} -> ${normalizedTo}`;
@@ -834,8 +939,28 @@ function encodeDateTimeWithOffset(value: string, timeZone: string) {
     Number(minute),
     Number(second),
   );
-  const offsetMinutes = getTimeZoneOffsetMinutes(timeZone, localUtcMillis);
-  return `${year}-${month}-${day}T${hour}:${minute}:${second}${formatOffset(offsetMinutes)}`;
+  return `${year}-${month}-${day}T${hour}:${minute}:${second}${formatOffset(wallTimeOffsetMinutes(timeZone, localUtcMillis))}`;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The UTC offset a wall time (given as its digits read as UTC) carries in `timeZone`. The offsets a
+ * day either side are the only candidates a DST change near the wall time can produce; a candidate
+ * is valid when it is the offset in force at the instant it implies. Two rules fix the two cases
+ * where that is not exactly one candidate, the same for every zone (the order of the offsets, not
+ * the side of UTC, decides):
+ * - a wall time that does not exist (spring forward, e.g. 02:30 on 2026-03-08 in New York) takes the
+ *   offset from before the gap, so it lands after the gap (03:30 EDT), as `new Date(...)` does;
+ * - a wall time that occurs twice (fall back) takes the first occurrence, the larger offset.
+ */
+function wallTimeOffsetMinutes(timeZone: string, localUtcMillis: number) {
+  const candidates = [
+    getTimeZoneOffsetMinutes(timeZone, localUtcMillis - DAY_MS),
+    getTimeZoneOffsetMinutes(timeZone, localUtcMillis + DAY_MS),
+  ];
+  const valid = candidates.filter((offset) => getTimeZoneOffsetMinutes(timeZone, localUtcMillis - offset * 60_000) === offset);
+  return valid.length === 0 ? Math.min(...candidates) : Math.max(...valid);
 }
 
 function isLocalDateTime(value: string) {
@@ -846,36 +971,34 @@ function hasExplicitOffset(value: string) {
   return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value.trim());
 }
 
-function getTimeZoneOffsetMinutes(timeZone: string, localUtcMillis: number) {
-  try {
-    const formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    });
-    const parts = Object.fromEntries(
-      formatter
-        .formatToParts(new Date(localUtcMillis))
-        .filter((part) => part.type !== "literal")
-        .map((part) => [part.type, part.value]),
-    );
-    const zonedUtcMillis = Date.UTC(
-      Number(parts.year),
-      Number(parts.month) - 1,
-      Number(parts.day),
-      Number(parts.hour),
-      Number(parts.minute),
-      Number(parts.second),
-    );
-    return (zonedUtcMillis - localUtcMillis) / 60_000;
-  } catch {
-    return 0;
-  }
+/** The UTC offset `timeZone` has at the instant `instantMillis`. */
+function getTimeZoneOffsetMinutes(timeZone: string, instantMillis: number) {
+  // `timeZone` was validated where it entered the component, so an Intl failure here is a real bug.
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts = Object.fromEntries(
+    formatter
+      .formatToParts(new Date(instantMillis))
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+  const zonedUtcMillis = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour),
+    Number(parts.minute),
+    Number(parts.second),
+  );
+  return (zonedUtcMillis - instantMillis) / 60_000;
 }
 
 function formatOffset(offsetMinutes: number) {

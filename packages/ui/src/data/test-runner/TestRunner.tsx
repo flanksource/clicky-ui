@@ -36,6 +36,13 @@ export type TestRunnerProps = {
   selected: Test | null;
   filters: TestFilters;
   expandAll: boolean | null;
+  /**
+   * Picks the tree nodes that close once they pass, e.g. a run's preparation
+   * step: it stays open while it runs and folds away when it succeeds. A node
+   * that already passed when it appears starts closed and is left out of
+   * Expand all; a failed one stays open.
+   */
+  collapseOnPass?: (node: Test) => boolean;
   done: boolean;
   runMeta?: RunMeta;
   status?: SnapshotStatus;
@@ -128,6 +135,7 @@ export function TestRunner({
   selected,
   filters,
   expandAll,
+  collapseOnPass,
   done,
   runMeta,
   status,
@@ -169,6 +177,7 @@ export function TestRunner({
       now,
       filters,
       expandAll,
+      collapseOnPass,
       busy: busy ?? {},
       view,
       onViewChange,
@@ -194,6 +203,7 @@ export function TestRunner({
       now,
       filters,
       expandAll,
+      collapseOnPass,
       busy,
       view,
       onViewChange,

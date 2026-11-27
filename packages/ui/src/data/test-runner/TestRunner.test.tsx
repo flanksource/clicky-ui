@@ -17,12 +17,14 @@ function Harness({
   title,
   showSummary,
   hideHeader,
+  collapseOnPass,
 }: {
   tests?: Test[];
   adapters?: ReturnType<typeof createTestRunnerRegistry>;
   title?: ReactNode;
   showSummary?: boolean;
   hideHeader?: boolean;
+  collapseOnPass?: (node: Test) => boolean;
 }) {
   const [selected, setSelected] = useState<Test | null>(null);
   const [filters, setFilters] = useState<TestFilters>(emptyTestFilters());
@@ -45,6 +47,7 @@ function Harness({
       {...(title !== undefined ? { title } : {})}
       {...(showSummary !== undefined ? { showSummary } : {})}
       {...(hideHeader !== undefined ? { hideHeader } : {})}
+      {...(collapseOnPass ? { collapseOnPass } : {})}
     />
   );
 }
@@ -98,6 +101,35 @@ describe("TestRunner", () => {
     fireEvent.click(within(tree()).getByText("issue policy"));
     expect(screen.getByText("POL-001")).toBeInTheDocument();
     expect(parent.children).toEqual([child]);
+  });
+
+  describe("collapseOnPass", () => {
+    const step: Test = { name: "Initialize runtime", passed: true };
+    const before = (state: Partial<Test>): Test => ({ name: "Before", children: [step], ...state });
+    const isBefore = (node: Test) => node.name === "Before";
+    const stepShown = () => within(tree()).queryByText("Initialize runtime") !== null;
+
+    it("keeps a picked node open while it runs and closes it once it passes", () => {
+      const { rerender } = render(<Harness tests={[before({ running: true })]} collapseOnPass={isBefore} />);
+      const running = stepShown();
+      rerender(<Harness tests={[before({ passed: true })]} collapseOnPass={isBefore} />);
+      expect({ running, passed: stepShown() }).toEqual({ running: true, passed: false });
+    });
+
+    it("starts a node that already passed closed, keeps it out of Expand all, and still opens it on click", () => {
+      render(<Harness tests={[before({ passed: true })]} collapseOnPass={isBefore} />);
+      const initially = stepShown();
+      fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+      const afterExpandAll = stepShown();
+      fireEvent.click(within(tree()).getByText("Before").closest('[role="treeitem"]')!.querySelector("button")!);
+      expect({ initially, afterExpandAll, afterClick: stepShown() }).toEqual({ initially: false, afterExpandAll: false, afterClick: true });
+    });
+
+    it("leaves a failed node open", () => {
+      const { rerender } = render(<Harness tests={[before({ running: true })]} collapseOnPass={isBefore} />);
+      rerender(<Harness tests={[before({ failed: true })]} collapseOnPass={isBefore} />);
+      expect(stepShown()).toBe(true);
+    });
   });
 
   it("renders the test forest and the empty detail state", () => {

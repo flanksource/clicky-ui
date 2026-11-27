@@ -113,6 +113,16 @@ export type QueryBrowserProps = {
   runToken?: number | undefined;
   queryLabel?: string | undefined;
   allowEmptyQuery?: boolean | undefined;
+  /**
+   * Runs the seeded query once when the browser first has something to run, as if the operator had
+   * pressed Run: the editor holds a non-empty `initialQuery` (or `allowEmptyQuery` is set) and the
+   * seeded `initialOptions` are applied. Default false: the browser opens on the form and waits for
+   * Run. It runs through the Run action, so loading, errors and `onQueryChange` / `onOptionsChange`
+   * behave as for any run, and at most once per mount (React StrictMode included): not again on
+   * re-render, on a `runToken` change, or after the operator edits the query. `initialOptions` that
+   * arrive after that run are not awaited, so mount the browser once they are known.
+   */
+  runOnMount?: boolean | undefined;
   optionsSchema?: JsonSchemaObject | undefined;
   initialOptions?: Record<string, unknown> | undefined;
   completion?: QueryBrowserCompletion | undefined;

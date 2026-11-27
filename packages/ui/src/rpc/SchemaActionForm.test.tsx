@@ -224,7 +224,7 @@ describe("SchemaActionForm", () => {
     it("is chosen from the save split button instead of a form field", async () => {
       const submitForm = renderTargetForm({ name: "pg" });
 
-      const save = await screen.findByRole("button", { name: "Add Connection to Database" });
+      const save = await screen.findByRole("button", { name: "Save" });
       expect(screen.queryByText("Save to")).toBeNull();
       fireEvent.click(save);
 
@@ -241,7 +241,7 @@ describe("SchemaActionForm", () => {
       const submitForm = renderTargetForm({ name: "pg" });
 
       fireEvent.click(await screen.findByRole("button", { name: "Choose where to save" }));
-      fireEvent.click(await screen.findByText("Add Connection to Global files"));
+      fireEvent.click(await screen.findByText("Save to Global files"));
 
       await waitFor(() => expect(submitForm).toHaveBeenCalledTimes(1));
       expect(submitForm).toHaveBeenCalledWith(
@@ -252,12 +252,21 @@ describe("SchemaActionForm", () => {
       );
     });
 
-    it("keeps an edited entity's current target as the primary action", async () => {
-      renderTargetForm({ name: "pg", layer: "global" });
+    it("keeps an edited entity's current target as the primary Save", async () => {
+      const submitForm = renderTargetForm({ name: "pg", layer: "global" });
 
-      expect(
-        await screen.findByRole("button", { name: "Add Connection to Global files" }),
-      ).toBeTruthy();
+      fireEvent.click(await screen.findByRole("button", { name: "Choose where to save" }));
+      expect(await screen.findByText("Save to Database")).toBeTruthy();
+      expect(screen.queryByText("Save to Global files")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(submitForm).toHaveBeenCalledTimes(1));
+      expect(submitForm).toHaveBeenCalledWith(
+        "/api/v1/connection",
+        "POST",
+        { name: "pg", layer: "global" },
+        expect.anything(),
+      );
     });
   });
 

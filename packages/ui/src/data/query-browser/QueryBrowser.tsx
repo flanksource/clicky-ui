@@ -36,6 +36,10 @@ import {
   type QueryBrowserResult,
 } from "./QueryBrowser.types";
 
+// The one empty selection. The filters effect re-runs the query whenever `filters` is not the object
+// last executed, so a fresh `{}` per run (or per remount) would read as a filter change and run twice.
+const NO_FILTERS: DataTableFilterSelection = {};
+
 export function QueryBrowser({
   id,
   title,
@@ -44,6 +48,7 @@ export function QueryBrowser({
   runToken,
   queryLabel = "Query",
   allowEmptyQuery = false,
+  runOnMount = false,
   optionsSchema,
   initialOptions,
   completion,
@@ -62,6 +67,10 @@ export function QueryBrowser({
   const executeRef = useRef<() => void>(() => undefined);
   const consumedRunToken = useRef(runToken);
   const onQueryChangeRef = useRef(onQueryChange);
+  const initialQueryRef = useRef(initialQuery);
+  // runOnMount fires at most once per mount, and never once the operator has changed the text away
+  // from the seed (a seed arriving later replaces the text through the sync effect, which is not an edit).
+  const mountRun = useRef<"waiting" | "done">("waiting");
   const [options, setOptions] = useState<Record<string, unknown>>(
     initialOptions ?? {},
   );
@@ -76,7 +85,7 @@ export function QueryBrowser({
   const [entries, setEntries] = useState<QueryBrowserHistoryEntry[]>(() =>
     readQueryBrowserHistory(id),
   );
-  const [filters, setFilters] = useState<DataTableFilterSelection>({});
+  const [filters, setFilters] = useState<DataTableFilterSelection>(NO_FILTERS);
   // What the displayed result came from. A filter re-runs *this*, never the
   // editor's current text — otherwise changing a pill would execute a
   // half-typed edit nobody asked to run.
@@ -86,7 +95,7 @@ export function QueryBrowser({
     filters?: DataTableFilterSelection;
     columns?: DataTableServerColumn[];
   } | null>(null);
-  const executedFilters = useRef<DataTableFilterSelection>({});
+  const executedFilters = useRef<DataTableFilterSelection>(NO_FILTERS);
 
   // Every run goes through here so the record a filter re-runs from is refreshed
   // in one place: the query, its options, and the columns the source described,
@@ -143,7 +152,7 @@ export function QueryBrowser({
     // nor the columns they bind to survive: both name columns the new query may
     // not return.
     const repeat = lastRun.current?.query === query ? lastRun.current : null;
-    const carried = repeat ? filters : {};
+    const carried = repeat ? filters : NO_FILTERS;
     if (carried !== filters) setFilters(carried);
     lastRun.current = { query, options };
     executedFilters.current = carried;
@@ -206,6 +215,7 @@ export function QueryBrowser({
 
   executeRef.current = () => void run();
   onQueryChangeRef.current = onQueryChange;
+  initialQueryRef.current = initialQuery;
 
   useEffect(() => {
     if (!editorHost.current) return;
@@ -215,7 +225,10 @@ export function QueryBrowser({
         doc: initialQuery,
         extensions: queryBrowserEditorExtensions(
           () => executeRef.current(),
-          (query) => onQueryChangeRef.current?.(query),
+          (query) => {
+            if (query !== initialQueryRef.current) mountRun.current = "done";
+            onQueryChangeRef.current?.(query);
+          },
           languageConfig.current.of(
             queryBrowserLanguageExtension(language, completion),
           ),
@@ -263,9 +276,9 @@ export function QueryBrowser({
     setEntries(readQueryBrowserHistory(id));
     setResult(null);
     setError(null);
-    setFilters({});
+    setFilters(NO_FILTERS);
     lastRun.current = null;
-    executedFilters.current = {};
+    executedFilters.current = NO_FILTERS;
   }, [id]);
 
   // Declared after the initialQuery sync so the editor already holds the seeded
@@ -277,6 +290,18 @@ export function QueryBrowser({
     editor.current?.dispatch({ selection: { anchor: 0 } });
     executeRef.current();
   }, [runToken]);
+
+  // Declared after the editor, the seed sync and the options sync, so the first pass sees the
+  // seeded query and options. Runs through the same action as Run; the ref makes a StrictMode
+  // remount, a re-render and a later prop change no-ops.
+  useEffect(() => {
+    if (!runOnMount || mountRun.current === "done") return;
+    const view = editor.current;
+    if (!view) return;
+    if (!view.state.doc.toString().trim() && !allowEmptyQuery) return;
+    mountRun.current = "done";
+    executeRef.current();
+  }, [runOnMount, allowEmptyQuery, initialQuery]);
 
   const rows = result?.rows ?? [];
   const described = result?.columns ?? [];

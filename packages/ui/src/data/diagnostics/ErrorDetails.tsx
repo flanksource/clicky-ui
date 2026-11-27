@@ -32,6 +32,10 @@ export type ErrorDetailsProps = {
   // Controls rendered in the summary row beside Copy, e.g. a retry button.
   // Clicks on them do not toggle the details.
   actions?: ReactNode;
+  // Makes the title and message an alert region, so the failure is announced when it appears.
+  // The actions and Copy stay outside it: a "Retry" that turns into "Retrying…" is not read out
+  // again. Off by default; no markup changes for callers that leave it unset.
+  announce?: boolean;
   className?: string;
 };
 
@@ -40,6 +44,7 @@ export function ErrorDetails({
   title = "Error",
   renderJsonContext,
   actions,
+  announce = false,
   className,
 }: ErrorDetailsProps) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
@@ -69,7 +74,7 @@ export function ErrorDetails({
     <details className={cn("@container/error-details group min-w-0 rounded-md border border-destructive/30 bg-destructive/5", className)}>
       <summary className="flex cursor-pointer list-none flex-wrap items-start gap-2 p-3">
         <Icon icon={UiWarningTriangle} className="mt-0.5 shrink-0 text-destructive" />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1" {...(announce ? { role: "alert" } : {})}>
           <div className="break-words text-sm font-semibold text-destructive">{title}</div>
           <div className="mt-1 whitespace-pre-wrap break-words text-sm text-destructive">
             {diagnostics.message}

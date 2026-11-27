@@ -33,6 +33,12 @@ export type TreeNodeProps<T> = {
   onRevealToggle?: (key: TreeKey, open: boolean) => void;
   selected?: T | null;
   defaultOpen?: (node: T, depth: number) => boolean;
+  /**
+   * Closes the node whenever this turns true (e.g. a step that just finished
+   * successfully). A node that mounts with it already true starts closed and
+   * stays out of a bulk Expand all; clicking it still opens it.
+   */
+  collapseWhen?: (node: T) => boolean;
   /** Controlled expansion, shared between tree instances. Requires onExpandedChange. */
   getExpanded?: (node: T) => boolean;
   /** Receives user and bulk expansion changes for controlled trees. */
@@ -111,6 +117,7 @@ export function TreeNode<T>({
   onRevealToggle,
   selected = null,
   defaultOpen,
+  collapseWhen,
   getExpanded,
   onExpandedChange,
   getChildren,
@@ -163,15 +170,17 @@ export function TreeNode<T>({
     hasChildren && isSecondary != null && children!.every((c) => isSecondary(c));
   // An unloaded lazy node never opens in bulk either: opening it would fetch,
   // and bulk operations never trigger loads. Collapse-all still closes it.
-  const skipExpandAll = secondaryNode || childrenAllSecondary || (expandAll === true && lazyUnloaded);
+  const collapsed = collapseWhen?.(node) ?? false;
+  const skipExpandAll = secondaryNode || childrenAllSecondary || (expandAll === true && (lazyUnloaded || collapsed));
   // A non-null `expandAll` is a live bulk state, not just a one-off change
   // signal: a node mounted *while* expand-all is active (because an ancestor
   // just opened) inherits it as its initial open state, so opening a parent
   // cascades all the way down — expand/collapse-all are recursive. The
   // skipExpandAll guard keeps secondary subtrees from auto-flooding. When
   // expandAll is null (before any toolbar click) we fall back to defaultOpen.
-  const initialOpen =
-    expandAll !== null && !skipExpandAll
+  const initialOpen = collapsed
+    ? false
+    : expandAll !== null && !skipExpandAll
       ? expandAll
       : defaultOpen
         ? defaultOpen(node, depth)
@@ -199,6 +208,15 @@ export function TreeNode<T>({
     }
     prevExpandAll.current = expandAll;
   }, [expandAll, skipExpandAll, getExpanded, onExpandedChange, node]);
+
+  const prevCollapsed = useRef(collapsed);
+  useEffect(() => {
+    if (collapsed && !prevCollapsed.current) {
+      if (getExpanded) onExpandedChange!(node, false);
+      else setOpen(false);
+    }
+    prevCollapsed.current = collapsed;
+  }, [collapsed, getExpanded, onExpandedChange, node]);
 
   // Guards a lazy fetch so a node loads its children at most once per mount and
   // a resolution arriving after the node was reused (key changed) is ignored.
@@ -350,6 +368,7 @@ export function TreeNode<T>({
               indentPx={indentPx}
               basePaddingPx={basePaddingPx}
               {...(defaultOpen ? { defaultOpen } : {})}
+              {...(collapseWhen ? { collapseWhen } : {})}
               {...(getExpanded ? { getExpanded } : {})}
               {...(onExpandedChange ? { onExpandedChange } : {})}
               {...(renderDetail ? { renderDetail } : {})}

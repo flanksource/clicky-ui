@@ -774,6 +774,14 @@ type DataTableInnerProps<
   /** Controlled checkbox selection for entity/bulk-action tables. */
   rowSelection?: DataTableRowSelection<T>;
   /**
+   * The one row a master-detail host has open, by `getRowId`. Rows then carry
+   * `aria-selected` (true for this row, false for the rest) and the same
+   * selected-row background as a checked row; `null` means none is selected.
+   * It adds no checkbox and no click behaviour — wire `onRowClick` for that.
+   * Leave it undefined and rows carry no `aria-selected`.
+   */
+  selectedRowId?: string | null;
+  /**
    * Bulk actions, rendered in the toolbar beside the table menu while
    * `rowSelection` holds a non-empty selection — next to what the selection
    * covers, and above the rows it acts on. Ignored without `rowSelection`.
@@ -1022,6 +1030,7 @@ function DataTableInner<T extends Record<string, unknown>>({
   scrollContainerRef,
   getRowId,
   rowSelection,
+  selectedRowId,
   selectionActions,
   selectionBar: selectionBarPlacement = "toolbar",
   getRowClassName,
@@ -2863,6 +2872,15 @@ function DataTableInner<T extends Record<string, unknown>>({
                   {visibleColumns.map((column) => (
                     <th
                       key={column.key}
+                      aria-sort={
+                        column.sortable === false || pageLocalSort
+                          ? undefined
+                          : sort?.key !== column.key
+                            ? "none"
+                            : sort.dir === "asc"
+                              ? "ascending"
+                              : "descending"
+                      }
                       className={cn(
                         "group/header relative whitespace-nowrap font-medium",
                         DATA_TABLE_HEADER_DENSITY_CLASS,
@@ -3154,6 +3172,11 @@ function DataTableInner<T extends Record<string, unknown>>({
                           // The expansion is now a sibling row rather than a
                           // child, so the relationship has to be stated.
                           aria-expanded={expandsInline ? expanded : undefined}
+                          aria-selected={
+                            selectedRowId === undefined
+                              ? undefined
+                              : record.id === selectedRowId
+                          }
                           className={cn(
                             "relative border-b border-border/60 align-top",
                             clickable && "cursor-pointer hover:bg-accent/40",
@@ -3161,7 +3184,9 @@ function DataTableInner<T extends Record<string, unknown>>({
                               !href &&
                               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                             ((selectedScope && rowSelectable) ||
-                              selectedRowIDs.has(record.id)) &&
+                              selectedRowIDs.has(record.id) ||
+                              (selectedRowId != null &&
+                                record.id === selectedRowId)) &&
                               "bg-accent/50",
                             getRowClassName?.(record.row),
                           )}
