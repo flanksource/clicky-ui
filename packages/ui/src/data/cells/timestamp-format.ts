@@ -79,7 +79,9 @@ const ANCHORED_PATTERN = /^now\/([wMqy])(?:\s*([+-])\s*(\d+)\s*([wMqy]))?$/;
  *   - "now-15m", "now-1h", "now+30s", "now-7d", "now-2w" (units: s/m/h/d/w/M/q/y)
  *   - "now/w", "now/M", "now/q", "now/y" with optional calendar offsets
  *   - any value parseable by `parseTimestamp` (ISO, epoch ms/s, Date)
- * Returns null for unparseable input.
+ * The rounding forms start the period in UTC (weeks start on Monday 00:00 UTC), not in the viewer's
+ * or a selected time zone. "now/d" is not supported (no day anchor): it is unparseable, so it
+ * returns null. Returns null for unparseable input.
  */
 export function resolveDateMath(value: unknown, now: Date = new Date()): Date | null {
   if (value == null) return null;

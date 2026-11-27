@@ -187,9 +187,9 @@ export function soleSeries(
   return { data, error: null };
 }
 
-/** The value of the last point, or undefined when the series is empty. */
+/** The value of the last point; undefined when the series is empty or its last point is a gap (no reading). */
 export function latestValue(resp: Pick<TimeseriesResponse, "points"> | undefined): number | undefined {
   const points = resp?.points;
   if (!points || points.length === 0) return undefined;
-  return points[points.length - 1]?.value;
+  return points[points.length - 1]?.value ?? undefined;
 }

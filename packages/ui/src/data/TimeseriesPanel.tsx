@@ -3,6 +3,8 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
+  DefaultTooltipContent,
+  type DefaultTooltipContentProps,
   Line,
   LineChart,
   ReferenceLine,
@@ -18,7 +20,9 @@ import { Modal } from "../overlay/Modal";
 import { ProgressBar, type ProgressSegment } from "./ProgressBar";
 import { UiFullscreen } from "../icons";
 import { Icon, type StaticIconComponent } from "./Icon";
-import { assignAxes, latestOf } from "./TimeseriesPanel.axes";
+import { assignAxes, latestReading } from "./TimeseriesPanel.axes";
+import { formatReading, NO_DATA_LABEL } from "./TimeseriesPanel.readout";
+import { splitGapRuns } from "./TimeseriesPanel.segments";
 import {
   expandServedSeries,
   mergeSeries,
@@ -177,9 +181,9 @@ export function TimeseriesPanel(props: TimeseriesPanelProps) {
 function LatestReadout({ series, rows }: { series: ResolvedSeries[]; rows: MergedRow[] }) {
   const only = series.length === 1 ? series[0] : undefined;
   if (!only) return null;
-  const v = latestOf(rows, only.key);
+  const v = latestReading(rows, only.key);
   if (v === undefined) return null;
-  return <span className="tabular-nums">{formatUnit(Math.abs(v), only.unit)}</span>;
+  return <span className="tabular-nums">{formatReading(v, only.unit)}</span>;
 }
 
 const REFERENCE_LINE_COLOR = "var(--muted-foreground, #64748b)";
@@ -206,7 +210,7 @@ function ChartLegend({
   return (
     <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
       {series.map((s) => {
-        const v = latestOf(rows, s.key);
+        const v = latestReading(rows, s.key);
         return (
           <li key={s.key} className="inline-flex min-w-0 items-center gap-1.5">
             <span
@@ -216,7 +220,7 @@ function ChartLegend({
             />
             <span className="truncate text-foreground">{s.label}</span>
             {v !== undefined ? (
-              <span className="tabular-nums">{formatUnit(Math.abs(v), s.unit)}</span>
+              <span className="tabular-nums">{formatReading(v, s.unit)}</span>
             ) : null}
           </li>
         );
@@ -246,7 +250,7 @@ function BreakdownReadout({
   unit: string | undefined;
   items: BreakdownItem[];
 }) {
-  const used = items.reduce((acc, it) => acc + it.value, 0);
+  const used = items.reduce((acc, it) => acc + (it.value ?? 0), 0);
   const pct = total > 0 ? Math.min(100, (used / total) * 100) : 0;
   return (
     <span className="font-mono tabular-nums">
@@ -266,7 +270,7 @@ function BreakdownView({
   items: BreakdownItem[];
 }) {
   const segments: ProgressSegment[] = items.map((it) => ({
-    count: it.value,
+    count: it.value ?? 0,
     color: it.color,
     label: it.label,
   }));
@@ -286,10 +290,10 @@ function BreakdownView({
                 {it.label}
               </span>
               <span className="font-mono tabular-nums text-foreground">
-                {formatUnit(it.value, it.unit ?? unit)}
+                {it.value === null ? NO_DATA_LABEL : formatUnit(it.value, it.unit ?? unit)}
               </span>
               <span className="w-10 text-right font-mono tabular-nums text-muted-foreground">
-                {it.percent.toFixed(0)}%
+                {it.value === null ? "" : `${it.percent.toFixed(0)}%`}
               </span>
             </li>
           ))}
@@ -317,8 +321,8 @@ function Chart({
   referenceLines: TimeseriesReferenceLine[];
 }) {
   const stacked = variant === "stacked";
-  // Mirrored series carry negative values; show magnitudes on axis and tooltip.
-  const seriesByKey = new Map(series.map((s) => [s.key, s]));
+  // A series with an explicit gap is drawn as one line per run (see splitGapRuns); the rest as one.
+  const { rows: plotRows, plots } = useMemo(() => splitGapRuns(series, rows), [series, rows]);
   // recharts needs a CSS color value; a series may carry a Tailwind class.
   const strokeOf = (s: ResolvedSeries) => resolveCssColor(s.color);
   // Distinct units map to a left and (when present) right axis; each series draws
@@ -351,12 +355,12 @@ function Chart({
           tickFormatter={(v: number) => formatUnit(Math.abs(v), ax.unit)}
         />
       ))}
+      {/* filterNull off keeps the tooltip alive at a gap, where every run of a gapped series has no
+          value; SeriesTooltip then reads the row itself, so a gap says "no data". */}
       <Tooltip
+        filterNull={false}
+        content={<SeriesTooltip rows={rows} series={series} unit={unit} />}
         labelFormatter={(label) => formatClock(String(label))}
-        formatter={(value, name) => {
-          const s = seriesByKey.get(String(name));
-          return [formatUnit(Math.abs(Number(value) || 0), s?.unit ?? unit), s?.label ?? String(name)];
-        }}
         contentStyle={{ fontSize: 12 }}
       />
       {showZeroLine ? (
@@ -378,38 +382,39 @@ function Chart({
   return (
     <ResponsiveContainer width="100%" height="100%">
       {variant === "line" ? (
-        <LineChart data={rows} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+        <LineChart data={plotRows} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
           {axes}
-          {series.map((s) => (
+          {plots.map(({ dataKey, series: s, isolatedSample }) => (
             <Line
-              key={s.key}
+              key={dataKey}
               yAxisId={axisOf(s.key)}
               type="monotone"
-              dataKey={s.key}
+              dataKey={dataKey}
               name={s.key}
               stroke={strokeOf(s)}
               strokeWidth={2}
-              dot={false}
+              dot={isolatedSample ? isolatedDot(strokeOf(s)) : false}
               connectNulls
               isAnimationActive={false}
             />
           ))}
         </LineChart>
       ) : (
-        <AreaChart data={rows} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+        <AreaChart data={plotRows} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
           {axes}
-          {series.map((s) => (
+          {plots.map(({ dataKey, series: s, isolatedSample }) => (
             <Area
-              key={s.key}
+              key={dataKey}
               yAxisId={axisOf(s.key)}
               type="monotone"
-              dataKey={s.key}
+              dataKey={dataKey}
               name={s.key}
               stroke={strokeOf(s)}
               fill={strokeOf(s)}
               {...(stacked ? { stackId: `stack-${axisOf(s.key)}` } : {})}
               fillOpacity={stacked ? 0.7 : 0.12}
               strokeWidth={stacked ? 0 : 2}
+              dot={isolatedSample ? isolatedDot(strokeOf(s)) : false}
               connectNulls
               isAnimationActive={false}
             />
@@ -418,6 +423,30 @@ function Chart({
       )}
     </ResponsiveContainer>
   );
+}
+
+/** A lone sample between two gaps has no line to carry it, so it is drawn as a dot. */
+const isolatedDot = (color: string) => ({ r: 2.5, fill: color, stroke: color });
+
+type SeriesTooltipProps = {
+  rows: MergedRow[];
+  series: ResolvedSeries[];
+  unit: string | undefined;
+} & Pick<DefaultTooltipContentProps, "label" | "labelFormatter" | "contentStyle">;
+
+/**
+ * Tooltip body read from the merged row at the hovered time, not from recharts' payload: a gapped
+ * series is drawn as several runs, none of which has a value at the gap, yet the gap must say
+ * "no data". Series that simply have no row at this time (undefined) are left out, as before.
+ */
+function SeriesTooltip({ rows, series, unit, ...rest }: SeriesTooltipProps) {
+  const row = rows.find((candidate) => candidate.at === rest.label);
+  const payload = series.flatMap((s) => {
+    const value = row?.[s.key];
+    if (value === undefined || typeof value === "string") return [];
+    return [{ name: s.label, value: formatReading(value, s.unit ?? unit), color: resolveCssColor(s.color), dataKey: s.key, graphicalItemId: s.key }];
+  });
+  return <DefaultTooltipContent {...rest} payload={payload} />;
 }
 
 function PanelMessage({ children }: { children: React.ReactNode }) {

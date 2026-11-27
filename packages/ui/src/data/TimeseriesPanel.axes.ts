@@ -58,11 +58,26 @@ export function assignAxes(series: ResolvedSeries[]): AxisAssignment {
   return { axes, axisOfKey };
 }
 
-/** Last numeric value for a series key, scanning from newest row; undefined if none. Pure. */
-export function latestOf(rows: MergedRow[], key: string): number | undefined {
+/**
+ * The series' newest sample, scanning from the newest row: its number, `null`
+ * when that sample is a gap ("no reading"), `undefined` when the series has no
+ * sample at all. Rows lacking the key belong to other series and are skipped.
+ * Pure.
+ */
+export function latestReading(rows: MergedRow[], key: string): number | null | undefined {
   for (let i = rows.length - 1; i >= 0; i--) {
     const v = rows[i]?.[key];
-    if (typeof v === "number") return v;
+    if (typeof v === "number" || v === null) return v;
   }
   return undefined;
+}
+
+/** The newest sample's number; undefined when there is none or the newest sample is a gap. Pure. */
+export function latestOf(rows: MergedRow[], key: string): number | undefined {
+  return latestReading(rows, key) ?? undefined;
+}
+
+/** True when the series carries an explicit "no reading" (`null`) in any row. Pure. */
+export function seriesHasGap(rows: MergedRow[], key: string): boolean {
+  return rows.some((row) => row[key] === null);
 }
