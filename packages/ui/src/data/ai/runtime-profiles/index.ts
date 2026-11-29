@@ -11,7 +11,7 @@ export {
   RuntimeLibraryList,
   type RuntimeLibraryItem,
 } from "./RuntimeLibraryList";
-export { ResolutionInspector } from "./ResolutionInspector";
+export { ResolutionPreview } from "./ResolutionPreview";
 export { ResolutionTrace } from "./ResolutionTrace";
 export { PermissionStrategiesEditor } from "./PermissionStrategiesEditor";
 export { RuntimeStatusNotice } from "./RuntimeStatusNotice";

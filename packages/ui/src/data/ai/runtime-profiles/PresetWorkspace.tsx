@@ -21,15 +21,16 @@ import { ToolSchemaBrowser } from "../ToolSchemaBrowser";
 import { referencedBy, uniqueName } from "../../../lib/runtime-profile-model";
 import { PermissionStrategiesEditor } from "./PermissionStrategiesEditor";
 import { PresetSpecEditor } from "./PresetSpecEditor";
-import { ResolutionInspector } from "./ResolutionInspector";
+import { ResolutionPreview } from "./ResolutionPreview";
 import { RuntimeLibraryList } from "./RuntimeLibraryList";
 import type { RuntimeProfileResolutionState, RuntimeRecordMeta } from "./types";
 
-type PresetTab = "behavior" | "permissions";
+type PresetTab = "behavior" | "permissions" | "preview";
 
 const PRESET_TABS: Array<{ id: PresetTab; label: string }> = [
   { id: "behavior", label: "Behavior" },
   { id: "permissions", label: "Permissions" },
+  { id: "preview", label: "Preview" },
 ];
 
 export function PresetWorkspace({
@@ -69,7 +70,7 @@ export function PresetWorkspace({
   const preset = presets.find((item) => item.id === selectedId);
 
   return (
-    <div className="grid min-h-0 items-start gap-4 xl:grid-cols-[14rem_minmax(30rem,0.9fr)_minmax(36rem,1.1fr)]">
+    <div className="grid min-h-0 items-start gap-4 xl:grid-cols-[14rem_minmax(0,1fr)]">
       <RuntimeLibraryList
         title="Presets"
         items={presets.map((item) => ({
@@ -113,6 +114,8 @@ export function PresetWorkspace({
                 onChange={(spec) => onChange({ ...preset, spec })}
               />
             </div>
+          ) : tab === "preview" ? (
+            <ResolutionPreview state={resolution} />
           ) : (
             <div className="space-y-4 p-4">
               <PermissionStrategiesEditor
@@ -156,10 +159,6 @@ export function PresetWorkspace({
           Create a preset to begin.
         </p>
       )}
-      <ResolutionInspector
-        request={{ selected: preset ? [preset.id] : [], presets }}
-        state={resolution}
-      />
     </div>
   );
 }
