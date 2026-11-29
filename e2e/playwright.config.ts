@@ -9,7 +9,14 @@ export default defineConfig({
   ...(PAGE_HOST ? { outputDir: "../.tmp/T-host-e2e/playwright" } : {}),
   // playground-frames specs need the built playground shell plus sibling gavel/facet checkouts; they run through
   // playground-frames.config.ts (`pnpm --filter e2e test:playground-frames`), never this config.
-  ...(PAGE_HOST ? {} : { testIgnore: ["**/page-host/**", "**/playground-frames/**"] }),
+  ...(PAGE_HOST ? {} : {
+    testIgnore: [
+      "**/page-host/**",
+      "**/playground-frames/**",
+      // Keep the full demo × viewport sweep opt-in in CI via test:responsive.
+      ...(process.env.CI && process.env.E2E_RESPONSIVE !== "1" ? ["**/responsive.spec.ts"] : []),
+    ],
+  }),
   timeout: 60_000,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
