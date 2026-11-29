@@ -1,5 +1,11 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef, type Dispatch, type SetStateAction } from "react";
 import type { ProfileColumn } from "../wizard/profileWizardModel";
+import type { DataTableFilterSelection } from "../../data/data-table-filter-values";
+import {
+  serverFiltersToFilterBar,
+  type DataTableFilterLookup,
+  type DataTableServerColumn,
+} from "../../data/data-table-server-filters";
 import { OtelTraceTable } from "../../data/traces/otel/OtelTraceTable";
 import { profileSpans } from "../../data/traces/otel/profile-spans";
 import { profileTraceListing } from "../../data/traces/otel/profile-listing";
@@ -7,21 +13,54 @@ import { Clicky, type ClickyNode } from "../../data/Clicky";
 import { profileApiPath } from "../profileApi";
 import type { ProfileWizardDraft } from "../wizard/profileWizardModel";
 
+/**
+ * The filters a table preview offers. The controls are the ones the service
+ * describes for the draft's columns (the result columns of the mapping
+ * response), built by the same serverFiltersToFilterBar the profile query
+ * results use; applying one is the caller's to do, server-side, by sampling
+ * again — the table never filters the rows it was given.
+ */
+export type ProfileMappingFilters = {
+  selection: DataTableFilterSelection;
+  onChange: Dispatch<SetStateAction<DataTableFilterSelection>>;
+  lookupValues?: DataTableFilterLookup;
+};
+
 export function ProfileMappingPreview({
   profile,
   rows,
   onNormalized,
+  filters,
 }: {
   profile: ProfileWizardDraft;
   rows: Record<string, unknown>[];
   onNormalized?: (rows: Record<string, unknown>[], columns: ProfileColumn[]) => void;
+  filters?: ProfileMappingFilters;
 }) {
   const normalizedCallback = useRef(onNormalized);
   normalizedCallback.current = onNormalized;
   const [result, setResult] = useState<{
     rows: Record<string, unknown>[];
+    resultColumns?: DataTableServerColumn[];
     document: { node: ClickyNode };
   }>();
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
+  const filterConfig = useMemo(
+    () =>
+      filters && result?.resultColumns
+        ? serverFiltersToFilterBar(
+            result.resultColumns,
+            filters.selection,
+            filters.onChange,
+            filters.lookupValues ? { lookupValues: filters.lookupValues } : {},
+          )
+        : undefined,
+    [filters, result],
+  );
+  // A filtered sample may legitimately be empty, and its filter bar is how the
+  // filter is cleared, so a preview that offers filters renders zero rows too.
+  const idle = rows.length === 0 && !filters;
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [trace, setTrace] = useState<string>();
@@ -41,7 +80,7 @@ export function ProfileMappingPreview({
     rows,
   });
   useEffect(() => {
-    if (rows.length === 0) return;
+    if (idle) return;
     const controller = new AbortController();
     setPending(true);
     setError("");
@@ -62,8 +101,13 @@ export function ProfileMappingPreview({
             normalizedRows: Record<string, unknown>[];
             availableColumns: ProfileColumn[];
             rows: Record<string, unknown>[];
+            resultColumns?: DataTableServerColumn[];
             document: { node: ClickyNode };
           };
+          if (!next.document?.node)
+            throw new Error("the mapping response carried no rendered document");
+          if (filtersRef.current && !Array.isArray(next.resultColumns))
+            throw new Error("the mapping response carried no resultColumns to build filters from");
           if (!controller.signal.aborted) {
             setResult(next);
             normalizedCallback.current?.(next.normalizedRows, next.availableColumns);
@@ -80,13 +124,24 @@ export function ProfileMappingPreview({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [body, rows.length]);
-  if (rows.length === 0)
-    return <p>Run a sample in Source &amp; Query to preview mappings.</p>;
+  }, [body, idle]);
+  if (idle) return <p>Run a sample in Query to preview mappings.</p>;
   if (error) return <p role="alert">Cannot preview mappings: {error}</p>;
-  if (pending || !result) return <p role="status">Updating mapping preview…</p>;
+  // A table keeps showing the last rendering while an edit is remapped, so the
+  // preview updates in place instead of blinking to a status line per keystroke.
+  if (!result || (pending && profile.render === "traces"))
+    return <p role="status">Updating mapping preview…</p>;
   if (profile.render !== "traces")
-    return <Clicky data={result.document.node} />;
+    return (
+      <div aria-busy={pending} className="flex h-full min-h-0 flex-col">
+        <Clicky
+          data={result.document.node}
+          className="flex min-h-0 flex-1 flex-col"
+          {...(filterConfig?.filters.length ? { externalFilters: filterConfig.filters } : {})}
+          {...(filterConfig?.timeRange ? { timeRange: filterConfig.timeRange } : {})}
+        />
+      </div>
+    );
   try {
     return (
       <OtelTraceTable

@@ -5,7 +5,8 @@ import { Modal } from "../../overlay/Modal";
 import { useOperationLookupFetcher } from "../../rpc/operationLookupFetcher";
 import type { ResolvedOperation } from "../../rpc/types";
 import type { OperationsApiClient } from "../../rpc/useOperations";
-import { UiListTree, UiTable } from "../../icons";
+import { Icon } from "../../data/Icon";
+import { UiListTree, UiPlay, UiTable } from "../../icons";
 import {
   lazy,
   Suspense,
@@ -33,7 +34,8 @@ import { ProfileSaveAsDialog } from "./profileSaveAsDialog";
 import {
   ProfileGeneralSection,
   ProfileSchemaSection,
-  ProfileSourceSection,
+  ProfileQuerySection,
+  ProfileSourceCard,
 } from "./profileEditorSections";
 import { ProfileFieldSidebarList } from "../fields/profileFieldList";
 import {
@@ -42,9 +44,11 @@ import {
 } from "../fields/profileFieldEditor";
 import { useProfileFieldState } from "../fields/profileFieldState";
 import type { ProfileSample } from "../wizard/profileWizardQueryStep";
-import type {
-  ProfileColumn,
-  ProfileWizardDraft,
+import { useProfileInspection } from "../wizard/useProfileInspection";
+import {
+  profileConnectionID,
+  type ProfileColumn,
+  type ProfileWizardDraft,
 } from "../wizard/profileWizardModel";
 import { resolveProfileUpdatePath } from "./profileEditorRoutes";
 import {
@@ -52,9 +56,9 @@ import {
   ProfileParameterSidebar,
 } from "./profileParameterEditor";
 import { ProcessorPipeline } from "../processor/processorPipeline";
-import type {
-  ProcessorPreset,
-  ProcessorSpec,
+import {
+  processorCatalog,
+  type ProcessorSpec,
 } from "../processor/processorConfig";
 import { profileSchema } from "../profileApi";
 import { profileApiPath } from "../profileApi";
@@ -68,6 +72,30 @@ const ProfileEditorRaw = lazy(() =>
     default: module.ProfileEditorRaw,
   })),
 );
+
+/** The server answers a failed sample with a JSON diagnostics envelope; its `error` is the message, anything else is shown as sent. */
+function sampleErrorMessage(body: string): string {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (typeof parsed === "object" && parsed !== null && "error" in parsed && typeof parsed.error === "string") return parsed.error;
+  } catch {
+    // Not JSON: the body is the message.
+  }
+  return body;
+}
+
+/** The one request the editor makes to sample a profile: used by the traces source sample and by Run. */
+async function fetchEditorSample(draft: ProfileWizardDraft): Promise<Omit<ProfileSample, "sourceDraft">> {
+  const profile = sampleRequestProfile(draft);
+  if (!profile) throw new Error("Cannot sample a profile without a provider");
+  const response = await fetch(profileApiPath("profile/sample"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ profile, params: {}, previewProcessors: true }),
+  });
+  if (!response.ok) throw new Error(sampleErrorMessage(await response.text()));
+  return (await response.json()) as Omit<ProfileSample, "sourceDraft">;
+}
 
 /**
  * The profile editor as a route rather than a dialog.
@@ -130,6 +158,9 @@ export function ProfileEditor({
   const [savingAs, setSavingAs] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmResetColumns, setConfirmResetColumns] = useState(false);
+  // The Source section's query workspace portals its Run button here, so Run
+  // sits beside Save profile and keeps the workspace's own pending/selection state.
+  const [runSlot, setRunSlot] = useState<HTMLElement | null>(null);
   const dirty = JSON.stringify(draft) !== initialSerialized;
   const [normalizedRows, setNormalizedRows] = useState<Record<string, unknown>[]>([]);
   const traces = draft.render === "traces";
@@ -137,6 +168,16 @@ export function ProfileEditor({
   const validationError = validateProfileEditorDraft(draft) ?? (obsolete.length ? `Columns require normalized sources: ${obsolete.join(", ")}. Reset to default or remove them.` : null);
   const saveBlocked = saving || Boolean(validationError) || (section === "raw" && !rawValid);
   const sampleStale = profileSampleSignature(draft) !== lastSampleSignature;
+  // The same inspection the Query workspace reads, so the source field pickers
+  // and the workspace share one fetch of the index's mapped fields.
+  const sourceInspection = useProfileInspection({
+    connectionID: profileConnectionID(draft.provider?.connection ?? ""),
+    providerOptions: draft.provider?.options ?? {},
+  });
+  const indexFields =
+    sourceInspection.inspection.completion?.kind === "json-fields"
+      ? sourceInspection.inspection.completion.fields
+      : [];
   const resetState = traces ? {visible:true, disabled:false, title:"Reset to default"} : profileColumnResetState({
     providerType: draft.provider?.type ?? "",
     sampledColumnCount: sampledColumns.length,
@@ -155,14 +196,10 @@ export function ProfileEditor({
   const processors = Array.isArray(draft.processors)
     ? (draft.processors as ProcessorSpec[])
     : [];
-  const processorPresets = useMemo(() => {
-    const processorSchema = profileSchema().properties?.processors;
-    return (
-      (processorSchema?.["x-clicky-presets"] as
-        | Record<string, ProcessorPreset>
-        | undefined) ?? {}
-    );
-  }, []);
+  const pipelineCatalog = useMemo(
+    () => processorCatalog(profileSchema().properties?.processors),
+    [],
+  );
   const setProcessors = useCallback(
     (next: ProcessorSpec[]) =>
       setDraft((current) => ({ ...current, processors: next })),
@@ -239,12 +276,22 @@ export function ProfileEditor({
   const sourceSample = useQuery({
     queryKey:["profile-editor-source", profileSampleSignature(initialDraft)],
     enabled:initialDraft.render === "traces", staleTime:Infinity, retry:false, refetchOnWindowFocus:false,
-    queryFn:async () => {
-      const response = await fetch(profileApiPath("profile/sample"), {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({profile:sampleRequestProfile(initialDraft),params:{},previewProcessors:true})});
-      if (!response.ok) throw new Error(await response.text());
-      return await response.json() as Omit<ProfileSample,"sourceDraft">;
-    },
+    queryFn:() => fetchEditorSample(initialDraft),
   });
+  // Run on Columns and Spans: the same request the traces source sample makes,
+  // for the draft as it stands, accepted the same way.
+  const [sampling, setSampling] = useState(false);
+  const runSample = async () => {
+    setSampling(true);
+    setError("");
+    try {
+      acceptSample({ ...(await fetchEditorSample(draft)), sourceDraft: draft });
+    } catch (sampleError) {
+      setError(sampleError instanceof Error ? sampleError.message : "Sample failed");
+    } finally {
+      setSampling(false);
+    }
+  };
   useEffect(() => {
     if (sourceSample.data) acceptSample({...sourceSample.data,sourceDraft:initialDraft});
     if (sourceSample.error) setError(sourceSample.error.message);
@@ -273,6 +320,15 @@ export function ProfileEditor({
       {section === "general" ? (
         <div className="space-y-4">
           <ProfileGeneralSection draft={draft} onChange={setDraft} />
+          <ProfileSourceCard
+            draft={draft}
+            // The provider's documents as read, ahead of any processor, are what
+            // a source field name or an unwrap rule refers to.
+            indexFields={indexFields}
+            sampleRows={mappingRows.length ? mappingRows : sampleRows}
+            {...(lookupFetcher ? { lookupFetcher } : {})}
+            onChange={setDraft}
+          />
           <ProfileSchemaSection
             draft={draft}
             keys={profileGeneralOptionKeys}
@@ -285,11 +341,11 @@ export function ProfileEditor({
         </div>
       ) : null}
       {section === "source" ? (
-        <ProfileSourceSection
+        <ProfileQuerySection
           draft={draft}
           discovered={discovered}
           sampleStale={sampleStale}
-          {...(lookupFetcher ? { lookupFetcher } : {})}
+          runSlot={runSlot}
           onChange={setDraft}
           onSample={acceptSample}
         />
@@ -305,6 +361,7 @@ export function ProfileEditor({
               <ProfileFieldEditorForm
                 field={fields.activeField}
                 onChange={fields.updateActiveField}
+                providerType={draft.provider?.type}
               />
             </div>
           </section>
@@ -325,7 +382,7 @@ export function ProfileEditor({
         <div className="max-w-5xl">
           <ProcessorPipeline
             steps={processors}
-            presets={processorPresets}
+            catalog={pipelineCatalog}
             profile={draft}
             selectedIndex={activeProcessor}
             showSteps={false}
@@ -404,7 +461,7 @@ export function ProfileEditor({
             processors: (
               <ProcessorPipeline
                 steps={processors}
-                presets={processorPresets}
+                catalog={pipelineCatalog}
                 profile={draft}
                 selectedIndex={activeProcessor}
                 showEditor={false}
@@ -441,7 +498,8 @@ export function ProfileEditor({
         icon: <UiTable />,
         location: "bottom",
         height: 400,
-        minHeight: 120,
+        minHeightFraction: 0.2,
+        maxHeightFraction: 0.8,
         slots: {
           headerTrailing: (
             <span className="text-[11px] text-muted-foreground">
@@ -455,7 +513,7 @@ export function ProfileEditor({
           <ProfileEditorPreview
             profile={draft}
             columns={draft.columns ?? []}
-            rows={draft.render === "traces" ? mappingRows : sampleRows}
+            rows={mappingRows}
             stale={sampleStale}
             onNormalized={acceptNormalized}
           />
@@ -474,7 +532,7 @@ export function ProfileEditor({
     sampleStale,
     section,
     sectionContent,
-    processorPresets,
+    pipelineCatalog,
     processors,
     setProcessors,
     traces,
@@ -507,7 +565,7 @@ export function ProfileEditor({
             <span className="font-medium text-foreground">Edit</span>
           </nav>
           {error ? (
-            <span className="truncate text-sm text-destructive">{error}</span>
+            <span className="min-w-0 truncate text-sm text-destructive" title={error}>{error}</span>
           ) : null}
           <span className="ml-auto hidden shrink-0 text-xs text-muted-foreground md:block">
             {dirty ? "Unsaved changes" : "No changes"}
@@ -525,6 +583,21 @@ export function ProfileEditor({
               onClick={() => setSavingAs(true)}
             >
               Save as new…
+            </Button>
+          ) : null}
+          <span ref={setRunSlot} className="contents" />
+          {section === "columns" || section === "spans" ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={!draft.provider?.type}
+              title={draft.provider?.type ? undefined : "Choose a provider before running a sample"}
+              loading={sampling}
+              loadingLabel="Running"
+              onClick={() => void runSample()}
+            >
+              <Icon icon={UiPlay} className="size-4" />
+              Run
             </Button>
           ) : null}
           <Button

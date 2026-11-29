@@ -26,6 +26,10 @@ import {
 } from "./esQueryOperators";
 import { occurOptions } from "./esQueryOccur";
 
+// A field picker is as wide as the field it shows, up to a cap, instead of
+// stretching across the row: the input sizes to its content.
+const FIT_DROPDOWN = "min-w-40 max-w-xs [&_input]:[field-sizing:content]";
+
 export type EsQueryContext = {
   fields: EsFieldMapping[];
   vocabulary: EsBuilderVocabulary;
@@ -99,7 +103,7 @@ export function EsQueryConditionRow({
         {info?.needsField ? (
           <Combobox
             ariaLabel="Field"
-            className="min-w-56 flex-1"
+            className={FIT_DROPDOWN}
             value={condition.field ?? ""}
             onChange={(next) => set({ field: next })}
             options={fieldOptions(context.fields)}
@@ -109,7 +113,7 @@ export function EsQueryConditionRow({
         {info?.acceptsFields ? (
           <MultiSelect
             ariaLabel="Fields"
-            className="min-w-56 flex-1"
+            className={FIT_DROPDOWN}
             value={condition.fields ?? []}
             onChange={(next) => set({ fields: next })}
             options={context.fields.map((entry) => ({
@@ -119,7 +123,7 @@ export function EsQueryConditionRow({
             placeholder="All fields"
           />
         ) : null}
-        <span className="w-48 shrink-0">
+        <span className="max-w-48 shrink-0">
           <Select
             aria-label="Operator"
             value={condition.op}

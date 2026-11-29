@@ -56,6 +56,8 @@ export type ConnectionQueryWorkspaceProps = {
   title: string;
   descriptor: BrowserDescriptor;
   inspection: Inspection;
+  /** Where Run renders; see QueryBrowserProps.runSlot. Omitted keeps Run in the query header. */
+  runSlot?: HTMLElement | null | undefined;
   onDatabaseChange: (database: string) => void;
   query: string;
   onQueryChange?: (query: string) => void | undefined;
@@ -111,6 +113,7 @@ export function ConnectionQueryWorkspace({
   title,
   descriptor,
   inspection,
+  runSlot,
   onDatabaseChange,
   query,
   onQueryChange,
@@ -213,6 +216,7 @@ export function ConnectionQueryWorkspace({
       queryLabel={descriptor.queryLabel ?? "Query"}
       initialQuery={specMode ? compilation.query : query}
       allowEmptyQuery={descriptor.allowEmptyQuery}
+      runSlot={runSlot}
       optionsSchema={optionsSchema}
       initialOptions={browserOptions}
       completion={inspection.completion}

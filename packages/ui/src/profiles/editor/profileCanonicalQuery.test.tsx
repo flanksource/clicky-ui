@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { configureProfiles } from "../profileApi";
-import { ProfileCanonicalQuery } from "./profileCanonicalQuery";
+import { convertToCanonical, ProfileCanonicalQuery } from "./profileCanonicalQuery";
 
 vi.mock("../elasticsearch/esQueryBuilder", () => ({
   EsQueryBuilder: ({
@@ -115,44 +115,44 @@ it("imports native conditions into the draft while preserving parameter referenc
     .fn()
     .mockResolvedValue(new Response(JSON.stringify(translation)));
   vi.stubGlobal("fetch", fetcher);
-  const onChange = vi.fn();
-  render(
-    <ProfileCanonicalQuery
-      draft={{
-        profile: "portable",
-        provider: {
-          type: "opensearch",
-          connection: "jaeger",
-          options: {
-            index: "spans",
-            search: {
-              query: {
-                op: "term",
-                field: "process.serviceName",
-                value: { param: "service" },
-              },
-            },
+  const converted = await convertToCanonical({
+    profile: "portable",
+    provider: {
+      type: "opensearch",
+      connection: "jaeger",
+      options: {
+        index: "spans",
+        search: {
+          query: {
+            op: "term",
+            field: "process.serviceName",
+            value: { param: "service" },
           },
         },
-        params,
-      }}
-      onChange={onChange}
-      onSample={vi.fn()}
-    />,
-  );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Use canonical conditions" }),
-  );
-  await waitFor(() => expect(onChange).toHaveBeenCalledOnce());
-  expect(onChange.mock.calls[0][0]).toMatchObject({
+      },
+    },
+    params,
+  });
+  expect(converted).toMatchObject({
     search,
     params,
     query: "",
     provider: { connection: "jaeger", options: { index: "spans" } },
   });
-  expect(onChange.mock.calls[0][0].provider.options).not.toHaveProperty(
-    "search",
+  expect(converted.provider?.options).not.toHaveProperty("search");
+});
+
+it("is not a standalone section: with no canonical conditions it renders nothing", () => {
+  configureProfiles({ schema: { type: "object", properties: {} } });
+  const { container } = render(
+    <ProfileCanonicalQuery
+      draft={{ profile: "portable", provider: { type: "opensearch" } }}
+      onChange={vi.fn()}
+      onSample={vi.fn()}
+    />,
   );
+  expect(container).toBeEmptyDOMElement();
+  expect(screen.queryByRole("heading", { name: "Logical span conditions" })).toBeNull();
 });
 
 it("resolves a changed connection without replacing logical conditions and samples the same search", async () => {

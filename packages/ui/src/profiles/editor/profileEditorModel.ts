@@ -1,4 +1,7 @@
-import type { JsonSchemaObject } from "../../components/json-schema-form-types";
+import type {
+  JsonSchemaObject,
+  JsonSchemaProperty,
+} from "../../components/json-schema-form-types";
 import { stripSurroundingChars } from "../../lib/string";
 import { profileSchema } from "../profileApi";
 import { validateProfileParams } from "../fields/profileParamModel";
@@ -18,11 +21,11 @@ export function profileEditorSchema(): JsonSchemaObject {
 
 export const profileEditorSections = [
   { id: "spans", label: "Spans", hint: "Canonical fields and attributes" },
-  { id: "general", label: "General", hint: "Name, namespace, render mode" },
+  { id: "general", label: "General", hint: "Name, source, options" },
   {
     id: "source",
-    label: "Source & Query",
-    hint: "Provider, connection, sample",
+    label: "Query",
+    hint: "Query, conditions, sample",
   },
   { id: "columns", label: "Columns", hint: "Fields, labels, expressions" },
   { id: "parameters", label: "Parameters", hint: "Named query inputs" },
@@ -70,11 +73,12 @@ export function profileEditorSectionStatus({
     : 0;
   return {
     spans: {},
-    general: { attention: !draft.profile?.trim() },
-    source: {
+    // The source lives in General, so it carries the provider and its absence.
+    general: {
       badge: draft.provider?.type || undefined,
-      attention: sampleStale || !draft.provider?.type?.trim(),
+      attention: !draft.profile?.trim() || !draft.provider?.type?.trim(),
     },
+    source: { attention: sampleStale },
     columns: {
       badge: `${configured}/${Math.max(availableColumns, configured)}`,
       attention: configured === 0,
@@ -111,10 +115,23 @@ export function profileSchemaProjection(keys: string[]): JsonSchemaObject {
 // instead of a saved connection, so it belongs beside the connection picker.
 const INLINE_CONNECTION_COMPONENT = "k8s-url-selector";
 
+// An option the schema places in the Source panel: it describes the documents
+// the provider reads (their format, which fields hold a span's identity), not
+// the query it runs.
+const SOURCE_SECTION = "source";
+
+function belongsToSource(field: JsonSchemaProperty): boolean {
+  return (
+    field["x-clicky-component"] === INLINE_CONNECTION_COMPONENT ||
+    field["x-clicky-section"] === SOURCE_SECTION
+  );
+}
+
 /**
- * A provider's options schema. `part` splits it: "connection" keeps only the
- * inline-address options that stand in for a saved connection, "query" keeps
- * everything else.
+ * A provider's options schema. `part` splits it: "connection" keeps the options
+ * the Source panel shows — inline addresses that stand in for a saved
+ * connection, and options marked `x-clicky-section: source` — and "query"
+ * keeps everything else.
  */
 export function providerOptionsSchema(
   providerType: string,
@@ -130,9 +147,7 @@ export function providerOptionsSchema(
   const schema = structuredClone(options) as JsonSchemaObject;
   schema.properties = Object.fromEntries(
     Object.entries(schema.properties ?? {}).filter(
-      ([, field]) =>
-        (field["x-clicky-component"] === INLINE_CONNECTION_COMPONENT) ===
-        (part === "connection"),
+      ([, field]) => belongsToSource(field) === (part === "connection"),
     ),
   );
   if (schema.required)
@@ -140,20 +155,87 @@ export function providerOptionsSchema(
   return schema;
 }
 
-export function providerConnectionSchema(): JsonSchemaObject {
-  const connection =
-    profileSchema().properties?.provider?.properties?.connection;
-  if (!connection) {
+/**
+ * The Source section's one flat form: the provider type, the saved connection
+ * and the provider's inline connection options (address and friends). They are
+ * one schema so they share a single label/value grid, which is what makes the
+ * section a single inline column rather than two forms with misaligned labels.
+ */
+export function providerSourceSchema(
+  inlineConnection: JsonSchemaObject,
+): JsonSchemaObject {
+  const provider = profileSchema().properties?.provider?.properties;
+  if (!provider?.type) {
+    throw new Error("profile schema is missing provider.type");
+  }
+  if (!provider.connection) {
     throw new Error("profile schema is missing provider.connection");
   }
-  return { type: "object", properties: { connection } };
+  const inline = inlineConnection.properties ?? {};
+  const clash = Object.keys(inline).filter(
+    (key) => key === "type" || key === "connection",
+  );
+  if (clash.length > 0) {
+    throw new Error(
+      `inline connection options collide with the provider source fields: ${clash.join(", ")}`,
+    );
+  }
+  return {
+    type: "object",
+    required: ["type", ...(inlineConnection.required ?? [])],
+    // The provider and its connection lead, ahead of any option that carries
+    // its own order (the OpenTelemetry document fields do).
+    properties: {
+      type: { ...provider.type, title: "Provider type", "x-clicky-order": 0 },
+      connection: { ...provider.connection, "x-clicky-order": 1 },
+      ...inline,
+    },
+  };
 }
 
-export function providerTypes(): string[] {
-  const values = profileSchema().properties?.provider?.properties?.type?.enum;
-  return Array.isArray(values)
-    ? values.filter((value): value is string => typeof value === "string")
-    : [];
+/**
+ * Folds an edit of the Source form back into the draft's provider. Only what
+ * actually changed is written, so editing one field never rewrites another and
+ * the provider keeps every key the form does not render.
+ */
+export function applyProviderSourceEdit({
+  draft,
+  next,
+  inlineKeys,
+}: {
+  draft: ProfileWizardDraft;
+  next: Record<string, unknown>;
+  inlineKeys: string[];
+}): ProfileWizardDraft {
+  if (typeof next.type !== "string") {
+    throw new Error("provider.type must be a string");
+  }
+  if (typeof next.connection !== "string") {
+    throw new Error("provider.connection must be a string");
+  }
+  const current = draft.provider?.options ?? {};
+  const edited = inlineKeys.filter(
+    (key) =>
+      key in next && JSON.stringify(next[key]) !== JSON.stringify(current[key]),
+  );
+  return {
+    ...draft,
+    provider: {
+      ...draft.provider,
+      ...(next.type !== (draft.provider?.type ?? "") ? { type: next.type } : {}),
+      ...(next.connection !== (draft.provider?.connection ?? "")
+        ? { connection: next.connection }
+        : {}),
+      ...(edited.length > 0
+        ? {
+            options: {
+              ...current,
+              ...Object.fromEntries(edited.map((key) => [key, next[key]])),
+            },
+          }
+        : {}),
+    },
+  };
 }
 
 export function mergeProfileProjection(

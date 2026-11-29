@@ -4,6 +4,7 @@ import {
   fetchJSON,
   mergeProviderOptions,
   openSearchIndexOptions,
+  queryBrowserOptionsSchema,
   withTarget,
 } from "./connectionBrowserModel";
 import { effectiveInspectionDatabase, inspectionURL } from "./useInspection";
@@ -173,6 +174,34 @@ describe("provider-owned targets", () => {
         label: "logs-* · 2 indexes",
         group: "Index groups",
       }),
+    ]);
+  });
+});
+
+describe("queryBrowserOptionsSchema", () => {
+  const descriptor = {
+    kind: "query" as const,
+    optionsSchema: {
+      type: "object" as const,
+      properties: {
+        // No section tags: the host names what it renders, whatever the server sent.
+        format: { type: "string" },
+        traceIdField: { type: "string" },
+        selectFields: { type: "array", items: { type: "string" } },
+      },
+    },
+  };
+
+  // The profile editor shows the source options in its Source panel, so its
+  // query workspace leaves exactly those out; the connection browser has no such panel.
+  it("leaves out the options a host renders elsewhere", () => {
+    expect(Object.keys(queryBrowserOptionsSchema(descriptor, { omitKeys: ["format", "traceIdField"] })?.properties ?? {})).toEqual([
+      "selectFields",
+    ]);
+    expect(Object.keys(queryBrowserOptionsSchema(descriptor)?.properties ?? {})).toEqual([
+      "format",
+      "traceIdField",
+      "selectFields",
     ]);
   });
 });

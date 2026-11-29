@@ -163,6 +163,7 @@ export const Columns: Story = {
     await expect(
       canvas.getByRole("textbox", { name: "Display label" }),
     ).toBeVisible();
+    await userEvent.click(canvas.getByRole("radio", { name: "CEL" }));
     await userEvent.selectOptions(
       canvas.getByRole("combobox", { name: "CEL examples" }),
       "row.observed_at / 1000.0",
@@ -199,7 +200,7 @@ export const Collections: Story = {
       canvas.getByRole("button", { name: "observed_at" }),
     );
     await expect(
-      canvas.getByRole("textbox", { name: "Output name" }),
+      canvas.getByRole("textbox", { name: "Name" }),
     ).toHaveValue("observed_at");
   },
 };

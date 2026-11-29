@@ -69,6 +69,14 @@ export type EsFieldMapping = {
   searchable?: boolean;
   aggregatable?: boolean;
   conflicting?: boolean;
+  /**
+   * What a date mapping stores, as OpenSearch spells it
+   * ("epoch_millis", "strict_date_optional_time||epoch_millis"). Absent when the
+   * inspection did not read it.
+   */
+  format?: string;
+  /** The indices behind the target map this date field with different formats. */
+  formatConflicting?: boolean;
 };
 
 /** An offered operator. `advanced` marks one that fights the field's analysis. */

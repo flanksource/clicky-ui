@@ -282,9 +282,15 @@ export function withTarget(
  */
 export function queryBrowserOptionsSchema(
   descriptor: BrowserDescriptor,
+  /** The option keys the host renders elsewhere, such as the profile editor's Source card. */
+  { omitKeys = [] }: { omitKeys?: string[] } = {},
 ): JsonSchemaObject | undefined {
   if (!descriptor.optionsSchema) return undefined;
-  const properties = { ...descriptor.optionsSchema.properties };
+  const properties = Object.fromEntries(
+    Object.entries(descriptor.optionsSchema.properties ?? {}).filter(
+      ([key]) => !omitKeys.includes(key),
+    ),
+  );
   if (properties.search) {
     delete properties.search;
     delete properties.limit;
