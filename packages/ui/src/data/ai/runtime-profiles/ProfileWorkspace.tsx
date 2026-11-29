@@ -1,6 +1,7 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Field } from "../../../components/Field";
 import { InputField } from "../../../components/InputField";
+import { Tabs } from "../../../layout/Tabs";
 import type { SpecRuntimeFamily } from "../../runtime/runtime-mode";
 import type { RuntimePreset, RuntimeProfile } from "../runtime-profile";
 import type {
@@ -13,16 +14,16 @@ import type {
 } from "../SpecRuntimeEditor.model";
 import { uniqueName } from "../../../lib/runtime-profile-model";
 import { ProfileSpecEditor } from "./ProfileSpecEditor";
-import { ResolutionInspector } from "./ResolutionInspector";
+import { ResolutionPreview } from "./ResolutionPreview";
 import { RuntimeLibraryList } from "./RuntimeLibraryList";
 import type { RuntimeProfileResolutionState, RuntimeRecordMeta } from "./types";
 
-const EMPTY_PROFILE: RuntimeProfile = {
-  id: "empty",
-  name: "Empty profile",
-  spec: {},
-  presets: [],
-};
+type ProfileTab = "settings" | "preview";
+
+const PROFILE_TABS: Array<{ id: ProfileTab; label: string }> = [
+  { id: "settings", label: "Settings" },
+  { id: "preview", label: "Preview" },
+];
 
 export function ProfileWorkspace({
   presets,
@@ -57,10 +58,11 @@ export function ProfileWorkspace({
   onDelete: (id: string) => void;
   onChange: (profile: RuntimeProfile) => void;
 }) {
+  const [tab, setTab] = useState<ProfileTab>("settings");
   const profile = profiles.find((item) => item.id === selectedId);
 
   return (
-    <div className="grid min-h-0 items-start gap-4 xl:grid-cols-[14rem_minmax(30rem,0.9fr)_minmax(36rem,1.1fr)]">
+    <div className="grid min-h-0 items-start gap-4 xl:grid-cols-[14rem_minmax(0,1fr)]">
       <RuntimeLibraryList
         title="Profiles"
         items={profiles.map((item) => ({
@@ -80,39 +82,45 @@ export function ProfileWorkspace({
             profiles={profiles}
             onChange={onChange}
           />
-          <div className="p-4">
-            <div className="mb-4 rounded-md border border-violet-500/30 bg-violet-500/5 p-3 text-xs text-muted-foreground">
-              Presets contribute reusable global behavior and permissions. This
-              profile spec applies after its selected surface presets and owns
-              task prompt, checkout location, environment, verification, and
-              commit behavior.
+          <Tabs
+            tabs={PROFILE_TABS}
+            value={tab}
+            onChange={(next) => setTab(next as ProfileTab)}
+            className="px-2"
+          />
+          {tab === "preview" ? (
+            <ResolutionPreview state={resolution} />
+          ) : (
+            <div className="p-4">
+              <div className="mb-4 rounded-md border border-violet-500/30 bg-violet-500/5 p-3 text-xs text-muted-foreground">
+                Presets contribute reusable global behavior and permissions.
+                This profile spec applies after its selected surface presets and
+                owns task prompt, checkout location, environment, verification,
+                and commit behavior.
+              </div>
+              <ProfileSpecEditor
+                value={profile.spec}
+                presets={presets}
+                selectedPresetIds={profile.presets}
+                permissionCatalog={permissionCatalog}
+                families={families}
+                effectiveMode={effectiveRuntime.mode}
+                effectiveModel={effectiveRuntime.model}
+                sandboxCatalog={sandboxCatalog}
+                secretSelector={secretSelector}
+                onPresetsChange={(next) =>
+                  onChange({ ...profile, presets: next })
+                }
+                onChange={(spec) => onChange({ ...profile, spec })}
+              />
             </div>
-            <ProfileSpecEditor
-              value={profile.spec}
-              presets={presets}
-              selectedPresetIds={profile.presets}
-              permissionCatalog={permissionCatalog}
-              families={families}
-              effectiveMode={effectiveRuntime.mode}
-              effectiveModel={effectiveRuntime.model}
-              sandboxCatalog={sandboxCatalog}
-              secretSelector={secretSelector}
-              onPresetsChange={(next) =>
-                onChange({ ...profile, presets: next })
-              }
-              onChange={(spec) => onChange({ ...profile, spec })}
-            />
-          </div>
+          )}
         </section>
       ) : (
         <p className="rounded-lg border border-dashed border-border p-8 text-sm text-muted-foreground">
           Create a profile to begin.
         </p>
       )}
-      <ResolutionInspector
-        request={{ profile: profile ?? EMPTY_PROFILE, presets }}
-        state={resolution}
-      />
     </div>
   );
 }

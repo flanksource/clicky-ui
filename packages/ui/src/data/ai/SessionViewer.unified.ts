@@ -225,6 +225,41 @@ export interface SessionLiveProcess {
   command?: string;
 }
 
+/** captain `session.LiveHook`: captain-hook's per-session state file. */
+export interface SessionHookState {
+  stateFile: string;
+  /** The recorded PID still runs with the recorded start time. */
+  alive: boolean;
+  pid?: number;
+  processStartedAt?: string;
+  /** Claude's messaging socket is known (the token is never sent). */
+  socket: boolean;
+  waiterArmed: boolean;
+  waiter?: { pid: number; armedAt: string; expiresAt: string };
+  surface?: {
+    surfaceId?: string;
+    surfaceRef?: string;
+    workspaceId?: string;
+    workspace?: string;
+    title?: string;
+  };
+  turns?: { count: number; lastEvent?: string; lastTurnAt?: string };
+  stats?: { costUsd?: number; tokens?: number; at: string };
+  lineage?: {
+    parentSessionId?: string;
+    rootSessionId?: string;
+    previousSessionIds?: string[];
+    subagents?: string[];
+  };
+  launch?: unknown;
+  /** Opaque per-owner data, e.g. `gavel` thread links. */
+  metadata?: Record<string, unknown>;
+  /** Captain-owned messages by state: queued, delivered, read. */
+  inbox?: Partial<Record<"queued" | "delivered" | "read", number>>;
+  updatedAt: string;
+  endedAt?: string;
+}
+
 /** captain `session.TranscriptWindow`: the full transcript behind a windowed read. */
 export interface SessionTranscriptWindow {
   messages: number;
@@ -281,6 +316,8 @@ export interface UnifiedSessionInput {
   requests?: SessionApprovalRequest[];
   health?: SessionHealth[];
   live?: SessionLiveProcess;
+  /** captain-hook's state file, when the session has one. */
+  hook?: SessionHookState;
   prompt?: unknown;
   structuredOutput?: unknown;
   verifications?: Array<{

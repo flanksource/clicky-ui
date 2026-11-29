@@ -64,6 +64,24 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 
+export const SteeringRunningTurn: Story = {
+  args: { status: "running", capabilities: { ...CAPABILITIES, steer: true } },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole("button", { name: "Send" }),
+    ).toHaveAttribute("data-delivery", "steer");
+  },
+};
+
+export const QueueingFollowUp: Story = {
+  args: { status: "running" },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole("button", { name: "Send" }),
+    ).toHaveAttribute("data-delivery", "queue");
+  },
+};
+
 export const DisabledWithReason: Story = {
   args: { disabledReason: "Loading session…" },
   play: async ({ canvasElement }) => {

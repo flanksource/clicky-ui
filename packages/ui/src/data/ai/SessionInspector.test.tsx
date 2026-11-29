@@ -294,6 +294,57 @@ describe("SessionInspector", () => {
     expect(screen.getByText('"session-parity"')).toBeInTheDocument();
   });
 
+  it("shows captain-hook's live state file on the Metadata tab", () => {
+    const stateFile = "/cache/captain/session/1949a75e.json";
+    render(
+      <div className="h-[720px]">
+        <SessionInspector
+          session={{
+            id: "hooked-session",
+            messages: [],
+            hook: {
+              stateFile,
+              alive: true,
+              pid: 4242,
+              socket: true,
+              waiterArmed: true,
+              waiter: {
+                pid: 4300,
+                armedAt: "2026-11-29T09:00:00Z",
+                expiresAt: "2026-11-30T09:00:00Z",
+              },
+              surface: { surfaceId: "206ECDA4", workspaceId: "ws-1" },
+              turns: { count: 3, lastEvent: "Stop" },
+              lineage: { parentSessionId: "parent-1" },
+              metadata: { gavel: { thread: "e7d54364" } },
+              inbox: { queued: 1, read: 2 },
+              updatedAt: "2026-11-29T09:05:00Z",
+            },
+          }}
+        />
+      </div>,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Metadata" }));
+
+    const hookSection = screen
+      .getByRole("heading", { name: "Captain hook" })
+      .closest("section");
+    expect(hookSection).not.toBeNull();
+    const hook = within(hookSection!);
+    expect(hook.getByText(stateFile)).toBeInTheDocument();
+    expect(hook.getByText("alive - pid 4242")).toBeInTheDocument();
+    expect(hook.getByText("known")).toBeInTheDocument();
+    expect(hook.getByText(/^armed until /)).toBeInTheDocument();
+    expect(hook.getByText("206ECDA4 (ws-1)")).toBeInTheDocument();
+    expect(hook.getByText("3 - last Stop")).toBeInTheDocument();
+    expect(hook.getByText("1 queued, 2 read")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Owner metadata" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Lineage" })).toBeInTheDocument();
+  });
+
   it("renders schema-constrained results in a dedicated Output tab", () => {
     render(
       <div className="h-[720px]">

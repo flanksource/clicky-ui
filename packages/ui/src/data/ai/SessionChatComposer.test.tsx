@@ -63,6 +63,43 @@ describe("SessionChatComposer", () => {
   });
 });
 
+describe("SessionChatComposer send button variants", () => {
+  it.each([
+    ["an idle session", "idle", capabilities, "continue", "Continue this session with a new turn"],
+    ["a running steerable turn", "running", { ...capabilities, steer: true }, "steer", "Steer: send into the turn that is running now"],
+    ["a running follow-up-only turn", "running", capabilities, "queue", "Queue: send as a follow-up after the current turn finishes"],
+  ] as const)(
+    "marks the send button for %s as %s",
+    (_scenario, status, caps, kind, description) => {
+      render(<SessionChatComposer status={status} capabilities={caps} onSubmit={vi.fn()} />);
+
+      const send = screen.getByRole("button", { name: "Send" });
+      expect({
+        delivery: send.getAttribute("data-delivery"),
+        title: send.getAttribute("title"),
+      }).toEqual({ delivery: kind, title: description });
+    },
+  );
+
+  it("gives each delivery a distinct button style", () => {
+    const classes = (status: "idle" | "running", caps: typeof capabilities) => {
+      const { unmount } = render(
+        <SessionChatComposer status={status} capabilities={caps} onSubmit={vi.fn()} />,
+      );
+      const className = screen.getByRole("button", { name: "Send" }).className;
+      unmount();
+      return className;
+    };
+
+    const styles = [
+      classes("idle", capabilities),
+      classes("running", { ...capabilities, steer: true }),
+      classes("running", capabilities),
+    ];
+    expect(new Set(styles).size).toBe(3);
+  });
+});
+
 const pickerButton = () =>
   screen.getByRole("button", { name: /^Permission mode:/ });
 

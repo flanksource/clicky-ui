@@ -21,6 +21,7 @@ import type { SessionInput } from "./SessionViewer.model";
 import type {
   SessionCost,
   SessionHealth,
+  SessionHookState,
   SessionLiveProcess,
   SessionUsage,
   UnifiedSessionInput,
@@ -188,8 +189,67 @@ function MetadataPanel({
       <JsonSection title="Budget" value={session.budget} />
       <JsonSection title="Events" value={session.events} />
       <JsonSection title="Prompt" value={session.prompt} />
+      {session.hook ? <HookSection hook={session.hook} /> : null}
     </div>
   );
+}
+
+function HookSection({ hook }: { hook: SessionHookState }) {
+  const items: KeyValueListItem[] = [
+    kv("State file", hook.stateFile),
+    kv(
+      "Process",
+      [hook.alive ? "alive" : "not running", hook.pid ? `pid ${hook.pid}` : ""]
+        .filter(Boolean)
+        .join(" - "),
+    ),
+    kv("Socket", hook.socket ? "known" : "unknown"),
+    kv(
+      "Waiter",
+      hook.waiterArmed && hook.waiter
+        ? `armed until ${formatDate(hook.waiter.expiresAt)}`
+        : "not armed",
+    ),
+    kv("Surface", surfaceLabel(hook.surface)),
+    kv(
+      "Turns",
+      hook.turns
+        ? [String(hook.turns.count), hook.turns.lastEvent ? `last ${hook.turns.lastEvent}` : ""]
+            .filter(Boolean)
+            .join(" - ")
+        : undefined,
+    ),
+    kv("Inbox", inboxLabel(hook.inbox)),
+    kv("Updated", formatDate(hook.updatedAt)),
+    kv("Ended", hook.endedAt ? formatDate(hook.endedAt) : undefined),
+  ];
+  return (
+    <>
+      <section>
+        <h3 className="mb-density-2 text-xs font-semibold uppercase text-muted-foreground">
+          Captain hook
+        </h3>
+        <KeyValueList items={items} />
+      </section>
+      <JsonSection title="Lineage" value={hook.lineage} />
+      <JsonSection title="Launch" value={hook.launch} />
+      <JsonSection title="Owner metadata" value={hook.metadata} />
+    </>
+  );
+}
+
+function surfaceLabel(surface?: SessionHookState["surface"]) {
+  const id = surface?.surfaceRef || surface?.surfaceId;
+  if (!id) return undefined;
+  const workspace = surface?.workspace || surface?.workspaceId;
+  return workspace ? `${id} (${workspace})` : id;
+}
+
+function inboxLabel(inbox?: SessionHookState["inbox"]) {
+  const parts = (["queued", "delivered", "read"] as const)
+    .filter((state) => inbox?.[state])
+    .map((state) => `${inbox![state]} ${state}`);
+  return parts.length > 0 ? parts.join(", ") : undefined;
 }
 
 function RawPanel({ value }: { value: unknown }) {

@@ -147,12 +147,21 @@ function Harness({
 describe("RuntimeProfilesWorkspace", () => {
   afterEach(cleanup);
 
-  it("resolves the selected preset and renders the trace, without a persistence bar", async () => {
+  it("resolves the selected preset and shows the YAML spec and trace on the Preview tab, without a persistence bar", async () => {
     const client = fakeClient();
     render(<Harness client={client} />);
 
     expect(screen.queryByRole("group", { name: "Persistence" })).toBeNull();
+    expect(screen.queryByText("Resolved by runtime server")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Resolution order" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
     await waitFor(() => expect(screen.queryByText("Resolved")).not.toBeNull());
+    expect(screen.getByText("Effective spec")).not.toBeNull();
+    expect(
+      document.body.textContent?.includes(
+        "model: anthropic/claude-sonnet-5",
+      ),
+    ).toBe(true);
     expect(
       Array.from(
         screen
