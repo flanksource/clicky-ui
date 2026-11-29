@@ -285,7 +285,7 @@ export type FilterBarNumberValue = {
   maxOperator?: "<" | "<=";
 };
 
-export type FilterBarDurationUnit = "ms" | "s" | "m" | "h";
+export type FilterBarDurationUnit = "ns" | "us" | "ms" | "s" | "m" | "h";
 
 export type FilterBarDurationValue = FilterBarNumberValue & {
   minUnit?: FilterBarDurationUnit;
@@ -2279,13 +2279,23 @@ function NumberFilterUnit({
         onChange(next);
       }}
     >
-      {(["ms", "s", "m", "h"] as FilterBarDurationUnit[]).map((option) => (
+      {durationUnitChoices(filter.unit).map((option) => (
         <option key={option} value={option}>
           {option}
         </option>
       ))}
     </select>
   );
+}
+
+// The units a duration bound can be typed in. A column stored below a
+// millisecond (span durations) also offers its own unit, so a value read back
+// from the URL in that unit stays selectable.
+function durationUnitChoices(storage: FilterBarDurationUnit | undefined): FilterBarDurationUnit[] {
+  const coarse: FilterBarDurationUnit[] = ["ms", "s", "m", "h"];
+  if (storage === "us") return ["us", ...coarse];
+  if (storage === "ns") return ["ns", "us", ...coarse];
+  return coarse;
 }
 
 function NestedMultiFilterPanel({

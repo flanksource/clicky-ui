@@ -460,6 +460,20 @@ function keyOptionsFor(prop: JsonSchemaProperty): FieldOption[] | undefined {
   return enumOptions(pn);
 }
 
+// isFlatTagList reports whether an array renders as ONE tag combobox — a choice
+// list, a scalar list or a multi lookup — rather than a control per item. Such a
+// list is empty until a tag is committed: it has no "first item" to seed, so
+// seeding one would show a blank tag.
+export function isFlatTagList(prop: JsonSchemaProperty): boolean {
+  const lookup = lookupDescriptor(prop);
+  if (lookup) return lookup.multi === true;
+  const display = arrayDisplay(prop);
+  if (display === "stacked" || display === "list" || display === "filter-pills") return false;
+  const items = prop.items;
+  if (Array.isArray(items?.enum)) return items.enum.length > 0;
+  return scalarItemsType(items) !== undefined;
+}
+
 // scalarItemsType returns the scalar type an array's items hold — the case the
 // array renders as ONE tag list rather than a control per item — or undefined
 // when the items need a real per-item control. Anything carrying an

@@ -143,7 +143,9 @@ export function SegmentedControl<T extends string = string>({
               active
                 ? size === "lg"
                   ? "border-primary/70 bg-primary/10 text-foreground shadow-sm ring-1 ring-primary/25"
-                  : "border-border bg-card text-foreground shadow-sm"
+                  : // Filled with the primary colour: a card-coloured segment on
+                    // the muted track was too faint to tell which one is chosen.
+                    "border-primary bg-primary text-primary-foreground shadow-sm"
                 : implied
                   ? size === "lg"
                     ? "border-dashed border-primary/60 bg-card text-foreground hover:shadow-sm"

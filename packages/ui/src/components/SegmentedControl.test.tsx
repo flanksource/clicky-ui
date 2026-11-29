@@ -57,6 +57,17 @@ describe("SegmentedControl", () => {
     );
   });
 
+  // The selected segment is filled with the primary colour, so it reads at a
+  // glance against the muted track rather than relying on a faint shadow.
+  it("fills the selected segment with the primary colour and leaves the others unfilled", () => {
+    render(<Controlled initial="all" />);
+    expect(screen.getByRole("radio", { name: "All" })).toHaveClass(
+      "bg-primary",
+      "text-primary-foreground",
+    );
+    expect(screen.getByRole("radio", { name: "Mine" })).not.toHaveClass("bg-primary");
+  });
+
   it("emits the clicked option id", () => {
     const onChange = vi.fn();
     render(

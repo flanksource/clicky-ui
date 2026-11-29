@@ -198,6 +198,10 @@ export interface RenderContext extends FormErrorContext {
   // Commit a properties-layout edit on blur instead of parking it behind a
   // tick/cross; see JsonSchemaFormProps.autoSave.
   autoSave: boolean;
+  // Instance paths of empty flat tag lists opened from an Add menu. A tag list
+  // has no first item to seed, so an empty one stays visible only while its path
+  // is here.
+  revealedLists: { paths: ReadonlySet<string>; reveal: (path: string) => void };
   // Resolved form layout (mode + inline width caps); see FormLayout.
   layout: FormLayout;
   // Form-wide size token scaling inputs and labels; see FormSize.
