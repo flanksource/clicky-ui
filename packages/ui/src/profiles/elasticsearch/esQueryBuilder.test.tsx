@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EsQueryBuilder } from "./esQueryBuilder";
 import { esQueryBuilderFormExtensions } from "./esQueryBuilderExtension";
 import {
+  dateMappingFormatLabel,
   defaultParamValues,
   esQueryFields,
   paramNames,
@@ -131,6 +132,63 @@ describe("EsQueryBuilder", () => {
   it("uses native date values without an epoch selector", () => {
     const html = render({ timeField: "@timestamp" });
     expect(html).not.toContain('aria-label="Time field format"');
+  });
+
+  // The unit is part of the row whatever the mapping: a native date has no
+  // choice to make, but it still stores something, and the author reading the
+  // row should not have to open the index mapping to find out what.
+  describe("time unit readout for a native date mapping", () => {
+    const withFormat = (extra: Partial<EsFieldMapping>) =>
+      render(
+        { timeField: "startTimeMillis" },
+        {
+          fields: [
+            { name: "startTimeMillis", dataType: "date", ...extra },
+          ] satisfies EsFieldMapping[],
+        },
+      );
+    const readout = (html: string) =>
+      html.match(/data-es-time-unit="[^"]*"[^>]*>([^<]*)</)?.[1];
+
+    it("names the epoch unit the mapping stores", () => {
+      const html = withFormat({ format: "epoch_millis" });
+      expect(html).toContain('data-es-time-unit="mapped"');
+      expect(readout(html)).toBe("Stored as epoch milliseconds");
+      expect(html).not.toContain('aria-label="Time field format"');
+    });
+
+    it("lists every format of a multi-format mapping", () => {
+      expect(
+        readout(
+          withFormat({ format: "strict_date_optional_time||epoch_millis" }),
+        ),
+      ).toBe("Stored as ISO 8601 or epoch milliseconds");
+    });
+
+    it("says so when the inspection did not report the mapping's format", () => {
+      const html = withFormat({});
+      expect(html).toContain('data-es-time-unit="unreported"');
+      expect(readout(html)).toBe("Date mapping, format not reported");
+    });
+
+    it("warns when the indices behind the target map different formats", () => {
+      const html = withFormat({ formatConflicting: true });
+      expect(html).toContain('data-es-time-unit="conflicting"');
+      expect(readout(html)).toBe("Date formats differ between indices");
+    });
+  });
+
+  it("shows no unit readout until a time field is chosen", () => {
+    const html = render({});
+    expect(html).not.toContain("data-es-time-unit");
+    expect(html).not.toContain('aria-label="Time field format"');
+  });
+
+  it("keeps the epoch unit a required choice when the mapping is unknown", () => {
+    const html = render({ timeField: "not_in_the_mapping" });
+    expect(html).toContain('aria-label="Time field format"');
+    expect(html).toContain('aria-required="true"');
+    expect(html).not.toContain("data-es-time-unit");
   });
 
   it("renders the sort and output editors", () => {
@@ -399,6 +457,17 @@ describe("time field mappings", () => {
     expect(timeFieldFormatRequired(mapped, "startTimeMillis")).toBe(true);
     expect(timeFieldFormatRequired(mapped, "custom_timestamp")).toBe(true);
     expect(timeFieldFormatRequired(mapped, "")).toBe(false);
+  });
+
+  it.each([
+    ["epoch_millis", "epoch milliseconds"],
+    ["epoch_second", "epoch seconds"],
+    ["strict_date_optional_time", "ISO 8601"],
+    ["date_optional_time", "ISO 8601"],
+    ["strict_date_optional_time||epoch_millis", "ISO 8601 or epoch milliseconds"],
+    ["yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm"],
+  ])("describes the date mapping format %s as %s", (format, label) => {
+    expect(dateMappingFormatLabel(format)).toBe(label);
   });
 
   it("clears a numeric epoch unit when a native date field is selected", () => {

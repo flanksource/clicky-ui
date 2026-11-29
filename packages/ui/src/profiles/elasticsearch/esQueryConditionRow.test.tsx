@@ -205,3 +205,18 @@ describe("advanced qualifiers", () => {
     expect(html).toContain('aria-label="Boost"');
   });
 });
+
+describe("dropdown widths", () => {
+  // The field picker sizes to the field it shows, capped, rather than
+  // stretching across the row; the operator select fits its longest option.
+  it("fits the field picker to its content up to a max width, and caps the operator", () => {
+    const html = render({ op: "term", field: "level" });
+    const field = html.slice(0, html.indexOf('aria-label="Field"'));
+    const fieldRoot = field.slice(field.lastIndexOf('<div class="relative'));
+    expect(fieldRoot).toContain("max-w-xs");
+    expect(fieldRoot).toContain("[&amp;_input]:[field-sizing:content]");
+    expect(fieldRoot).not.toContain("flex-1");
+    const operator = html.slice(0, html.indexOf('aria-label="Operator"'));
+    expect(operator.slice(operator.lastIndexOf("<span"))).toContain("max-w-48");
+  });
+});

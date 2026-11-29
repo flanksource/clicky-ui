@@ -57,6 +57,26 @@ async function translate(
   return response.json() as Promise<Translation>;
 }
 
+/**
+ * The draft with its native query replaced by the canonical conditions the
+ * server translates it to. The provider keeps every option but `search`: the
+ * conditions now live on the profile, which is the one place a profile holds
+ * them.
+ */
+export async function convertToCanonical(
+  draft: ProfileWizardDraft,
+): Promise<ProfileWizardDraft> {
+  const result = await translate(draft, { direction: "canonical" });
+  const options = { ...draft.provider?.options };
+  delete options.search;
+  return {
+    ...draft,
+    query: "",
+    search: result.search,
+    provider: { ...draft.provider, options },
+  };
+}
+
 export function ProfileCanonicalQuery({
   draft,
   onChange,
@@ -130,27 +150,6 @@ export function ProfileCanonicalQuery({
       clearTimeout(timer);
     };
   }, [signature, Boolean(search)]);
-  const convert = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      const result = await translate(draft, { direction: "canonical" });
-      const options = { ...draft.provider?.options };
-      delete options.search;
-      onChange({
-        ...draft,
-        query: "",
-        search: result.search,
-        provider: { ...draft.provider, options },
-      });
-      setTranslation(result);
-      setCatalog(result.layout);
-    } catch (failure) {
-      setError(String(failure));
-    } finally {
-      setBusy(false);
-    }
-  };
   const sample = async () => {
     setBusy(true);
     setError("");
@@ -193,13 +192,12 @@ export function ProfileCanonicalQuery({
   );
   const optionsSchema = providerOptionsSchema(draft.provider?.type ?? "", "query");
   if (optionsSchema.properties) delete optionsSchema.properties.search;
+  // Switching to canonical conditions is offered from the Source help, where the
+  // idea is explained; this is the query editor once a profile has them.
+  if (!search) return null;
   return (
     <section className="space-y-4 rounded-lg border bg-card p-4">
-      <h2 className="text-lg font-semibold">Logical span conditions</h2>
-      <p className="text-sm text-muted-foreground">
-        Canonical conditions stay with the profile. Each connection resolves its
-        index fields and units.
-      </p>
+      <h2 className="text-lg font-semibold">Query conditions</h2>
       {error || layoutError ? (
         <p role="alert" className="text-sm text-destructive">
           {error || layoutError}
@@ -240,11 +238,7 @@ export function ProfileCanonicalQuery({
             </pre>
           </details>
         </>
-      ) : (
-        <Button type="button" disabled={busy} onClick={() => void convert()}>
-          {busy ? "Resolving layout…" : "Use canonical conditions"}
-        </Button>
-      )}
+      ) : null}
     </section>
   );
 }

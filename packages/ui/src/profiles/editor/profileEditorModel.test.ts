@@ -2,6 +2,7 @@ import type { JsonSchemaObject } from "../../components/json-schema-form-types";
 import { beforeAll, describe, expect, it } from "vitest";
 import { configureProfiles } from "../profileApi";
 import { testProfileSchema } from "./testSchema";
+import { orderByClickyOrder } from "../../components/json-schema-form-utils";
 import {
   mergeProfileProjection,
   mergeSampledProfileColumns,
@@ -16,6 +17,8 @@ import {
   profileSampleSignature,
   profileSchemaProjection,
   profileUpdateConflictTarget,
+  providerOptionsSchema,
+  providerSourceSchema,
   resetProfileColumns,
   validateProfileEditorDraft,
 } from "./profileEditorModel";
@@ -96,6 +99,27 @@ describe("profile editor model", () => {
     });
 
     expect(status.processors).toEqual({ badge: "2" });
+  });
+
+  it("names the provider on General, where the source now lives, and leaves Query to the sample", () => {
+    const status = (draft: Record<string, unknown>, sampleStale: boolean) =>
+      profileEditorSectionStatus({ draft, availableColumns: 0, sampleStale });
+
+    expect(status({ profile: "logs", provider: { type: "opensearch" } }, false)).toMatchObject({
+      general: { badge: "opensearch", attention: false },
+      source: { attention: false },
+    });
+    expect(status({ profile: "logs" }, false).general).toEqual({ attention: true });
+    expect(status({ profile: "", provider: { type: "sql" } }, false).general).toEqual({ badge: "sql", attention: true });
+    expect(status({ profile: "logs", provider: { type: "sql" } }, true).source).toEqual({ attention: true });
+  });
+
+  it("keeps the Source & Query section id, renamed Query, so nothing keyed on it breaks", () => {
+    expect(profileEditorSections.find((section) => section.id === "source")).toMatchObject({
+      label: "Query",
+      hint: "Query, conditions, sample",
+    });
+    expect(profileEditorSections.find((section) => section.id === "general")?.hint).toBe("Name, source, options");
   });
 
   it("merges samples by name while retaining configured and missing fields", () => {
@@ -237,5 +261,27 @@ describe("profile editor model", () => {
     expect(profileEditSurfaceKey("/profiles/edit")).toBeNull();
     expect(profileEditSurfaceKey("/connection/edit")).toBeNull();
     expect(profileEditSurfaceKey("/profile-os2/edit/columns")).toBeNull();
+  });
+
+  it("puts source-section provider options in the Source panel and keeps the rest with the query", () => {
+    expect(Object.keys(providerOptionsSchema("opentelemetry", "connection").properties ?? {})).toEqual([
+      "format",
+      "dateField",
+      "traceIdField",
+      "statusFields",
+      "unwrap",
+    ]);
+    expect(Object.keys(providerOptionsSchema("opentelemetry", "query").properties ?? {})).toEqual(["index"]);
+    // An inline address still belongs to the Source panel.
+    expect(Object.keys(providerOptionsSchema("opensearch", "connection").properties ?? {})).toEqual(["address"]);
+  });
+
+  it("leads the Source panel with the provider type and connection, ahead of ordered options", () => {
+    const schema = providerSourceSchema({
+      type: "object",
+      properties: { format: { type: "string", "x-clicky-order": 10 } },
+    });
+    const ordered = orderByClickyOrder(Object.entries(schema.properties ?? {})).map(([key]) => key);
+    expect(ordered).toEqual(["type", "connection", "format"]);
   });
 });

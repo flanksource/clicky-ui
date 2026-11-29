@@ -1,5 +1,8 @@
-import type { QueryBrowserFilterLookupRequest } from "../../data/query-browser/QueryBrowser.types";
-import type { DataTableFilterLookupResult } from "../../data/data-table-server-filters";
+import type {
+  DataTableFilterLookupRequest,
+  DataTableFilterLookupResult,
+} from "../../data/data-table-server-filters";
+import type { DataTableFilterSelection } from "../../data/data-table-filter-values";
 import { debugCaptureHeaders } from "../../data/debugConsoleSignal";
 import { fetchJSON } from "../connections/connectionBrowserModel";
 import { profileApiPath } from "../profileApi";
@@ -13,7 +16,8 @@ type ProfileSampleFilterLookupOptions = {
   draft: ProfileWizardDraft;
   params: Record<string, unknown>;
   filterColumns: ProfileColumn[];
-  request: QueryBrowserFilterLookupRequest;
+  /** What is searched (the sample's query and options are the draft's own) and the filters already applied. */
+  request: DataTableFilterLookupRequest & { filters: DataTableFilterSelection };
 };
 
 export async function lookupProfileSampleFilterValues(

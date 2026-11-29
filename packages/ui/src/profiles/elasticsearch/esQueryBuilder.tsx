@@ -51,6 +51,7 @@ import {
   selectTimeField,
   timeFieldFormatRequired,
   timeFieldMappings,
+  timeFieldUnitReadout,
 } from "./esQueryBuilderForm";
 import { useCompiledSearch, type EsCompilation } from "./esQueryCompile";
 
@@ -84,6 +85,10 @@ export function EsQueryBuilder({
     fields,
     search.timeField,
   );
+  const dateField =
+    search.timeField && !requiresTimeFieldFormat
+      ? fields.find((field) => field.name === search.timeField)
+      : undefined;
   const mappingFieldsChanged = (edit: ParamMappingEdit) =>
     edit.params.some((param, index) => param.field !== params[index]?.field);
   const commitMappingEdit = (edit: ParamMappingEdit) => {
@@ -205,6 +210,8 @@ export function EsQueryBuilder({
               allowCustomValue={false}
             />
           </>
+        ) : dateField ? (
+          <TimeFieldUnitReadout field={dateField} />
         ) : null}
         <span className="text-xs text-muted-foreground">
           Where time-from and time-to parameters apply
@@ -301,6 +308,22 @@ export function EsQueryBuilderField({
       {...(values ? { values } : {})}
       compilation={compilation}
     />
+  );
+}
+
+function TimeFieldUnitReadout({ field }: { field: EsFieldMapping }) {
+  const { state, text } = timeFieldUnitReadout(field);
+  return (
+    <span
+      data-es-time-unit={state}
+      className={
+        state === "conflicting"
+          ? "text-xs text-destructive"
+          : "text-xs text-foreground"
+      }
+    >
+      {text}
+    </span>
   );
 }
 

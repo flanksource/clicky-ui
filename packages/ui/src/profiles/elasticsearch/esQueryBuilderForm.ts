@@ -80,6 +80,53 @@ export function timeFieldFormatRequired(
   return !field || field.conflicting === true || fieldFamily(field) !== "date";
 }
 
+const dateFormatLabels: Record<string, string> = {
+  strict_date_optional_time: "ISO 8601",
+  date_optional_time: "ISO 8601",
+  strict_date_optional_time_nanos: "ISO 8601",
+  date_optional_time_nanos: "ISO 8601",
+  epoch_second: "epoch seconds",
+  epoch_millis: "epoch milliseconds",
+};
+
+/**
+ * dateMappingFormatLabel reads an OpenSearch date format, which may chain
+ * several with "||", as a phrase. A format with no friendlier name is shown as
+ * written rather than guessed at.
+ */
+export function dateMappingFormatLabel(format: string): string {
+  return format
+    .split("||")
+    .map((part) => dateFormatLabels[part.trim()] ?? part.trim())
+    .join(" or ");
+}
+
+export type TimeFieldUnitReadout = {
+  state: "mapped" | "unreported" | "conflicting";
+  text: string;
+};
+
+/**
+ * timeFieldUnitReadout is what the time-field row says about a native date
+ * mapping's unit. A date field takes no epoch unit of its own (the backend
+ * rejects one), so the row reports what the mapping stores rather than asking.
+ * Callers pass a field that does not need an explicit unit.
+ */
+export function timeFieldUnitReadout(
+  field: EsFieldMapping,
+): TimeFieldUnitReadout {
+  if (field.formatConflicting) {
+    return { state: "conflicting", text: "Date formats differ between indices" };
+  }
+  if (!field.format) {
+    return { state: "unreported", text: "Date mapping, format not reported" };
+  }
+  return {
+    state: "mapped",
+    text: `Stored as ${dateMappingFormatLabel(field.format)}`,
+  };
+}
+
 /** selectTimeField removes a numeric format when the next mapping is native. */
 export function selectTimeField(
   search: EsSearch,

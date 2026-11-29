@@ -1,5 +1,6 @@
 import { JsonSchemaForm } from "../../components/JsonSchemaForm";
-import { ProfileCanonicalQuery } from "./profileCanonicalQuery";
+import { convertToCanonical, ProfileCanonicalQuery } from "./profileCanonicalQuery";
+import { sourceFieldNames, unwrapPreviews } from "./profileSourceExtensions";
 import type { JsonSchemaObject } from "../../components/json-schema-form-types";
 import type {
   FormLayout,
@@ -8,13 +9,14 @@ import type {
   PreExtension,
 } from "../../components/json-schema-form-types";
 import { Icon } from "../../data/Icon";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import type { QueryBrowserCompletionField } from "../../data/query-browser/QueryBrowser.completion";
 import {
+  applyProviderSourceEdit,
   mergeProfileProjection,
-  providerConnectionSchema,
   profileSchemaProjection,
   providerOptionsSchema,
-  providerTypes,
+  providerSourceSchema,
 } from "./profileEditorModel";
 import { profileFormExtensions } from "../profileApi";
 import {
@@ -94,111 +96,171 @@ export function ProfileGeneralSection({ draft, onChange }: EditorSectionProps) {
   );
 }
 
-export function ProfileSourceSection({
+/**
+ * The Source card: provider type, saved connection and the options describing
+ * the documents the provider reads. One flat form, so the labels share a grid.
+ * It sits in General — which provider a profile reads is part of what it is —
+ * ahead of the options that shape its output.
+ */
+export function ProfileSourceCard({
+  draft,
+  lookupFetcher,
+  indexFields,
+  sampleRows,
+  onChange,
+}: EditorSectionProps & {
+  lookupFetcher?: LookupFetcher;
+  /** The index's mapped fields (with types), empty until a connection and index are chosen. */
+  indexFields: QueryBrowserCompletionField[];
+  /** The documents the latest sample read, for the field pickers and previews. */
+  sampleRows: Record<string, unknown>[];
+}) {
+  const providerType = draft.provider?.type ?? "";
+  const inlineConnectionSchema = providerOptionsSchema(providerType, "connection");
+  const inlineKeys = Object.keys(inlineConnectionSchema.properties ?? {});
+  const configured = profileFormExtensions();
+  // The source form is flat — type, connection and the inline options share one
+  // grid — so each field's path is relocated to where it lives in the draft.
+  const sourceExtensions = draftRootedExtensions({
+    draft,
+    onChange,
+    locate: (path) =>
+      path === "/type" || path === "/connection"
+        ? `/provider${path}`
+        : `/provider/options${path}`,
+    pre: [...configured.pre, sourceFieldNames({ indexFields, rows: sampleRows })],
+    post: [...configured.post, unwrapPreviews(draft)],
+  });
+  return (
+    <SectionCard
+      title="Source"
+      description="Select the provider and saved connection. Connection credentials remain server-side."
+    >
+      <JsonSchemaForm
+        idPrefix="profile-source"
+        inline
+        schema={providerSourceSchema(inlineConnectionSchema)}
+        value={{
+          ...Object.fromEntries(
+            inlineKeys.flatMap((key) =>
+              draft.provider?.options && key in draft.provider.options
+                ? [[key, draft.provider.options[key]]]
+                : [],
+            ),
+          ),
+          type: providerType,
+          connection: draft.provider?.connection ?? "",
+          // Read by the connection picker's scope (provider.type), not rendered.
+          provider: draft.provider ?? {},
+        }}
+        onChange={(next) =>
+          onChange(applyProviderSourceEdit({ draft, next, inlineKeys }))
+        }
+        showPreferencesMenu={false}
+        pre={sourceExtensions.pre}
+        post={sourceExtensions.post}
+        {...(lookupFetcher ? { lookupFetcher } : {})}
+      />
+      {providerType === "opensearch" || providerType === "opentelemetry" ? (
+        <CanonicalConditionsHelp draft={draft} onChange={onChange} />
+      ) : null}
+    </SectionCard>
+  );
+}
+
+/**
+ * Help under the source's field mappings: what canonical conditions are, and the
+ * action that switches the profile to them. It is the only place the action
+ * lives, so it keeps the behaviour the standalone card's button had.
+ */
+function CanonicalConditionsHelp({ draft, onChange }: EditorSectionProps) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const convert = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      onChange(await convertToCanonical(draft));
+    } catch (failure) {
+      setError(String(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-4 space-y-1.5 border-t pt-3 text-xs text-muted-foreground">
+      <p>
+        Conditions written against canonical fields (trace_id, service, …) stay
+        with the profile; each connection resolves them to its own index fields
+        and units.
+        {draft.search ? (
+          <> This profile uses canonical conditions.</>
+        ) : (
+          <>
+            {" "}
+            <button
+              type="button"
+              disabled={busy}
+              className="font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50"
+              onClick={() => void convert()}
+            >
+              {busy ? "Resolving layout…" : "Use canonical conditions"}
+            </button>
+          </>
+        )}
+      </p>
+      {error ? (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** What remains of Source & Query once the source moved to General: the query workspace, canonical conditions and the sample. */
+export function ProfileQuerySection({
   draft,
   discovered,
   sampleStale,
-  lookupFetcher,
+  runSlot,
   onChange,
   onSample,
 }: EditorSectionProps & {
   discovered: ProfileColumn[];
   sampleStale: boolean;
-  lookupFetcher?: LookupFetcher;
+  /** Where the query workspace renders Run; see QueryBrowserProps.runSlot. */
+  runSlot?: HTMLElement | null | undefined;
   onSample: (sample: ProfileSample) => void;
 }) {
   const connectionID = profileConnectionID(draft.provider?.connection ?? "");
   const providerType = draft.provider?.type ?? "";
-  const inlineConnectionSchema = providerOptionsSchema(providerType, "connection");
+  const configured = profileFormExtensions();
   const optionExtensions = draftRootedExtensions({
     draft,
     onChange,
-    pointer: "/provider/options",
-    ...profileFormExtensions(),
+    locate: (path) => `/provider/options${path}`,
+    ...configured,
   });
   return (
     <div className="grid h-full min-h-0 min-w-0 grid-cols-1 gap-4">
-      <SectionCard
-        title="Source"
-        description="Select the provider and saved connection. Connection credentials remain server-side."
-      >
-        <div className="grid items-start gap-4 @xl:grid-cols-2">
-          <EditorField label="Provider type" required>
-            <select
-              value={providerType}
-              className={inputClassName}
-              onChange={(event) =>
-                onChange({
-                  ...draft,
-                  provider: { ...draft.provider, type: event.target.value },
-                })
-              }
-            >
-              <option value="">Choose a provider</option>
-              {providerTypes().map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-          </EditorField>
-          <div className="min-w-0 space-y-3">
-            <JsonSchemaForm
-              idPrefix="profile-source-connection"
-              schema={providerConnectionSchema()}
-              value={{
-                connection: draft.provider?.connection ?? "",
-                provider: draft.provider ?? {},
-              }}
-              onChange={(next) => {
-                if (typeof next.connection !== "string") {
-                  throw new Error("provider.connection must be a string");
-                }
-                onChange({
-                  ...draft,
-                  provider: { ...draft.provider, connection: next.connection },
-                });
-              }}
-              showPreferencesMenu={false}
-              {...(lookupFetcher ? { lookupFetcher } : {})}
-            />
-            {Object.keys(inlineConnectionSchema.properties ?? {}).length > 0 ? (
-              <JsonSchemaForm
-                idPrefix="profile-source-inline-connection"
-                schema={inlineConnectionSchema}
-                value={draft.provider?.options ?? {}}
-                // The form only knows its own keys; the query options it does
-                // not render must survive its edits.
-                onChange={(inline) =>
-                  onChange({
-                    ...draft,
-                    provider: {
-                      ...draft.provider,
-                      options: { ...draft.provider?.options, ...inline },
-                    },
-                  })
-                }
-                showPreferencesMenu={false}
-                pre={optionExtensions.pre}
-                post={optionExtensions.post}
-              />
-            ) : null}
-          </div>
-        </div>
-        {sampleStale ? (
-          <p className="mt-4 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning-foreground">
-            Source or query settings changed after the latest sample. You can
-            save, but sampling again will verify the current field shape.
-          </p>
-        ) : null}
-      </SectionCard>
-      {(providerType==="opensearch" || providerType==="opentelemetry") ? <ProfileCanonicalQuery draft={draft} onChange={onChange} onSample={onSample}/> : null}
+      {sampleStale ? (
+        <p className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning-foreground">
+          Source or query settings changed after the latest sample. You can
+          save, but sampling again will verify the current field shape.
+        </p>
+      ) : null}
+      {providerType === "opensearch" || providerType === "opentelemetry" ? (
+        <ProfileCanonicalQuery draft={draft} onChange={onChange} onSample={onSample} />
+      ) : null}
       {draft.search ? null : connectionID ? (
         <ProfileWizardQueryStep
           key={connectionID}
           connectionID={connectionID}
           draft={draft}
           discovered={discovered}
+          runSlot={runSlot}
+          omitOptions={Object.keys(providerOptionsSchema(providerType, "connection").properties ?? {})}
           onDraftChange={onChange}
           onSample={onSample}
         />
@@ -278,7 +340,7 @@ export function ProfileSchemaSection({
   const extensions = draftRootedExtensions({
     draft,
     onChange,
-    pointer: "",
+    locate: (path) => path,
     pre: pre ?? configured.pre,
     post: post ?? configured.post,
   });
@@ -308,17 +370,18 @@ export function ProfileSchemaSection({
 /**
  * Host widgets read and write the whole profile — the query builder takes its
  * parameter list from draft.params — but a section form only holds a slice of
- * it. This re-roots the extension context at the draft, with `pointer` locating
- * the slice so a widget's instancePath still addresses its own field.
+ * it. This re-roots the extension context at the draft, with `locate` mapping a
+ * field's path within the form to its path in the draft so a widget's
+ * instancePath still addresses its own field.
  */
 function draftRootedExtensions({
   draft,
   onChange,
-  pointer,
+  locate,
   pre,
   post,
 }: EditorSectionProps & {
-  pointer: string;
+  locate: (formPath: string) => string;
   pre: PreExtension[];
   post: PostExtension[];
 }): { pre: PreExtension[]; post: PostExtension[] } {
@@ -332,7 +395,7 @@ function draftRootedExtensions({
         ...context,
         ...root,
         ...(context?.instancePath !== undefined
-          ? { instancePath: `${pointer}${context.instancePath}` }
+          ? { instancePath: locate(context.instancePath) }
           : {}),
       }),
     ),
