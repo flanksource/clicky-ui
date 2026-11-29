@@ -15,8 +15,8 @@ let editorOptions: Record<string, unknown> = {};
 vi.mock("monaco-editor", () => ({}));
 vi.mock("@monaco-editor/react", () => ({
   loader: { config: () => undefined },
-  default: function FakeMonacoEditor({ onMount, options }: { onMount?: (editor: FakeEditor, monaco: unknown) => void; options?: Record<string, unknown> }) {
-    editorOptions = options ?? {};
+  default: function FakeMonacoEditor({ onMount, options, height }: { onMount?: (editor: FakeEditor, monaco: unknown) => void; options?: Record<string, unknown>; height?: string }) {
+    editorOptions = { ...(options ?? {}), height };
     useEffect(() => {
       const editor: FakeEditor = {
         getValue: () => modelText,
@@ -47,6 +47,18 @@ describe("MonacoEditor", () => {
     </MonacoProvider>);
 
     expect(editorOptions.readOnly).toBe(true);
+  });
+
+  // A percentage height needs a frame with a height of its own, and an in-flow
+  // editor's measured pixel width widened shrink-to-fit ancestors.
+  it("sizes its frame to the requested height and fills it with an out-of-flow editor", () => {
+    const { container } = render(<MonacoProvider getWorker={() => ({}) as Worker}>
+      <MonacoEditor value="" language="go" path="file:///sized.go" readOnly height="100%" />
+    </MonacoProvider>);
+    const frame = container.querySelector<HTMLElement>("[data-slot=monaco-editor]");
+
+    expect([frame?.style.height, frame?.classList.contains("relative"), frame?.classList.contains("min-w-0"), frame?.firstElementChild?.className, editorOptions.height])
+      .toEqual(["100%", true, true, "absolute inset-0", "100%"]);
   });
 
   it("shows the current value when it remounts onto a kept model holding older text", () => {

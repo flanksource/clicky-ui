@@ -1,19 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  bindingsFor,
-  coverage,
-  evaluateCel,
-  isClean,
-  isIdentifier,
-  nextBarren,
-  unreachableKeys,
-  type CelResult,
-} from "./celExpression";
+import { bindingsFor, evaluateCel, isIdentifier } from "./celExpression";
 import { configureProfiles, type ProfileSchema } from "../profileApi";
-
-const results = (...entries: Omit<CelResult, "index">[]): CelResult[] =>
-  entries.map((entry, index) => ({ index, ...entry }));
 
 const SCHEMA = { type: "object", properties: {} } as unknown as ProfileSchema;
 
@@ -55,62 +43,6 @@ describe("the expression backend", () => {
   });
 });
 
-describe("coverage", () => {
-  it("counts a row the expression read nothing from apart from one that worked", () => {
-    const found = coverage(results({ value: 5006, type: "int" }, { value: null, type: "null" }));
-
-    expect(found.ok).toBe(1);
-    expect(found.empty).toBe(1);
-    expect(found.failed).toBe(0);
-  });
-
-  // The engine does not throw on an out-of-range index — it reads as null — so an
-  // expression that is wrong about most of the data still returns cleanly.
-  it("does not count a null as a success", () => {
-    const found = coverage(results({ value: null }, { value: null }, { value: 31, type: "int" }));
-
-    expect(found.ok).toBe(1);
-    expect(isClean(found)).toBe(false);
-  });
-
-  it("separates an evaluation failure from an empty reading", () => {
-    const found = coverage(results({ error: "undeclared reference to 'nope'" }, { value: null }));
-
-    expect(found.failed).toBe(1);
-    expect(found.empty).toBe(1);
-  });
-
-  it("reports the distinct types produced, so a mixed column is visible", () => {
-    const found = coverage(results({ value: 1, type: "int" }, { value: "x", type: "string" }));
-
-    expect(found.types).toEqual(["int", "string"]);
-  });
-
-  it("is clean only when every sampled row produced a value", () => {
-    expect(isClean(coverage(results({ value: 1, type: "int" }, { value: 2, type: "int" })))).toBe(true);
-  });
-
-  it("treats an undefined value as empty, not as a success", () => {
-    expect(coverage(results({ type: "null" })).empty).toBe(1);
-  });
-});
-
-describe("nextBarren", () => {
-  const found = coverage(results({ value: 1 }, { value: null }, { value: 3 }, { error: "boom" }));
-
-  it("jumps to the next row that produced nothing", () => {
-    expect(nextBarren(found, 0)).toBe(1);
-  });
-
-  it("wraps past the last one", () => {
-    expect(nextBarren(found, 3)).toBe(1);
-  });
-
-  it("has nowhere to go when every row evaluated", () => {
-    expect(nextBarren(coverage(results({ value: 1 })), 0)).toBeUndefined();
-  });
-});
-
 describe("bindingsFor", () => {
   const row = { timestamp: "10:31:02", message: "boom", "@timestamp": 1, "kubernetes.pod": "api" };
 
@@ -127,7 +59,6 @@ describe("bindingsFor", () => {
 
     expect(names).not.toContain("@timestamp");
     expect(names).not.toContain("kubernetes.pod");
-    expect(unreachableKeys(row)).toEqual(["@timestamp", "kubernetes.pod"]);
   });
 
   it("carries the row's value so the palette can show what each name holds", () => {

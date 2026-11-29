@@ -64,69 +64,6 @@ export function evaluateCel(request: CelRequest): Promise<CelResponse> {
   });
 }
 
-export type CelCoverage = {
-  /** Rows that produced a usable value. */
-  ok: number;
-  /** Rows the expression read nothing from. */
-  empty: number;
-  /** Rows where evaluation itself failed. */
-  failed: number;
-  /** Indices of rows that produced nothing usable, in row order. */
-  barren: number[];
-  /** The distinct result types seen, so a column that is sometimes a string shows. */
-  types: string[];
-};
-
-/**
- * What an expression did across the whole sample.
- *
- * `empty` is deliberately not folded into `ok`. An out-of-range index or a
- * missing field does not throw in this engine — it reads as null — so the
- * expression that is wrong about most of the data still returns cleanly, and
- * counting those rows as successes is exactly the mistake this view exists to
- * prevent.
- */
-export function coverage(results: CelResult[]): CelCoverage {
-  const types = new Set<string>();
-  const barren: number[] = [];
-  let ok = 0;
-  let empty = 0;
-  let failed = 0;
-
-  for (const result of results) {
-    if (result.error) {
-      failed += 1;
-      barren.push(result.index);
-      continue;
-    }
-    if (result.value === null || result.value === undefined) {
-      empty += 1;
-      barren.push(result.index);
-      continue;
-    }
-    ok += 1;
-    if (result.type) types.add(result.type);
-  }
-
-  return { ok, empty, failed, barren, types: [...types].sort() };
-}
-
-/**
- * The next row worth looking at after `from`, wrapping.
- *
- * An author works from the rows on screen and the rows an expression reads
- * nothing from are, by definition, ones they have not looked at — so the editor
- * has to be able to go and find them.
- */
-export function nextBarren(coverageResult: CelCoverage, from: number): number | undefined {
-  return coverageResult.barren.find((index) => index > from) ?? coverageResult.barren[0];
-}
-
-/** True when the expression is safe to apply: every sampled row evaluated. */
-export function isClean(coverageResult: CelCoverage): boolean {
-  return coverageResult.failed === 0 && coverageResult.empty === 0;
-}
-
 /** `^[A-Za-z_][A-Za-z0-9_]*$` — the rule the engine flattens a row key by. */
 export function isIdentifier(key: string): boolean {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(key);
@@ -176,11 +113,6 @@ export function bindingsFor(scope: CelScope, row: Record<string, unknown> | unde
   return [...fixed, ...flattened];
 }
 
-/** Row keys that exist but cannot be named directly. */
-export function unreachableKeys(row: Record<string, unknown> | undefined): string[] {
-  return Object.keys(row ?? {}).filter((key) => !isIdentifier(key));
-}
-
 /**
  * Where an expression runs: what it may name, what evaluates it, and how its
  * rows are addressed.
@@ -202,16 +134,14 @@ export type CelEnvironment = {
   bindings: (row: Record<string, unknown> | undefined) => Binding[];
   /** Evaluates the expression once per row, on the engine that will run it for real. */
   evaluate: (cel: string, rows: unknown[]) => Promise<CelResponse>;
-  /** Row keys that exist but cannot be named bare, listed under the bindings. */
-  unreachable?: (row: Record<string, unknown> | undefined) => string[];
   /** Names a row; defaults to its position. */
   rowLabel?: (row: Record<string, unknown>, index: number) => string;
   /** What one row is, for the count in the header; defaults to a sampled row. */
   rowNoun?: string;
   /**
    * The expression selects rows rather than computing a value — a filter, an
-   * authorization matcher — so true and false are tallied and drawn apart
-   * instead of both reading as "evaluated".
+   * authorization matcher — so its result is judged as a boolean and its
+   * examples are tests.
    */
   predicate?: boolean;
 };
@@ -230,7 +160,6 @@ export function profileCelEnvironment(scope: CelScope): CelEnvironment {
     rowName: "row",
     bindings: (row) => bindingsFor(scope, row),
     evaluate: (cel, rows) => evaluateCel({ cel, scope, rows }),
-    ...(scope === "row" ? {} : { unreachable: unreachableKeys }),
   };
 }
 

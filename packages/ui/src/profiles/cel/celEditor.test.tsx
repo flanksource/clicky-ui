@@ -1,10 +1,11 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { INPUT_PANE, SOURCE_PANE, insertedExpressions } from "../../test/expression-playground.test-utils";
+import { CelEditorDialog, CelTestButton } from "./celEditor";
+import { profileCelEnvironment, type CelEnvironment, type CelResponse, type CelScope } from "./celExpression";
 
-import { CelEditorPanel } from "./celEditor";
-import type { CelEnvironment, CelResponse, CelScope } from "./celExpression";
+vi.mock("monaco-editor", async () => (await import("../../test/expression-playground.test-utils")).monacoEditorStub);
+vi.mock("../../monaco/MonacoEditor", async () => (await import("../../test/expression-playground.test-utils")).fakeMonacoEditorModule);
 
 const ROWS = [
   { message: "Timeout after 5006ms", level: "ERROR" },
@@ -14,249 +15,277 @@ const ROWS = [
 
 const EXPRESSION = 'int(row.message.split("after ")[1].split("ms")[0])';
 
-/** What the server returns for an expression that reads nothing from row 2. */
-const PARTIAL: CelResponse = {
-  results: [
-    { index: 0, value: 5006, type: "int" },
-    { index: 1, type: "null" },
-    { index: 2, value: 31, type: "int" },
-  ],
-};
+const AS_JSON = (row: unknown) => JSON.stringify(row, null, 2);
 
-/**
- * Renders the dialog with the evaluation already answered.
- *
- * Seeding the cache under the dialog's own key is what lets a static render show
- * the resolved state: react-query serves cached data synchronously, so no DOM,
- * timers or async harness are needed to assert what the dialog makes of a
- * result. It also pins the query key, which is the debounce.
- */
-function renderDialog(
-  response: CelResponse,
-  { scope = "row" as CelScope, expression = EXPRESSION, rows = ROWS } = {},
-) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(["cel-expression", scope, expression, rows.length], response);
-  return renderToStaticMarkup(
-    <QueryClientProvider client={client}>
-      <CelEditorPanel
-        value={expression}
-        scope={scope}
-        rows={rows}
-        title="timeout_ms"
-        onChange={vi.fn()}
-        onClose={vi.fn()}
-      />
-    </QueryClientProvider>,
-  );
+/** The engine answering per row: the first sampled row evaluates, the rest read nothing. */
+const PARTIAL: CelResponse = { results: [{ index: 0, value: 5006, type: "int" }] };
+
+function environmentAnswering(
+  response: CelResponse = PARTIAL,
+  overrides: Partial<CelEnvironment> = {},
+): CelEnvironment {
+  return { ...profileCelEnvironment("row"), evaluate: vi.fn(async () => response), ...overrides };
 }
 
+function renderDialog({
+  scope = environmentAnswering() as CelScope | CelEnvironment,
+  value = EXPRESSION,
+  rows = ROWS as Record<string, unknown>[],
+  onChange = vi.fn(),
+  onClose = vi.fn(),
+} = {}) {
+  render(<CelEditorDialog value={value} scope={scope} rows={rows} title="timeout_ms" onChange={onChange} onClose={onClose} />);
+  return { onChange, onClose };
+}
+
+// The playground is a lazy chunk: the first test in a file waits for the module
+// graph to load, which under a loaded machine outlasts findBy's default second.
+async function sourcePane() {
+  return screen.findByLabelText<HTMLTextAreaElement>(SOURCE_PANE, {}, { timeout: 10_000 });
+}
+
+beforeEach(() => {
+  insertedExpressions.length = 0;
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("CelEditorDialog", () => {
-  it("counts the rows that read nothing apart from the ones that worked", () => {
-    const html = renderDialog(PARTIAL);
+  it("opens the full playground on the expression, with the first sampled row as the input", async () => {
+    renderDialog();
 
-    expect(html).toContain("2 evaluated");
-    expect(html).toContain("1 empty");
+    expect((await sourcePane()).value).toBe(EXPRESSION);
+    expect(screen.getByLabelText<HTMLTextAreaElement>(INPUT_PANE).value).toBe(AS_JSON(ROWS[0]));
+    expect(screen.getByRole("tab", { name: "Object graph" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Functions/ })).toBeInTheDocument();
   });
 
-  it("offers a jump to the next barren row while one remains", () => {
-    expect(renderDialog(PARTIAL)).toContain("Next empty row");
+  it("is a CEL playground only: no language to switch to", async () => {
+    renderDialog();
+
+    expect((await sourcePane()).dataset.language).toBe("cel");
+    expect(screen.queryByText("JSONPath")).toBeNull();
+    expect(screen.queryByText("Go template")).toBeNull();
   });
 
-  it("offers no jump once every row evaluates", () => {
-    const html = renderDialog({
-      results: [
-        { index: 0, value: 1, type: "int" },
-        { index: 1, value: 2, type: "int" },
-        { index: 2, value: 3, type: "int" },
-      ],
+  it("evaluates on the environment's own engine, against the input as one row", async () => {
+    const environment = environmentAnswering();
+    renderDialog({ scope: environment });
+
+    await waitFor(() => expect(environment.evaluate).toHaveBeenCalledWith(EXPRESSION, [ROWS[0]]));
+    expect(await screen.findByText("int")).toBeInTheDocument();
+  });
+
+  it("evaluates what the author edited, not the expression the dialog opened with", async () => {
+    const environment = environmentAnswering();
+    renderDialog({ scope: environment });
+
+    fireEvent.change(await sourcePane(), { target: { value: "row.level" } });
+
+    await waitFor(() => expect(environment.evaluate).toHaveBeenCalledWith("row.level", [ROWS[0]]));
+  });
+
+  it("says why an input that is not YAML or JSON cannot be evaluated, and does not call the engine for it", async () => {
+    const environment = environmentAnswering();
+    renderDialog({ scope: environment });
+    await sourcePane();
+    await waitFor(() => expect(environment.evaluate).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(screen.getByLabelText(INPUT_PANE), { target: { value: "a: [unterminated" } });
+
+    expect(await screen.findByText(/The input is not valid YAML or JSON/)).toBeInTheDocument();
+    expect(environment.evaluate).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies the edited expression and closes", async () => {
+    const { onChange, onClose } = renderDialog();
+
+    fireEvent.change(await sourcePane(), { target: { value: "row.level" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(onChange).toHaveBeenCalledWith("row.level");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies the expression it opened with when nothing was edited", async () => {
+    const { onChange } = renderDialog();
+    await sourcePane();
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(onChange).toHaveBeenCalledWith(EXPRESSION);
+  });
+
+  it("cancels without writing anything back", async () => {
+    const { onChange, onClose } = renderDialog();
+
+    fireEvent.change(await sourcePane(), { target: { value: "row.level" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes no request to the gomplate playground API: no /eval, /spec or /examples", async () => {
+    const environment = environmentAnswering();
+    renderDialog({ scope: environment });
+    await waitFor(() => expect(environment.evaluate).toHaveBeenCalled());
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  describe("samples", () => {
+    it("offers every sampled row under All samples, named by position", async () => {
+      renderDialog();
+      await sourcePane();
+
+      fireEvent.click(await screen.findByRole("radio", { name: "All samples · 3" }));
+
+      const list = await screen.findByRole("list", { name: "Samples" });
+      expect(within(list).getAllByRole("listitem").map((item) => item.textContent?.split("not run")[0])).toEqual([
+        "row 1",
+        "row 2",
+        "row 3",
+      ]);
     });
 
-    expect(html).toContain("3 evaluated");
-    expect(html).not.toContain("Next empty row");
-  });
+    it("evaluates each sampled row, in order, on the same engine", async () => {
+      const environment = environmentAnswering();
+      renderDialog({ scope: environment });
+      await sourcePane();
+      await waitFor(() => expect(environment.evaluate).toHaveBeenCalledTimes(1));
 
-  it("renders one coverage cell per sampled row, not per returned result", () => {
-    const html = renderDialog({ results: [{ index: 0, value: 1, type: "int" }] });
+      fireEvent.click(await screen.findByRole("radio", { name: "All samples · 3" }));
+      fireEvent.click(await screen.findByRole("button", { name: /Run all samples/ }));
 
-    expect(html).toContain('aria-label="Row 3"');
-  });
-
-  it("shows the compiler's own message for a row that failed", () => {
-    const html = renderDialog({ results: [{ index: 0, error: "undeclared reference to 'nope'" }] });
-
-    expect(html).toContain("undeclared reference");
-    expect(html).toContain("1 failed");
-  });
-
-  it("reports a request the server refused to evaluate at all", () => {
-    expect(renderDialog({ results: [], error: "expression is empty" })).toContain("expression is empty");
-  });
-
-  it("warns when one expression returns more than one type", () => {
-    const html = renderDialog({
-      results: [
-        { index: 0, value: 1, type: "int" },
-        { index: 1, value: "x", type: "string" },
-        { index: 2, value: 3, type: "int" },
-      ],
+      await waitFor(() => expect(environment.evaluate).toHaveBeenCalledTimes(1 + ROWS.length));
+      expect((environment.evaluate as ReturnType<typeof vi.fn>).mock.calls.slice(1)).toEqual(
+        ROWS.map((row) => [EXPRESSION, [row]]),
+      );
     });
 
-    expect(html).toContain("returns int | string");
+    it("names rows the way the host does", async () => {
+      const environment = environmentAnswering(PARTIAL, { rowLabel: (row) => String(row.level) + ":" + String(row.message).length });
+      renderDialog({ scope: environment });
+      await sourcePane();
+
+      fireEvent.click(await screen.findByRole("radio", { name: "All samples · 3" }));
+
+      const list = await screen.findByRole("list", { name: "Samples" });
+      expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("ERROR:20");
+    });
+
+    it("has no All samples view for a single row", async () => {
+      renderDialog({ rows: [ROWS[0]!] });
+      await sourcePane();
+
+      expect(screen.queryByRole("radio", { name: /All samples/ })).toBeNull();
+    });
+
+    it("starts from an empty document, and says so, when nothing was sampled", async () => {
+      renderDialog({ rows: [] });
+
+      expect((await screen.findByLabelText<HTMLTextAreaElement>(INPUT_PANE)).value).toBe("{}");
+      expect(screen.getByText(/nothing sampled yet/)).toBeInTheDocument();
+    });
   });
 
-  it("names the scope it was opened in, which the document itself never records", () => {
-    expect(renderDialog(PARTIAL, { scope: "batch" })).toContain("Batch scope");
-    expect(renderDialog(PARTIAL, { scope: "boundary" })).toContain("Boundary scope");
+  describe("paths", () => {
+    it("writes a clicked field into the expression through the row binding", async () => {
+      renderDialog();
+      await sourcePane();
+
+      fireEvent.click(screen.getByRole("tab", { name: "Object graph" }));
+      fireEvent.click(await screen.findByText("message"));
+
+      expect(insertedExpressions).toEqual(["row.message"]);
+      expect((await sourcePane()).value).toBe(`${EXPRESSION}row.message`);
+    });
+
+    it("writes the decoder a JSON-encoded column needs", async () => {
+      renderDialog({ rows: [{ payload: '{"user":"ada"}' }] });
+      await sourcePane();
+
+      fireEvent.click(screen.getByRole("tab", { name: "Object graph" }));
+      fireEvent.click(await screen.findByText("payload"));
+
+      expect(insertedExpressions).toEqual(["row.payload.JSON()"]);
+    });
   });
 
-  it("offers the batch bindings, and none of the row's fields, in the batch scope", () => {
-    const html = renderDialog(PARTIAL, { scope: "batch" });
+  describe("scope", () => {
+    it("names the scope it was opened in, which the document itself never records", async () => {
+      renderDialog({ scope: "batch" });
+      await sourcePane();
 
-    expect(html).toContain("the grouped rows, oldest first");
-    expect(html).not.toContain(">message<");
-  });
+      expect(screen.getByText("Batch scope")).toBeInTheDocument();
+    });
 
-  // The row's own keys are browsed rather than listed: the tree loads them on
-  // expansion, so a static render shows the root it will expand from. What the
-  // keys turn into once clicked is pinned in celPath.test.ts, against nodes
-  // this same tree produces.
-  it("browses the row's values in the row scope", () => {
-    const html = renderDialog(PARTIAL);
+    it("keeps the batch variables the input document cannot show in view", async () => {
+      renderDialog({ scope: "batch" });
+      await sourcePane();
 
-    expect(html).toContain('aria-label="Row values"');
-    expect(html).toContain("{2 properties}");
-    // The fixed names stay listed, because they are variables rather than data.
-    expect(html).toContain(">row<");
-    expect(html).toContain(">span<");
-  });
+      for (const name of ["batch", "first", "last", "count"]) {
+        expect(screen.getByText(name, { selector: "code" })).toBeInTheDocument();
+      }
+      expect(screen.getByText(/the grouped rows, oldest first/)).toBeInTheDocument();
+    });
 
-  it("says plainly when there is nothing to evaluate against", () => {
-    expect(renderDialog({ results: [] }, { rows: [] })).toContain("nothing sampled yet");
+    it("judges a filter's result as a boolean", async () => {
+      const matcher = environmentAnswering(
+        { results: [{ index: 0, value: 3, type: "int" }] },
+        { predicate: true },
+      );
+      renderDialog({ scope: matcher });
+
+      expect(await screen.findByText("Boolean")).toBeInTheDocument();
+      expect(await screen.findByText("A filter must return true or false, not int.")).toBeInTheDocument();
+    });
+
+    it("runs a host's own environment, not a profile's", async () => {
+      const environment: CelEnvironment = {
+        id: "access-rule",
+        label: "Access rule",
+        rowName: "",
+        rowNoun: "user",
+        predicate: true,
+        bindings: () => [{ name: "groups", detail: "list · the user's groups" }],
+        evaluate: vi.fn(async () => ({ results: [{ index: 0, value: true, type: "bool" }] })),
+        rowLabel: (row) => String(row.user),
+      };
+      renderDialog({ scope: environment, value: '"OM Super" in groups', rows: [{ user: "alice", groups: ["OM Super"] }, { user: "bob", groups: [] }] });
+
+      expect(await screen.findByText("Access rule")).toBeInTheDocument();
+      await waitFor(() => expect(environment.evaluate).toHaveBeenCalledWith('"OM Super" in groups', [{ user: "alice", groups: ["OM Super"] }]));
+      fireEvent.click(await screen.findByRole("radio", { name: "All samples · 2" }));
+      expect(within(await screen.findByRole("list", { name: "Samples" })).getAllByRole("listitem")[1]).toHaveTextContent("bob");
+    });
   });
 });
 
-/**
- * An authorization rule: its rows are identities whose keys are the variables,
- * it is run by the host's own engine, and it selects rows rather than computing
- * a value.
- */
-const IDENTITIES = [
-  { user: "alice", groups: ["OM Super"] },
-  { user: "bob", groups: [] },
-  { user: "carol", groups: ["OM Super"] },
-];
-const MATCHER = '"OM Super" in groups';
-
-function ruleEnvironment(evaluate: CelEnvironment["evaluate"] = vi.fn()): CelEnvironment {
-  return {
-    id: "access-rule",
-    label: "Access rule",
-    rowName: "",
-    rowNoun: "user",
-    predicate: true,
-    bindings: () => [
-      { name: "user", detail: "string · the signed-in login" },
-      { name: "groups", detail: "list · the user's groups" },
-    ],
-    evaluate,
-    rowLabel: (row) => String(row.user),
-  };
-}
-
-const MATCHES: CelResponse = {
-  results: [
-    { index: 0, value: true, type: "bool" },
-    { index: 1, value: false, type: "bool" },
-    { index: 2, value: true, type: "bool" },
-  ],
-};
-
-function renderRule(response: CelResponse, environment = ruleEnvironment()) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(["cel-expression", environment.id, MATCHER, IDENTITIES.length], response);
-  return renderToStaticMarkup(
-    <QueryClientProvider client={client}>
-      <CelEditorPanel
-        value={MATCHER}
-        scope={environment}
-        rows={IDENTITIES}
-        title="matcher"
-        onChange={vi.fn()}
-        onClose={vi.fn()}
-      />
-    </QueryClientProvider>,
-  );
-}
-
-describe("CelEditorPanel in a host environment", () => {
-  it("names the host's environment and offers its variables, not a profile's", () => {
-    const html = renderRule(MATCHES);
-
-    expect(html).toContain("Access rule");
-    expect(html).toContain("the user&#x27;s groups");
-    expect(html).not.toContain("Row scope");
-    expect(html).not.toContain(">span<");
-  });
-
-  // Both true and false are values, so a coverage tally would call every row
-  // "evaluated" — which says nothing about whom the rule selects.
-  it("tallies a predicate's matches apart from its misses", () => {
-    const html = renderRule(MATCHES);
-
-    expect(html).toContain("2 true");
-    expect(html).toContain("1 false");
-    expect(html).not.toContain("3 evaluated");
-  });
-
-  it("names each row the way the host does rather than by position", () => {
-    const html = renderRule(MATCHES);
-
-    expect(html).toContain('aria-label="bob"');
-    expect(html).toContain("3 users");
-    expect(html).not.toContain("sampled rows");
-  });
-
-  it("runs the expression on the host's engine, against the rows it was given", async () => {
-    const evaluate = vi.fn<CelEnvironment["evaluate"]>().mockResolvedValue(MATCHES);
+describe("CelTestButton", () => {
+  it("opens the playground on the sampled records only, and writes the applied expression back", async () => {
+    const onChange = vi.fn();
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <CelEditorPanel
-          value={MATCHER}
-          scope={ruleEnvironment(evaluate)}
-          rows={IDENTITIES}
-          title="matcher"
-          onChange={vi.fn()}
-          onClose={vi.fn()}
-        />
-      </QueryClientProvider>,
+      <CelTestButton
+        value={EXPRESSION}
+        scope={environmentAnswering()}
+        rows={[...ROWS, "not a record", ["nor", "this"]]}
+        title="timeout_ms"
+        onChange={onChange}
+      />,
     );
 
-    await waitFor(() => expect(screen.getByText("2 true")).toBeInTheDocument());
-    expect(evaluate).toHaveBeenCalledWith(MATCHER, IDENTITIES);
-  });
+    fireEvent.click(screen.getByRole("button", { name: "Test" }));
+    await sourcePane();
+    expect(screen.getByRole("radio", { name: "All samples · 3" })).toBeInTheDocument();
 
-  // A matcher must return a bool, so an example that reads a value is one the
-  // engine refuses; and the rows' keys are the variables, so the accessor is
-  // the bare name.
-  it("offers tests on the bare variable for a node picked from an identity", async () => {
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <CelEditorPanel
-          value={MATCHER}
-          scope={ruleEnvironment(vi.fn<CelEnvironment["evaluate"]>().mockResolvedValue(MATCHES))}
-          rows={IDENTITIES}
-          title="matcher"
-          onChange={vi.fn()}
-          onClose={vi.fn()}
-        />
-      </QueryClientProvider>,
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
-    fireEvent.click(await within(screen.getByLabelText("user values")).findByText("groups"));
-    expect(screen.queryByText("Count the entries")).toBeNull();
-    fireEvent.click(await screen.findByText("Is empty"));
-
-    expect(screen.getByLabelText<HTMLTextAreaElement>("CEL expression").value).toBe("size(groups) == 0");
+    expect(onChange).toHaveBeenCalledWith(EXPRESSION);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
