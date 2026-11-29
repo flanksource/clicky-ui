@@ -5,6 +5,7 @@ import { cn } from "../lib/utils";
 import {
   WORKSPACE_COLLAPSED_RAIL_WIDTH,
   WORKSPACE_DEFAULT_SIDE_WIDTH,
+  resolveBottomHeightBounds,
   type WorkspaceLayoutState,
   type WorkspacePaneSpec,
   type WorkspaceSideArrangement,
@@ -396,6 +397,8 @@ type SingleRegionProps = {
   state: WorkspaceLayoutState;
   update: WorkspaceUpdate;
   reserveTopRight?: WorkspaceTopRightReserve;
+  /** Measured workspace height the bottom pane's fractional bounds resolve against; 0 until measured. */
+  workspaceHeight?: number;
   hidden?: boolean;
 };
 
@@ -404,14 +407,18 @@ export function WorkspaceSingleRegion({
   state,
   update,
   reserveTopRight,
+  workspaceHeight = 0,
   hidden,
 }: SingleRegionProps) {
   const collapsed = state.collapsed[pane.id] ?? false;
   const isBottom = pane.location === "bottom";
+  const bounds = resolveBottomHeightBounds(pane, workspaceHeight);
+  // A stored height can sit outside the range of a workspace that has since been resized.
+  const bottomHeight = Math.max(bounds.min, Math.min(bounds.max, state.bottomHeight));
   const style =
     isBottom && !collapsed
       ? ({
-          "--workspace-bottom-height": `${state.bottomHeight}px`,
+          "--workspace-bottom-height": `${bottomHeight}px`,
         } as CSSProperties)
       : undefined;
   return (
@@ -442,9 +449,9 @@ export function WorkspaceSingleRegion({
       {isBottom && !collapsed && pane.resizable !== false && (
         <ResizeHandle
           orientation="horizontal"
-          value={state.bottomHeight}
-          min={pane.minHeight ?? 96}
-          max={pane.maxHeight ?? 640}
+          value={bottomHeight}
+          min={bounds.min}
+          max={bounds.max}
           pointerFactor={-1}
           label={`Resize ${typeof pane.label === "string" ? pane.label : pane.id}`}
           testId="workspace-resize-bottom"

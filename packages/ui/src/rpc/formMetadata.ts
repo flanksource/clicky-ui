@@ -1,6 +1,5 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type {
-  FilterBarDurationUnit,
   FilterBarDurationValue,
   FilterBarFilter,
   FilterBarNumberValue,
@@ -22,6 +21,7 @@ import {
   serializeMultiFilterValue,
   splitCommaValues,
 } from "../data/data-table-filter-values";
+import { durationStorageUnit } from "../lib/duration";
 import { filterShapesByName } from "./filterShapes";
 import type {
   ClickyFilterShape,
@@ -828,14 +828,6 @@ export function useDebouncedRecord<T>(value: T, delayMs: number) {
   }, [delayMs, value]);
 
   return debounced;
-}
-
-function durationStorageUnit(unit: string | undefined): FilterBarDurationUnit {
-  const resolved = unit || "ms";
-  if (resolved !== "ms" && resolved !== "s" && resolved !== "m" && resolved !== "h") {
-    throw new Error(`Unsupported duration storage unit ${resolved}`);
-  }
-  return resolved;
 }
 
 function positiveInt(value: string | undefined): number | undefined {

@@ -108,6 +108,22 @@ export type AppShellNavSection = {
   search?: { value: string; onChange: (value: string) => void; label?: string };
   /** Section heading; collapses to a divider when the rail is collapsed. */
   label?: string;
+  /**
+   * Turns the heading into a disclosure that folds the section's items and
+   * groups away, persisted under `section:<label>` in the group storage key.
+   * Needs a `label` (it is the control) and is ignored while the rail is
+   * collapsed to icons, where there is no heading to toggle and hiding
+   * destinations would strand them.
+   */
+  collapsible?: boolean;
+  /** With `collapsible`, folded on first render until the user toggles it. */
+  defaultCollapsed?: boolean;
+  /**
+   * With `collapsible`, keeps the section open regardless of stored state, so
+   * the active destination is never hidden under a heading the user folded
+   * earlier. Set it on the section that holds the active item.
+   */
+  forceExpanded?: boolean;
   items?: AppShellNavItem[];
   /** Collapsible groups rendered after the flat items. High-cardinality
    *  clusters (provider surfaces, per-ledger journals) belong here so they can

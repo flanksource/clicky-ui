@@ -80,6 +80,16 @@ function NavSection({
   const rootDrop = dragState.props({
     drop: { key: section.drag?.rootKey ?? "", kind: "section" },
   });
+  if (section.collapsible && !section.label) {
+    throw new Error("AppShell nav section is collapsible but has no label to toggle");
+  }
+  const sectionKey = `section:${section.label}`;
+  const sectionFallback = section.defaultCollapsed ?? false;
+  const folded =
+    Boolean(section.collapsible) &&
+    !collapsed &&
+    !section.forceExpanded &&
+    groupState.isCollapsed(sectionKey, sectionFallback);
   return (
     <div
       className={cn("flex flex-col", rootDrop && NAV_DRAG_ZONE_CLASS)}
@@ -88,12 +98,26 @@ function NavSection({
       {section.label &&
         (collapsed ? (
           <div className="mx-2 mb-1 mt-3 border-t border-sidebar-border first:mt-1" />
+        ) : section.collapsible ? (
+          <button
+            type="button"
+            onClick={() => groupState.toggle(sectionKey, sectionFallback)}
+            aria-expanded={!folded}
+            className="mb-0.5 mt-3 flex items-center gap-1 rounded-md px-density-2 py-0.5 text-left text-[10px] font-semibold uppercase tracking-[0.18em] text-sidebar-foreground/55 transition-colors first:mt-1 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          >
+            <span className="flex-1 truncate">{section.label}</span>
+            {folded ? (
+              <UiChevronRight aria-hidden className="size-3 shrink-0" />
+            ) : (
+              <UiChevronDown aria-hidden className="size-3 shrink-0" />
+            )}
+          </button>
         ) : (
           <div className="mb-0.5 mt-3 px-density-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-sidebar-foreground/55 first:mt-1">
             {section.label}
           </div>
         ))}
-      {section.variant === "tree" && !collapsed ? <NavTree section={section} groupState={groupState} dragState={dragState}
+      {folded ? null : section.variant === "tree" && !collapsed ? <NavTree section={section} groupState={groupState} dragState={dragState}
         renderItem={(item, options) => <NavItemRow item={item} collapsed={false} renderLink={renderLink}
           {...(options.drag ? { dragState } : {})} {...(onNavigate ? { onNavigate } : {})} />} /> : <>
       {section.variant !== "tree" &&

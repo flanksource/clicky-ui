@@ -98,6 +98,57 @@ describe("SchemaActionForm", () => {
       screen.getByText("Choose one kubeconfig source."),
     ).toBeInTheDocument();
   });
+  it("holds back missing-field errors until the draft is edited, then names each field once", async () => {
+    // The base schema and the chosen variant both require name, as a
+    // connection's schema and its per-type definition do. `kind` has no
+    // control yet, like a field of a variant still to be picked, so its error
+    // can only surface in the form-level summary. `layer` is chosen from the
+    // save button, not edited, so its default must not count as an edit.
+    const layout = vi.fn(({ body, footer }) => (
+      <>
+        {body}
+        {footer}
+      </>
+    ));
+    renderForm(
+      <SchemaActionForm
+        client={baseClient({
+          getSchema: vi.fn(async () => ({
+            type: "object",
+            required: ["name", "kind"],
+            properties: {
+              name: { type: "string", title: "Name" },
+              description: { type: "string", title: "Description" },
+              layer: { type: "string", enum: ["db", "file"], default: "db", "x-clicky-submit-target": true },
+            },
+            allOf: [{ required: ["name"] }],
+          })),
+          submitForm: vi.fn(),
+        })}
+        action={createAction}
+        fallback={null}
+        renderLayout={layout}
+      />,
+    );
+    const save = await screen.findByRole("button", { name: "Save" });
+    const shown = () => ({
+      dirty: layout.mock.lastCall?.[0].dirty,
+      saveDisabled: (save as HTMLButtonElement).disabled,
+      summary: screen.queryByRole("alert", { name: "Form errors" }) !== null,
+      required: screen.queryAllByText("Required").length,
+    });
+    const pristine = shown();
+    fireEvent.change(screen.getByRole("textbox", { name: /Description/ }), {
+      target: { value: "example" },
+    });
+    // The one "Required" under the untouched name is the form's own inline
+    // hint for an empty required field; the edited form shows the same field's
+    // validation error once, not once per schema that requires it.
+    expect({ pristine, edited: shown() }).toEqual({
+      pristine: { dirty: false, saveDisabled: true, summary: false, required: 1 },
+      edited: { dirty: true, saveDisabled: true, summary: true, required: 1 },
+    });
+  });
   it("blocks an empty required name and exposes dirty state after editing", async () => {
     const layout = vi.fn(({ body, footer }) => (
       <>

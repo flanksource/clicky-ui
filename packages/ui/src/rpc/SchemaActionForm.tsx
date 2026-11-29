@@ -175,35 +175,43 @@ export function SchemaActionForm({
   const validForm =
     validate?.(target ? { ...value, [target.name]: target.current } : value) ??
     true;
-  const formErrors = (validate?.errors ?? [])
-    .filter((e) => e.keyword !== "if")
-    .map((e) => ({
-      instancePath:
-        e.keyword === "required"
-          ? `${e.instancePath}/${e.params.missingProperty}`
-          : e.instancePath,
-      message:
-        e.keyword === "required"
-          ? "Required"
-          : ((e.keyword === "not"
-              ? (e.schema as { description?: string }).description
-              : undefined) ??
-            e.message ??
-            "Invalid value"),
-    }));
+  // The baseline takes the defaults of the schema the form edits, the same ones
+  // JsonSchemaForm writes into the draft on mount; a submit target's default is
+  // applied at save time and never enters the draft, so it is no edit.
   const baseline = useMemo(
     () =>
-      schemaQuery.data
-        ? applySchemaDefaults(
-            rehydrateRefs(schemaQuery.data),
-            initialValue ?? {},
-          )
+      formSchema
+        ? applySchemaDefaults(rehydrateRefs(formSchema), initialValue ?? {})
         : (initialValue ?? {}),
-    [schemaQuery.data, initialValue],
+    [formSchema, initialValue],
   );
   const dirty =
     JSON.stringify(value) !== JSON.stringify(baseline) ||
     (view === "yaml" && yamlText !== stringifyYaml(value));
+  // A blank required field on an untouched form is still to be filled in, not a
+  // mistake, so missing-field errors wait for the first edit; an invalid value
+  // (e.g. a stored entity that no longer validates) is shown at once. Save stays
+  // disabled either way. A field required by both the base schema and the
+  // selected variant fails both, but is reported once.
+  const formErrors = uniqueBy(
+    (validate?.errors ?? [])
+      .filter((e) => e.keyword !== "if" && (dirty || e.keyword !== "required"))
+      .map((e) => ({
+        instancePath:
+          e.keyword === "required"
+            ? `${e.instancePath}/${e.params.missingProperty}`
+            : e.instancePath,
+        message:
+          e.keyword === "required"
+            ? "Required"
+            : ((e.keyword === "not"
+                ? (e.schema as { description?: string }).description
+                : undefined) ??
+              e.message ??
+              "Invalid value"),
+      })),
+    (e) => `${e.instancePath}\u0000${e.message}`,
+  );
   const blocked = submitBlocker?.(value);
   const canSubmit =
     validForm &&
@@ -475,6 +483,10 @@ function withoutProperty(schema: JsonSchemaObject, name: string): JsonSchemaObje
       ? { required: schema.required.filter((field) => field !== name) }
       : {}),
   };
+}
+
+function uniqueBy<T>(items: T[], key: (item: T) => string): T[] {
+  return [...new Map(items.map((item) => [key(item), item])).values()];
 }
 
 function isMutation(method: string): boolean {

@@ -721,7 +721,11 @@ describe("parametersToFormConfig — shape without live lookup data", () => {
     });
   });
 
+  // OpenTelemetry span durations are stored in nanoseconds, so a profile over
+  // spans declares ns — the unit FilterBar already offers for such a column.
   it.each([
+    ["ns", "5400000000000"],
+    ["us", "5400000000"],
     ["m", "90"],
     ["h", "1.5"],
   ] as const)("accepts %s as a duration storage unit", (unit, min) => {

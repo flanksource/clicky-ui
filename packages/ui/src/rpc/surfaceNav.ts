@@ -103,9 +103,13 @@ export function surfaceNavSection(
   surfaces: ClickySurface[],
   options: SurfaceNavOptions,
 ): AppShellNavSection {
+  // A deep link must never land under a heading the user folded earlier.
+  const forceExpanded = surfaces.some(options.isActive) ? { forceExpanded: true } : {};
   if (!surfaces.some((surface) => surface.path)) {
     return {
       label,
+      collapsible: true,
+      ...forceExpanded,
       items: surfaces.map((surface) =>
         navItem(surface, surface.title, options),
       ),
@@ -124,6 +128,8 @@ export function surfaceNavSection(
   }
   return {
     label,
+    collapsible: true,
+    ...forceExpanded,
     items,
     ...(groups.length ? { groups } : {}),
     // Folders sit at the same level as their sibling destinations here, so they
