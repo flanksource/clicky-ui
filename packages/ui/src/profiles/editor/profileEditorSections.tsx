@@ -1,5 +1,6 @@
 import { JsonSchemaForm } from "../../components/JsonSchemaForm";
-import { convertToCanonical, ProfileCanonicalQuery } from "./profileCanonicalQuery";
+import { ProfileCanonicalQuery } from "./profileCanonicalQuery";
+import { convertToCanonical } from "./profileCanonicalTranslate";
 import { sourceFieldNames, unwrapPreviews } from "./profileSourceExtensions";
 import type { JsonSchemaObject } from "../../components/json-schema-form-types";
 import type {

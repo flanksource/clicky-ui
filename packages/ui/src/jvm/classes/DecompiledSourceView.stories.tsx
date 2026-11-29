@@ -88,6 +88,8 @@ export const EditingWithCompilerErrors: Story = {
   args: {
     mode: "edit",
     draft: FIXTURE.source.replace("return total;", 'return "TODO compile error";'),
+    // The editor shrinks into the 420px frame, so the marked line may start below the fold; Monaco only renders (and squiggles) visible lines.
+    reveal: { row: 17 },
     markers: [{ line: 18, column: 16, message: "incompatible types: java.lang.String cannot be converted to double", severity: "error" }],
   },
   play: async ({ canvasElement }) => {
