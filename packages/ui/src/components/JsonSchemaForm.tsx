@@ -152,6 +152,11 @@ function JsonSchemaFormBody({
   // The field filter is transient view state (a "find" over the fields), never
   // persisted — reopening the form should never start with fields hidden.
   const [fieldFilter, setFieldFilter] = useState("");
+  const [revealedPaths, setRevealedPaths] = useState<ReadonlySet<string>>(() => new Set());
+  const revealedLists = useMemo(
+    () => ({ paths: revealedPaths, reveal: (path: string) => setRevealedPaths((current) => new Set(current).add(path)) }),
+    [revealedPaths],
+  );
 
   const effectiveSize = prefs.size ?? size;
   const resolvedLayout = resolveFormLayout(layout, inline, prefs.layoutMode, extensions.layouts);
@@ -213,6 +218,7 @@ function JsonSchemaFormBody({
     hideReadOnlyFields,
     hideEmpty,
     autoSave,
+    revealedLists,
     layout: resolvedLayout,
     size: effectiveSize,
     sortMode: effectiveSortMode,

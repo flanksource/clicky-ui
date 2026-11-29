@@ -44,7 +44,7 @@ function Field() {
 }
 
 const meta = {
-  title: "Components/JsonSchemaForm/Lookup options",
+  title: "JsonSchemaForm/Lookup options",
   component: Field,
   parameters: {
     docs: {

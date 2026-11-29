@@ -30,7 +30,7 @@ import { isBuiltInFormLayout, rowLayoutEngine, type BuiltFieldRow, type LayoutEn
 import { appendInstancePath, errorsAtInstancePath } from "./json-schema-form-errors";
 import type { JsonSchemaFormError } from "./json-schema-form-error-types";
 import { applyPostExtensions } from "./json-schema-form-extensions";
-import { resolveControl, schemaRendersAsObject } from "./json-schema-form-resolve";
+import { isFlatTagList, resolveControl, schemaRendersAsObject } from "./json-schema-form-resolve";
 import { effectiveProperties } from "./json-schema-form-conditionals";
 import { applyChangeEffects, applyListenerState } from "./json-schema-form-listeners";
 import { hoistNestedFields, isHoisted } from "./json-schema-form-hoist";
@@ -542,6 +542,7 @@ export function renderObjectFields(
   const rowDisplay = schema["x-object-display"] === "row" && ctx.layout.mode !== "properties";
   const exclusive = exclusiveKeys(schema)?.filter((key) => !hidden.has(key) && entries.some(([entry]) => entry === key));
   const exclusiveAt = exclusive && exclusive.length > 1 ? entries.find(([key]) => exclusive.includes(key))?.[0] : undefined;
+  const isRevealed = (key: string) => ctx.revealedLists.paths.has(appendInstancePath(ctx.instancePath, key));
   const rows = entries.flatMap(([key, prop]): ReactNode[] => {
     if (hidden.has(key)) return [];
     if (exclusive && exclusiveAt !== undefined && exclusive.includes(key)) {
@@ -563,7 +564,7 @@ export function renderObjectFields(
       return row ? [<div key={`exclusive:${exclusive.join("|")}`} className="contents" data-jsf-exclusive-keys="">{row}</div>] : [];
     }
     if (rowDisplay) return renderRowCell(fieldArgs(key, prop), ctx);
-    if (compactArrays && prop.type === "array" && prop["x-hidden"] !== false && (!Array.isArray(value[key]) || value[key].length === 0)) return [];
+    if (compactArrays && prop.type === "array" && prop["x-hidden"] !== false && !isRevealed(key) && (!Array.isArray(value[key]) || value[key].length === 0)) return [];
     const row = renderFieldRow(fieldArgs(key, prop), ctx);
     if (!row) return [];
     if (columns === "auto" || columns > 1) {
@@ -597,10 +598,17 @@ export function renderObjectFields(
       if (!prop || prop.type !== "array") throw new Error(`cannot add item to ${key}`);
       const items = value[key];
       if (items !== undefined && !Array.isArray(items)) throw new Error(`${key} is not an array`);
+      // A flat tag list takes its tags from its own control, so opening it adds nothing: seeding a
+      // first item would show a blank tag. It is revealed empty instead.
+      if (isFlatTagList(prop)) {
+        ctx.revealedLists.reveal(appendInstancePath(ctx.instancePath, key));
+        onChange({ ...value, [key]: items ?? [] });
+        return;
+      }
       onChange({ ...value, [key]: [...(items ?? []), seedFromSchema(prop.items ?? { type: "string" })] });
     };
     // The Add menu offers only the arrays it hid; an array with items is shown and adds inline.
-    const offered = available.filter(([key]) => !Array.isArray(value[key]) || value[key].length === 0);
+    const offered = available.filter(([key]) => !isRevealed(key) && (!Array.isArray(value[key]) || value[key].length === 0));
     if (offered.length > 0) {
       // One Add menu: a plus button in the object's section header, or an Add button at the top (add-menu) or foot of its grid.
       const menu = <ArrayAddMenu key="keyed-array-add" owner={ctx.instancePath ?? ""}
