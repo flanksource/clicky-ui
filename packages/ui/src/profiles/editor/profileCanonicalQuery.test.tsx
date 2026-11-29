@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { configureProfiles } from "../profileApi";
-import { convertToCanonical, ProfileCanonicalQuery } from "./profileCanonicalQuery";
+import { ProfileCanonicalQuery } from "./profileCanonicalQuery";
+import { convertToCanonical } from "./profileCanonicalTranslate";
 
 vi.mock("../elasticsearch/esQueryBuilder", () => ({
   EsQueryBuilder: ({

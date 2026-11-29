@@ -133,11 +133,12 @@ export const DataTypeDropdown: Story = {
   render: () => <PreviewStory field={{ name: "durationMs", label: "Duration", type: "number" }} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const menu = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("combobox", { name: "Data type" }));
     await waitFor(() =>
-      expect(canvas.getByRole("option", { name: /^bytes/ })).toHaveTextContent("bytes: 1500"),
+      expect(menu.getByRole("option", { name: /^bytes/ })).toHaveTextContent("bytes: 1500"),
     );
-    await expect(canvas.queryByRole("option", { name: /^boolean/ })).toBeNull();
+    await expect(menu.queryByRole("option", { name: /^boolean/ })).toBeNull();
   },
 };
 
@@ -229,6 +230,8 @@ export const PreviewWithoutSample: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Run a sample to preview this field.")).toBeVisible();
     await userEvent.click(canvas.getByRole("combobox", { name: "Data type" }));
-    await expect(canvas.getAllByRole("option")).toHaveLength(11);
+    await expect(
+      await within(canvasElement.ownerDocument.body).findAllByRole("option"),
+    ).toHaveLength(11);
   },
 };
