@@ -78,6 +78,20 @@ export type EntityExplorerAppProps = {
    * whose readers need prev/next offset controls.
    */
   surfacePaginationMode?: (surfaceKey: string) => "paged" | "infinite" | undefined;
+  /**
+   * Narrows which surfaces the sidebar lists (e.g. only the profiles that use a
+   * chosen connection). It is navigation-only: a route that names a hidden
+   * surface still resolves and renders, so a bookmark or a link never 404s
+   * because of a filter the reader set elsewhere.
+   */
+  surfaceFilter?: (surface: ClickySurface) => boolean;
+  /**
+   * Parameter values the host pins on a surface's list request (and its
+   * lookups and exports) — forwarded to OperationCatalog's `lockedValues`, so
+   * they are never editable filters or written to the URL. Return undefined
+   * for a surface that has none. A value that changes re-queries the surface.
+   */
+  surfaceLockedValues?: (surfaceKey: string) => Record<string, string> | undefined;
 };
 
 // SIDEBAR_COLLAPSED_KEY persists the AppShell rail collapsed flag across reloads.
@@ -96,13 +110,19 @@ export function EntityExplorerApp({
   entityDetailHeaderRenderer,
   surfaceTitleActions,
   surfacePaginationMode,
+  surfaceFilter,
+  surfaceLockedValues,
 }: EntityExplorerAppProps) {
   const formPre = formExtensions?.pre;
   const formPost = formExtensions?.post;
   const { pathname, renderLink, navigate } = useRouter();
   const { spec } = useOperations(client);
   const surfaces = useMemo(() => getClickySurfaces(spec), [spec]);
-  const surfaceGroups = useMemo(() => groupSurfacesByParent(surfaces), [surfaces]);
+  const navSurfaces = useMemo(
+    () => (surfaceFilter ? surfaces.filter(surfaceFilter) : surfaces),
+    [surfaces, surfaceFilter],
+  );
+  const surfaceGroups = useMemo(() => groupSurfacesByParent(navSurfaces), [navSurfaces]);
   const defaultSurface = useMemo(
     () => surfaces.find((surface) => !surface.admin) ?? surfaces[0],
     [surfaces],
@@ -168,6 +188,13 @@ export function EntityExplorerApp({
   const surface = resolvedRoute.kind === "surface" ? resolvedRoute.surface : undefined;
   const titleActions = surface ? surfaceTitleActions?.(surface.key) : undefined;
   const paginationMode = surface ? surfacePaginationMode?.(surface.key) : undefined;
+  // Keyed by content so a host function that rebuilds an equal object every
+  // render does not re-query the surface.
+  const lockedValuesKey = JSON.stringify((surface && surfaceLockedValues?.(surface.key)) ?? null);
+  const lockedValues = useMemo(
+    () => (JSON.parse(lockedValuesKey) as Record<string, string> | null) ?? undefined,
+    [lockedValuesKey],
+  );
   // The container only exists while a surface is resolved, so a portal
   // mounted before the spec loads renders nothing rather than a bare crumb.
   const navSlot = useMemo<ExplorerNavSlot>(
@@ -258,6 +285,7 @@ export function EntityExplorerApp({
               : {})}
             {...(resultRenderer ? { resultRenderer } : {})}
             {...(paginationMode ? { paginationMode } : {})}
+            {...(lockedValues ? { lockedValues } : {})}
             />
           ) : (
             <UnknownSurface surfaceKey={resolvedRoute.surfaceKey} />

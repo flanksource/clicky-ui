@@ -846,3 +846,126 @@ describe("Workspace", () => {
     });
   });
 });
+
+describe("Workspace bottom pane bounds relative to the workspace height", () => {
+  const WORKSPACE_HEIGHT = 1000;
+  const fractionalPanes = panes.map((pane) =>
+    pane.location === "bottom"
+      ? { ...pane, minHeightFraction: 0.2, maxHeightFraction: 0.8 }
+      : pane,
+  );
+  const measureWorkspace = (height: number) =>
+    vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        return {
+          width: 0,
+          height: this.dataset["testid"] === "workspace-body" ? height : 0,
+        } as DOMRect;
+      });
+  const handle = () => screen.getByTestId("workspace-resize-bottom");
+
+  beforeEach(() => window.localStorage.clear());
+
+  it("exposes 20% and 80% of the measured workspace height as the handle's range", () => {
+    const rect = measureWorkspace(WORKSPACE_HEIGHT);
+    try {
+      render(<Workspace panes={fractionalPanes} />);
+
+      expect({
+        min: handle().getAttribute("aria-valuemin"),
+        max: handle().getAttribute("aria-valuemax"),
+      }).toEqual({ min: "200", max: "800" });
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("End and Home move the pane to 80% and 20% of the workspace", () => {
+    const rect = measureWorkspace(WORKSPACE_HEIGHT);
+    try {
+      render(<Workspace panes={fractionalPanes} />);
+
+      fireEvent.keyDown(handle(), { key: "End" });
+      const grown = screen
+        .getByTestId("workspace-region-bottom")
+        .style.getPropertyValue("--workspace-bottom-height");
+      fireEvent.keyDown(handle(), { key: "Home" });
+      const shrunk = screen
+        .getByTestId("workspace-region-bottom")
+        .style.getPropertyValue("--workspace-bottom-height");
+
+      expect({ grown, shrunk }).toEqual({ grown: "800px", shrunk: "200px" });
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("re-derives the range when the workspace is resized, and pulls a stored height back inside it", () => {
+    window.localStorage.setItem(
+      "fractional",
+      JSON.stringify({
+        version: 3,
+        state: {
+          leftWidth: 280,
+          rightWidth: 340,
+          bottomHeight: 700,
+          stackHeights: {},
+          paneWidths: {},
+          collapsed: {},
+          sideCollapsed: { left: false, right: false },
+        },
+      }),
+    );
+    const rect = measureWorkspace(500);
+    try {
+      render(<Workspace panes={fractionalPanes} storageKey="fractional" />);
+
+      expect({
+        min: handle().getAttribute("aria-valuemin"),
+        max: handle().getAttribute("aria-valuemax"),
+        height: screen
+          .getByTestId("workspace-region-bottom")
+          .style.getPropertyValue("--workspace-bottom-height"),
+      }).toEqual({ min: "100", max: "400", height: "400px" });
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("keeps pixel bounds for a pane that declares none as fractions", () => {
+    const rect = measureWorkspace(WORKSPACE_HEIGHT);
+    try {
+      render(<Workspace panes={panes} />);
+
+      expect({
+        min: handle().getAttribute("aria-valuemin"),
+        max: handle().getAttribute("aria-valuemax"),
+      }).toEqual({ min: "96", max: "640" });
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it.each([
+    ["a fraction above 1", { maxHeightFraction: 1.5 }, /fractions must be between 0 and 1/],
+    ["a zero fraction", { minHeightFraction: 0 }, /fractions must be between 0 and 1/],
+    ["min above max", { minHeightFraction: 0.9, maxHeightFraction: 0.5 }, /minHeightFraction exceeds maxHeightFraction/],
+    ["a fraction beside a pixel bound", { maxHeightFraction: 0.8, maxHeight: 500 }, /either maxHeight or maxHeightFraction/],
+  ])("rejects %s", (_name, bounds, message) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() =>
+        render(
+          <Workspace
+            panes={panes.map((pane) =>
+              pane.location === "bottom" ? { ...pane, ...bounds } : pane,
+            )}
+          />,
+        ),
+      ).toThrow(message);
+    } finally {
+      error.mockRestore();
+    }
+  });
+});

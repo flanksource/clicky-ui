@@ -35,6 +35,7 @@ describe("surfaceNavSection", () => {
     );
     expect(section).toEqual({
       label: "Profiles",
+      collapsible: true,
       items: [
         {
           key: "profile-sql-users",
@@ -123,6 +124,24 @@ describe("surfaceNavSection", () => {
     );
     expect(section.variant).toBe("tree");
     expect(section.groups?.[0]?.defaultCollapsed).toBe(true);
+  });
+
+  it.each([
+    { name: "flat", surfaces: [surface("Orders")] },
+    { name: "hierarchical", surfaces: [hierarchical("logs.api", "logs/api")] },
+  ])("makes a $name section's heading a disclosure", ({ surfaces }) => {
+    expect(surfaceNavSection("Profiles", surfaces, options()).collapsible).toBe(true);
+  });
+
+  it.each([
+    { name: "flat", surfaces: [surface("Orders"), surface("Users")] },
+    {
+      name: "hierarchical",
+      surfaces: [hierarchical("Orders", "orders"), hierarchical("logs.api", "logs/api")],
+    },
+  ])("force-expands a $name section that holds the active surface, and only that one", ({ surfaces }) => {
+    expect(surfaceNavSection("Profiles", surfaces, options("profile-orders")).forceExpanded).toBe(true);
+    expect(surfaceNavSection("Profiles", surfaces, options("profile-elsewhere")).forceExpanded).toBeUndefined();
   });
 
   it("leaves a flat section on the list styling it has always had", () => {

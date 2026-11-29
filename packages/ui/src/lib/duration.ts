@@ -26,6 +26,23 @@ export const DURATION_SCALE_MS: Record<DurationUnit, number> = {
   h: 3_600_000,
 };
 
+/** The units a duration filter's bound can be stored in. Span durations sit
+ *  below a millisecond, so the sub-millisecond units are storage units too. */
+export const DURATION_STORAGE_UNITS = ["ns", "us", "ms", "s", "m", "h"] as const;
+
+export type DurationStorageUnit = (typeof DURATION_STORAGE_UNITS)[number];
+
+/** The declared storage unit of a duration bound, "ms" when none is declared.
+ *  One answer for every surface that builds a duration control, so a unit one
+ *  of them accepts cannot crash another. */
+export function durationStorageUnit(unit: string | undefined): DurationStorageUnit {
+  const resolved = unit || "ms";
+  if (!(DURATION_STORAGE_UNITS as readonly string[]).includes(resolved)) {
+    throw new Error(`Unsupported duration storage unit ${resolved}`);
+  }
+  return resolved as DurationStorageUnit;
+}
+
 /** Reads a decimal number at `start`, or null when there is not one there. */
 export function readDurationNumber(
   value: string,

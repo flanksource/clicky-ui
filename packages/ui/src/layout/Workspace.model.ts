@@ -21,6 +21,13 @@ export type WorkspacePaneSpec = {
   maxWidth?: number;
   minHeight?: number;
   maxHeight?: number;
+  /**
+   * Bottom pane bounds as a fraction (0 to 1] of the workspace's height instead of pixels, so the
+   * range follows the workspace as it is resized. Declare either the pixel bound or its fraction,
+   * not both. Until the workspace has been measured the pixel defaults apply.
+   */
+  minHeightFraction?: number;
+  maxHeightFraction?: number;
   collapsible?: boolean;
   /** Omits the pane chrome when the content already owns its heading. */
   showHeader?: boolean;
@@ -124,6 +131,46 @@ function validatePaneDimensions(pane: WorkspacePaneSpec) {
   ) {
     throw new Error(`Workspace pane ${pane.id} minHeight exceeds maxHeight`);
   }
+  validateHeightFractions(pane);
+}
+
+function validateHeightFractions(pane: WorkspacePaneSpec) {
+  const { minHeightFraction: min, maxHeightFraction: max } = pane;
+  if ([min, max].some((value) => value !== undefined && !(value > 0 && value <= 1))) {
+    throw new Error(
+      `Workspace pane ${pane.id} height fractions must be between 0 and 1`,
+    );
+  }
+  if (min !== undefined && pane.minHeight !== undefined)
+    throw new Error(`Workspace pane ${pane.id} declares either minHeight or minHeightFraction, not both`);
+  if (max !== undefined && pane.maxHeight !== undefined)
+    throw new Error(`Workspace pane ${pane.id} declares either maxHeight or maxHeightFraction, not both`);
+  if (min !== undefined && max !== undefined && min > max)
+    throw new Error(`Workspace pane ${pane.id} minHeightFraction exceeds maxHeightFraction`);
+}
+
+export const WORKSPACE_DEFAULT_BOTTOM_MIN_HEIGHT = 96;
+export const WORKSPACE_DEFAULT_BOTTOM_MAX_HEIGHT = 640;
+
+/**
+ * The range a bottom pane's height may take. A fraction is resolved against the measured workspace
+ * height; `workspaceHeight` 0 means not measured yet (first paint, jsdom), so the pixel bounds apply.
+ */
+export function resolveBottomHeightBounds(
+  pane: WorkspacePaneSpec,
+  workspaceHeight: number,
+): { min: number; max: number } {
+  const measured = workspaceHeight > 0;
+  return {
+    min:
+      pane.minHeightFraction !== undefined && measured
+        ? Math.round(pane.minHeightFraction * workspaceHeight)
+        : (pane.minHeight ?? WORKSPACE_DEFAULT_BOTTOM_MIN_HEIGHT),
+    max:
+      pane.maxHeightFraction !== undefined && measured
+        ? Math.round(pane.maxHeightFraction * workspaceHeight)
+        : (pane.maxHeight ?? WORKSPACE_DEFAULT_BOTTOM_MAX_HEIGHT),
+  };
 }
 
 function validateSharedSideWidth(

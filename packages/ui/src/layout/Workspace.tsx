@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { useElementHeight } from "../hooks/use-element-height";
 import { UiFullscreen, UiFullscreenFilled, UiSidebar } from "../icons";
 import { cn } from "../lib/utils";
 import {
@@ -278,6 +279,7 @@ export function Workspace(props: WorkspaceProps) {
   const { state, update } = useWorkspaceLayout(props);
   const [topRightReserve, setTopRightReserve] = useState(0);
   const [maximized, setMaximized] = useState(false);
+  const { ref: bodyRef, height: workspaceHeight } = useElementHeight();
   useEffect(() => {
     if (!maximized) return;
     const restoreOnEscape = (event: KeyboardEvent) => {
@@ -334,7 +336,10 @@ export function Workspace(props: WorkspaceProps) {
         } as CSSProperties
       }
     >
-      <div className="relative grid h-full min-h-0 w-full grid-cols-1 content-start overflow-auto bg-background @3xl/workspace:grid-cols-[auto_minmax(0,1fr)_auto] @3xl/workspace:grid-rows-[minmax(0,1fr)_auto] @3xl/workspace:content-stretch @3xl/workspace:overflow-hidden">
+      <div
+        ref={bodyRef}
+        data-testid="workspace-body"
+        className="relative grid h-full min-h-0 w-full grid-cols-1 content-start overflow-auto bg-background @3xl/workspace:grid-cols-[auto_minmax(0,1fr)_auto] @3xl/workspace:grid-rows-[minmax(0,1fr)_auto] @3xl/workspace:content-stretch @3xl/workspace:overflow-hidden">
         <WorkspaceTopRight
           hasLeft={groups.left.length > 0 && !held("left")}
           hasRight={groups.right.length > 0 && !held("right")}
@@ -372,6 +377,7 @@ export function Workspace(props: WorkspaceProps) {
             pane={groups.bottom}
             state={state}
             update={update}
+            workspaceHeight={workspaceHeight}
             hidden={maximized}
           />
         )}
