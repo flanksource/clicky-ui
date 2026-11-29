@@ -140,6 +140,21 @@ describe("createLazyJSONPathTree", () => {
     expect(tree.hasMoreChildren(empty!)).toBe(false);
   });
 
+  it("says a node is expandable before and after its children load, for objects and encoded columns alike", () => {
+    const tree = createLazyJSONPathTree({ payload: '{"status":"OPEN"}', note: "OPEN", empty: {} });
+    const [payload, note, empty] = open(tree, tree.roots[0]!);
+
+    expect(tree.expandable(tree.roots[0]!)).toBe(true);
+    expect(tree.expandable(payload!)).toBe(true);
+    expect(tree.expandable(note!)).toBe(false);
+    expect(tree.expandable(empty!)).toBe(false);
+
+    open(tree, payload!);
+    // hasMoreChildren turns false once loaded; expandability must not.
+    expect(tree.hasMoreChildren(payload!)).toBe(false);
+    expect(tree.expandable(payload!)).toBe(true);
+  });
+
   it("walks the branch a literal expression addresses", () => {
     const tree = createLazyJSONPathTree({ messages: [{ "tenant-id": 7 }] });
 

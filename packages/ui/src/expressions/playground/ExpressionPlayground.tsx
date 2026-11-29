@@ -12,7 +12,7 @@ import {
 } from "../lang/index.ts";
 import type { GomplateSpec, RegisteredLanguages } from "../lang/index.ts";
 import { DEFAULT_API_BASE, fetchExamples, fetchSpec } from "./api.ts";
-import type { EvalRequest, EvalResponse, Example, PlaygroundSample, ResultExpectation } from "./api.ts";
+import type { EvalRequest, EvalResponse, Example, FormatPath, PlaygroundSample, ResultExpectation } from "./api.ts";
 import { LANGUAGES, languageById } from "./languages.ts";
 import type { PlaygroundLanguage } from "./languages.ts";
 import { GraphPanel } from "./panels/GraphPanel.tsx";
@@ -67,7 +67,14 @@ export interface ExpressionPlaygroundProps {
   /** Explicit mode disables evaluation on mount and edits. */
   executionMode?: "automatic" | "explicit";
   /** Host syntax for paths inserted from the object graph. */
-  formatPath?: (segments: Array<string | number>) => string | null;
+  formatPath?: FormatPath;
+  /**
+   * Where a path picked in the object graph lands. `caret` (the default) writes
+   * it at the cursor, which completes an expression half-written around it;
+   * `replace` overwrites the whole expression, for a language whose expression
+   * is a path — a JSONPath picked over `$.old` should be `$.new`, not both.
+   */
+  pathInsertion?: "caret" | "replace";
   /** Controlled state. Pair with `onChange`. */
   value?: PlaygroundState;
   onChange?: (state: PlaygroundState) => void;
@@ -104,6 +111,7 @@ export function ExpressionPlayground({
   expectation,
   executionMode,
   formatPath,
+  pathInsertion = "caret",
   value,
   onChange,
   defaultValue,
@@ -231,16 +239,17 @@ export function ExpressionPlayground({
     [applyTheme],
   );
 
-  /** Writes a path from the object graph where the author last left the caret. */
+  /** Writes a path from the object graph where the author last left the caret, or over the whole expression. */
   const insertExpression = useCallback((expression: string) => {
     const editor = sourceEditor.current;
-    const selection = editor?.getSelection();
-    if (!editor || !selection) return;
+    const range =
+      pathInsertion === "replace" ? editor?.getModel()?.getFullModelRange() : editor?.getSelection();
+    if (!editor || !range) return;
     editor.executeEdits("object-graph", [
-      { range: selection, text: expression, forceMoveMarkers: true },
+      { range, text: expression, forceMoveMarkers: true },
     ]);
     editor.focus();
-  }, []);
+  }, [pathInsertion]);
 
   const catalogue = language.catalogue
     ? activeSpec[language.catalogue].functions

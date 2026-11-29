@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import { MonacoProvider } from "../monaco/MonacoProvider";
 import { JSONPathField } from "./JSONPathField";
 import type { JSONPathEvalRequest, JSONPathEvalResult } from "./JSONPathPlayground";
 import { literalSegments } from "./jsonPathTree";
@@ -77,10 +78,17 @@ function JSONPathFieldExample() {
   );
 }
 
+// The playground's editors are Monaco, which needs its workers configured by the
+// host; the editor worker is enough here (no language services are used).
+function getEditorWorker(): Worker {
+  return new Worker(new URL("monaco-editor/esm/vs/editor/editor.worker.js", import.meta.url), { type: "module" });
+}
+
 function JSONPathPlaygroundExample() {
   const [value, setValue] = useState("$.events[0].type");
   const [source, setSource] = useState<string | undefined>(undefined);
   return (
+    <MonacoProvider getWorker={getEditorWorker}>
     <div className="w-96 space-y-density-2">
       <label className="text-sm font-medium" htmlFor="json-path-playground-story">Column value</label>
       <JSONPathField
@@ -104,12 +112,15 @@ function JSONPathPlaygroundExample() {
         Open the dropdown, then <strong>Open playground…</strong>: it descends past{" "}
         <code className="font-mono">$.trace</code>&apos;s 18 levels, lists every{" "}
         <code className="font-mono">$.events</code> element, and reads into{" "}
-        <code className="font-mono">$.payload</code>, which holds JSON as text.
+        <code className="font-mono">$.payload</code>, which holds JSON as text. It is the full expression
+        playground: <strong>Object graph</strong> inserts a node&apos;s path, and <strong>All samples</strong> runs
+        the path against both sampled rows.
       </p>
       <p className="text-xs text-muted-foreground">
         source: <code className="font-mono">{source ?? "—"}</code>
       </p>
     </div>
+    </MonacoProvider>
   );
 }
 
@@ -121,7 +132,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "An editable JSONPath input with a tree dropdown generated from a caller-provided JSON sample. Consumers can constrain selectable nodes and project generated paths. The dropdown caps its walk so it opens instantly; its footer opens a playground that browses the document with no limit and previews what the expression selects.",
+          "An editable JSONPath input with a tree dropdown generated from a caller-provided JSON sample. Consumers can constrain selectable nodes and project generated paths. The dropdown caps its walk so it opens instantly; its footer opens the full expression playground (Monaco editors, object graph, all samples), which browses the document with no limit and previews what the expression selects. The host provides Monaco's workers through MonacoProvider.",
       },
     },
   },

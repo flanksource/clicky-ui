@@ -28,6 +28,7 @@ export type {
   EvalRequest,
   EvalResponse,
   Example,
+  FormatPath,
   PlaygroundSample,
   ResultExpectation,
 } from "./playground/api.ts";
