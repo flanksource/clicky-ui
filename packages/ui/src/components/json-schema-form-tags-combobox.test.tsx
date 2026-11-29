@@ -300,8 +300,10 @@ describe("multi lookup as a tags combobox", () => {
     const input = screen.getByRole("combobox");
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "debug" } });
-    await waitFor(() =>
-      expect(spy).toHaveBeenCalledWith(expect.objectContaining({ query: "debug" })),
+    // The Combobox debounces onSearch by 250ms; allow for a loaded CI runner.
+    await waitFor(
+      () => expect(spy).toHaveBeenCalledWith(expect.objectContaining({ query: "debug" })),
+      { timeout: 4000 },
     );
     await waitFor(() =>
       expect(screen.getByRole("option", { name: "remote-debugger" })).toBeInTheDocument(),

@@ -7,6 +7,7 @@ import { patchProfileField, type ProfileColumn } from "../wizard/profileWizardMo
 import { ProfileFieldEditorForm } from "./profileFieldEditor";
 import { ProfileFieldFilterPreview, ProfileFieldPreview } from "./profileFieldPreview";
 import { ProfileFieldTypeField } from "./profileFieldTypeField";
+import { PROFILE_FIELD_TYPES } from "./profileFieldTypes";
 import { ProfileFieldSidebarList } from "./profileFieldList";
 import { useProfileFieldState } from "./profileFieldState";
 
@@ -232,6 +233,6 @@ export const PreviewWithoutSample: Story = {
     await userEvent.click(canvas.getByRole("combobox", { name: "Data type" }));
     await expect(
       await within(canvasElement.ownerDocument.body).findAllByRole("option"),
-    ).toHaveLength(11);
+    ).toHaveLength(PROFILE_FIELD_TYPES.length);
   },
 };
