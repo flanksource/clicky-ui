@@ -30,14 +30,19 @@ export function MonacoEditor({
     return <div role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">Monaco workers are not configured.</div>;
   }
 
+  // The frame owns the size; the editor fills it absolutely. Monaco writes its
+  // measured pixel width onto its own nodes, so an in-flow editor widened every
+  // shrink-to-fit ancestor (a dialog grew to the editor's width), and a
+  // percentage height resolved against a frame with none of its own.
   return (
-    <div className="overflow-hidden rounded-md border border-input" data-slot="monaco-editor">
+    <div className="relative w-full min-w-0 overflow-hidden rounded-md border border-input" style={{ height }} data-slot="monaco-editor">
+      <div className="absolute inset-0">
       <Editor
         value={value}
         onChange={(next) => onChange?.(next ?? "")}
         language={language}
         path={path}
-        height={height}
+        height="100%"
         theme={theme}
         keepCurrentModel
         {...(beforeMount ? { beforeMount } : {})}
@@ -61,6 +66,7 @@ export function MonacoEditor({
           quickSuggestions: { other: true, comments: true, strings: true },
         }}
       />
+      </div>
     </div>
   );
 }

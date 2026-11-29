@@ -217,10 +217,12 @@ export function CommentThreadList({
       {maximizedRoot && (
         <Modal open onClose={closeMaximized} title="Comment thread" size="xl" className="h-[min(800px,90dvh)]"
           headerSlot={renderMaximizedActions?.(maximizedThread)}
-          subtitle={<Tabs tabs={[{ id: "thread", label: "Thread" }, ...detailTabs.map(({ id, label }) => ({ id, label }))]} value={maximizedTab} onChange={setMaximizedTab} />}
           footer={onReply && <div ref={replyBar}><CommentReplyInput key={maximizedRoot.id} pinned parentId={maximizedRoot.id} config={config} onCancel={() => {}} onSubmit={body => onReply(maximizedRoot, body)} /></div>}
         >
           <div className="space-y-3" data-testid="comment-thread-modal">
+            {detailTabs.length > 0 && (
+              <Tabs tabs={[{ id: "thread", label: "Thread" }, ...detailTabs.map(({ id, label }) => ({ id, label }))]} value={maximizedTab} onChange={setMaximizedTab} />
+            )}
             {detailTabs.some(tab => tab.id === maximizedTab) ? (
               detailTabs.find(tab => tab.id === maximizedTab)?.render(maximizedThread)
             ) : (

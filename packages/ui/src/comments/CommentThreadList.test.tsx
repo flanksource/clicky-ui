@@ -1,5 +1,5 @@
 import { setCommentDraft } from "../test/comment-editor";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as clipboard from "../components/clipboard";
 import { CommentThreadList } from "./CommentThreadList";
@@ -115,10 +115,18 @@ describe("CommentThreadList", () => {
       screen.getAllByRole("button", { name: "Comment actions" })[0]!,
     );
     fireEvent.click(screen.getByText("Maximise"));
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Thread", "Preview"]);
-    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
+    const body = within(screen.getByTestId("comment-thread-modal"));
+    expect(body.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Thread", "Preview"]);
+    fireEvent.click(body.getByRole("tab", { name: "Preview" }));
 
-    expect(screen.getByText("root comment / a reply")).toBeInTheDocument();
+    expect(body.getByText("root comment / a reply")).toBeInTheDocument();
+  });
+
+  it("shows no tab bar on a maximized thread without detail tabs", () => {
+    render(<CommentThreadList comments={comments} config={config} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Comment actions" })[0]!);
+    fireEvent.click(screen.getByText("Maximise"));
+    expect([screen.getByTestId("comment-thread-modal") !== null, screen.queryAllByRole("tab")]).toEqual([true, []]);
   });
 
   it.each([
