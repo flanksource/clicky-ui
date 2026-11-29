@@ -1,6 +1,7 @@
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "../../components/button";
 import { JsonSchemaForm } from "../../components/JsonSchemaForm";
 import { cn } from "../../lib/utils";
@@ -25,6 +26,7 @@ import {
   rememberQueryBrowserQuery,
   type QueryBrowserHistoryEntry,
 } from "./QueryBrowser.editor";
+import { fieldNameOptions } from "./QueryBrowser.fieldNames";
 import { QueryBrowserDiagnosticsPanel } from "./QueryBrowserDiagnosticsPanel";
 import { QueryBrowserResults } from "./QueryBrowserResults";
 import { useDebugAction } from "../useDebugAction";
@@ -49,6 +51,7 @@ export function QueryBrowser({
   queryLabel = "Query",
   allowEmptyQuery = false,
   runOnMount = false,
+  runSlot,
   optionsSchema,
   initialOptions,
   completion,
@@ -252,6 +255,8 @@ export function QueryBrowser({
     });
   }, [completion, language]);
 
+  const optionsPre = useMemo(() => [fieldNameOptions(completion)], [completion]);
+
   useEffect(() => {
     const view = editor.current;
     if (!view || view.state.doc.toString() === initialQuery) return;
@@ -389,6 +394,18 @@ export function QueryBrowser({
     />
   );
 
+  const runButton = (
+    <Button
+      size="sm"
+      onClick={() => void run()}
+      loading={pending}
+      loadingLabel={pending ? "Running" : undefined}
+    >
+      <Icon icon={UiPlay} className="size-4" />
+      Run
+    </Button>
+  );
+
   const workspace = (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-card">
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
@@ -419,15 +436,7 @@ export function QueryBrowser({
             ))}
           </select>
         )}
-        <Button
-          size="sm"
-          onClick={() => void run()}
-          loading={pending}
-          loadingLabel={pending ? "Running" : undefined}
-        >
-          <Icon icon={UiPlay} className="size-4" />
-          Run
-        </Button>
+        {runSlot === undefined ? runButton : runSlot ? createPortal(runButton, runSlot) : null}
       </div>
       {optionsSchema &&
         Object.keys(optionsSchema.properties ?? {}).length > 0 && (
@@ -436,6 +445,7 @@ export function QueryBrowser({
               schema={optionsSchema}
               value={options}
               onChange={updateOptions}
+              pre={optionsPre}
               size="sm"
               inline
               showPreferencesMenu={false}

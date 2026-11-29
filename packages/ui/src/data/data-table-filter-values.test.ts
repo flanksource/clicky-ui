@@ -128,6 +128,14 @@ describe("bounded filter wire format", () => {
     });
   });
 
+  // Jaeger stores span durations in microseconds, OTLP in nanoseconds.
+  it.each([
+    ["us", ">=1000000ms", "1000000000"],
+    ["ns", ">=1.5s", "1500000000"],
+  ] as const)("normalizes a bound into a %s storage unit", (unit, raw, min) => {
+    expect(parseDurationBoundsValue(raw, unit)).toEqual({ min, minOperator: ">=", minUnit: unit });
+  });
+
   it("serializes each duration edge with its selected unit", () => {
     expect(
       serializeDurationBoundsValue({

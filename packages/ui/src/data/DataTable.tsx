@@ -28,6 +28,7 @@ import {
   type FilterBarMultiFilterMode,
   type FilterBarNumberValue,
   type FilterBarDurationValue,
+  type FilterBarDurationUnit,
   type FilterBarProps,
   type FilterBarRangeProps,
   type FilterBarSearchProps,
@@ -245,7 +246,7 @@ export type DataTableColumn<
   /** Declares a stable bounded control even when the result set is empty. */
   filterKind?: "number" | "duration";
   /** Unit of duration values returned by filterValue. */
-  filterUnit?: "ms" | "s" | "m" | "h";
+  filterUnit?: FilterBarDurationUnit;
   /** Unit suffix shown by a numeric bounded control. */
   numberUnit?: string;
   /** Native server-filter parameter associated with this rendered column. */
@@ -266,6 +267,13 @@ export type DataTableColumn<
   minWidth?: number;
   /** Maximum column width in pixels. */
   maxWidth?: number;
+  /**
+   * Maximum column width in characters of the table's text (CSS `ch`, one "0"
+   * of the table font). Padding is inside the bound, as with `maxWidth`. When
+   * `maxWidth` is set too, the narrower of the two wins. A `grow` column keeps
+   * living on leftover width at rest; the bound still caps its resize.
+   */
+  maxWidthChars?: number;
   /** Cell and header text alignment. */
   align?: "left" | "center" | "right";
   /** Custom cell renderer. */
@@ -2491,11 +2499,14 @@ function DataTableInner<T extends Record<string, unknown>>({
     const measuredWidth = header?.getBoundingClientRect().width ?? 0;
     const startWidth =
       measuredWidth || columnWidths[column.key] || defaultColumnWidth(column);
+    // Measured once per drag, in the font the cells render in (the table's).
+    const charWidthPx = charWidthFor(column, header?.closest("table") ?? null);
 
     const onMove = (moveEvent: MouseEvent) => {
       const nextWidth = clampColumnWidth(
         column,
         startWidth + moveEvent.clientX - startX,
+        charWidthPx,
       );
       setColumnWidths((current) => ({
         ...current,
@@ -2805,8 +2816,14 @@ function DataTableInner<T extends Record<string, unknown>>({
                         ? columnStyle(column, columnWidths, pinnedColumnWidths)
                         : undefined
                     }
+                    // A 1px width makes the column ask for its content only,
+                    // capped by the cell's max-width, and keeps it out of the
+                    // leftover-width distribution that would otherwise widen a
+                    // bounded column past its bound.
                     className={
-                      column.shrink && !column.grow && error == null
+                      (column.shrink || column.maxWidthChars !== undefined) &&
+                      !column.grow &&
+                      error == null
                         ? "w-px"
                         : undefined
                     }
@@ -4269,9 +4286,16 @@ function pruneNumberFilterState(
   );
 }
 
-const durationUnitMs = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 };
+const durationUnitMs: Record<FilterBarDurationUnit, number> = {
+  ns: 1e-6,
+  us: 1e-3,
+  ms: 1,
+  s: 1_000,
+  m: 60_000,
+  h: 3_600_000,
+};
 
-function boundedOperand(value: unknown, selectedUnit?: "ms" | "s" | "m" | "h", storageUnit?: "ms" | "s" | "m" | "h"): number | null {
+function boundedOperand(value: unknown, selectedUnit?: FilterBarDurationUnit, storageUnit?: FilterBarDurationUnit): number | null {
   const parsed = parseNumberInput(value);
   if (parsed == null) return null;
   return parsed * durationUnitMs[selectedUnit ?? storageUnit ?? "ms"] / durationUnitMs[storageUnit ?? "ms"];
@@ -4433,7 +4457,7 @@ function columnStyle<T extends Record<string, unknown>>(
   pinned: Record<string, number> = {},
 ): CSSProperties | undefined {
   const width = widths[column.key] ?? pinned[column.key];
-  return width ? { width: `${width}px` } : undefined;
+  return width ? { width: boundedWidthCss(column, width) } : undefined;
 }
 
 function measureColumnContentWidth<T extends Record<string, unknown>>(
@@ -4456,7 +4480,11 @@ function measureColumnContentWidth<T extends Record<string, unknown>>(
     return Math.max(current, cell.scrollWidth, ...contentWidths);
   }, 0);
 
-  return clampColumnWidth(column, measured || defaultColumnWidth(column));
+  return clampColumnWidth(
+    column,
+    measured || defaultColumnWidth(column),
+    charWidthFor(column, table),
+  );
 }
 
 function getHorizontalPadding(element: HTMLElement) {
@@ -4599,7 +4627,7 @@ function pruneColumnWidths<T extends Record<string, unknown>>(
     if (!column || typeof width !== "number" || !Number.isFinite(width))
       continue;
 
-    next[key] = clampColumnWidth(column, width);
+    next[key] = clampColumnWidth(column, width, null);
   }
 
   return next;
@@ -4678,19 +4706,30 @@ function defaultColumnWidth<T extends Record<string, unknown>>(
   return DEFAULT_COLUMN_WIDTH;
 }
 
+// `charWidthPx` is the measured width of one character in the table font. It is
+// null when there is nothing to measure against: the column has no character
+// bound, or the caller is restoring a stored width with no DOM, where
+// `boundedWidthCss` applies the character bound at render instead.
 function clampColumnWidth<T extends Record<string, unknown>>(
   column: DataTableColumn<T>,
   width: number,
+  charWidthPx: number | null,
 ) {
   const minWidth = column.minWidth ?? DEFAULT_COLUMN_MIN_WIDTH;
-  const maxWidth = column.maxWidth;
+  const chars = columnMaxWidthChars(column);
+  const bounds = [
+    column.maxWidth != null && Number.isFinite(column.maxWidth)
+      ? column.maxWidth
+      : Infinity,
+    chars !== null && charWidthPx !== null ? chars * charWidthPx : Infinity,
+  ];
+  const maxWidth = Math.min(...bounds);
   const minimum = Number.isFinite(minWidth)
     ? Math.max(1, minWidth)
     : DEFAULT_COLUMN_MIN_WIDTH;
-  const maximum =
-    maxWidth != null && Number.isFinite(maxWidth)
-      ? Math.max(minimum, maxWidth)
-      : Infinity;
+  const maximum = Number.isFinite(maxWidth)
+    ? Math.max(minimum, maxWidth)
+    : Infinity;
 
   return Math.round(Math.max(minimum, Math.min(maximum, width)));
 }
@@ -4787,11 +4826,20 @@ function cellSizingStyle<T extends Record<string, unknown>>(
   column: DataTableColumn<T>,
   width: number | undefined,
 ): CSSProperties {
-  if (width !== undefined) return { maxWidth: `${width}px` };
+  const chars = columnMaxWidthChars(column);
+  if (width !== undefined) return { maxWidth: boundedWidthCss(column, width) };
   if (column.grow) {
     return {
       maxWidth: "0px",
       minWidth: column.minWidth ?? DEFAULT_GROW_COLUMN_WIDTH,
+    };
+  }
+  if (chars !== null) {
+    return {
+      maxWidth:
+        column.maxWidth == null
+          ? `${chars}ch`
+          : `min(${column.maxWidth}px, ${chars}ch)`,
     };
   }
   return {
@@ -4799,6 +4847,69 @@ function cellSizingStyle<T extends Record<string, unknown>>(
       column.maxWidth ??
       (column.shrink ? DEFAULT_SHRINK_CELL_MAX_WIDTH : DEFAULT_CELL_MAX_WIDTH),
   };
+}
+
+// `maxWidthChars` is the only column bound that depends on the table's font, so
+// it is validated where it is read: an unusable value fails here instead of
+// producing a column that is silently unbounded.
+function columnMaxWidthChars<T extends Record<string, unknown>>(
+  column: DataTableColumn<T>,
+): number | null {
+  const chars = column.maxWidthChars;
+  if (chars === undefined) return null;
+  if (!Number.isFinite(chars) || chars <= 0) {
+    throw new Error(
+      `DataTable column "${column.key}" maxWidthChars must be a positive number, got ${chars}`,
+    );
+  }
+  return chars;
+}
+
+// A fixed pixel width (dragged, persisted or pinned) that still honours the
+// column's character bound. The bound stays in CSS so a width restored from
+// storage is capped by the live font without measuring anything.
+function boundedWidthCss<T extends Record<string, unknown>>(
+  column: DataTableColumn<T>,
+  width: number,
+): string {
+  const chars = columnMaxWidthChars(column);
+  return chars === null ? `${width}px` : `min(${width}px, ${chars}ch)`;
+}
+
+// Pixel width of one "0" in the font `container` renders its text in: a hidden
+// probe is sized `100ch`, so the browser resolves the ch unit exactly as it does
+// for the cell's `max-width: Nch`. A zero width (detached or display:none table)
+// cannot bound anything and is an error, not a reason to skip the bound.
+const CHAR_PROBE_COUNT = 100;
+function measureCharWidthPx(container: Element): number {
+  const probe = document.createElement("span");
+  probe.setAttribute("data-ch-probe", "");
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;height:0;width:${CHAR_PROBE_COUNT}ch`;
+  container.appendChild(probe);
+  const width = probe.getBoundingClientRect().width / CHAR_PROBE_COUNT;
+  probe.remove();
+  if (!(width > 0)) {
+    throw new Error(
+      `DataTable could not measure the character width of the table font (probe width ${width}); the table is not laid out`,
+    );
+  }
+  return width;
+}
+
+// The character width needed to clamp `column` in pixels, or null when the
+// column has no character bound and nothing needs measuring.
+function charWidthFor<T extends Record<string, unknown>>(
+  column: DataTableColumn<T>,
+  container: Element | null,
+): number | null {
+  if (columnMaxWidthChars(column) === null) return null;
+  if (!container) {
+    throw new Error(
+      `DataTable column "${column.key}" has maxWidthChars but no table to measure the character width in`,
+    );
+  }
+  return measureCharWidthPx(container);
 }
 
 function cellContentClassName<T extends Record<string, unknown>>(

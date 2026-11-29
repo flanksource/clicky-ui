@@ -146,6 +146,11 @@ export type ClickyColumn = {
   minWidth?: number;
   /** Maximum column width in pixels — bounds a `grow` column's share of the leftover space. */
   maxWidth?: number;
+  /**
+   * Maximum column width in characters of the table's text. When `maxWidth`
+   * (pixels) is set too, the narrower of the two wins.
+   */
+  maxWidthChars?: number;
   kind?: "timestamp" | "tags" | "status";
   /**
    * Starts hidden but stays listed in the column menu, so a viewer can show
@@ -2914,9 +2919,15 @@ export function ClickyTable({
       ...(column.shrink !== undefined ? { shrink: column.shrink } : {}),
       ...(column.minWidth !== undefined ? { minWidth: column.minWidth } : {}),
       ...(column.maxWidth !== undefined ? { maxWidth: column.maxWidth } : {}),
+      ...(column.maxWidthChars !== undefined
+        ? { maxWidthChars: column.maxWidthChars }
+        : {}),
     };
+    // An age is an instant shown as how long ago it was, so it needs the
+    // timestamp cell whether or not the column carries the timestamp role.
+    const ageColumn = column.type === "age";
     const timestampColumn =
-      column.kind === "timestamp" &&
+      (column.kind === "timestamp" || ageColumn) &&
       !tagColumn &&
       !keyValueColumn &&
       !jsonColumn;
@@ -2928,9 +2939,14 @@ export function ClickyTable({
       // would permanently shadow that default, so this column's accessor
       // resolves straight to the raw scalar DataTable's Timestamp component
       // expects instead.
+      // A datetime shows the timestamp itself and an age shows how long ago it
+      // was; any other timestamp column keeps the data-driven format.
+      const mode =
+        ageColumn ? "relative" : column.type === "datetime" ? "absolute" : undefined;
       return {
         ...base,
         kind: "timestamp",
+        ...(mode ? { timestamp: { ...base.timestamp, mode } } : {}),
         accessor: (row) => clickyCellRawValue(row.cells[column.name], column),
         serverFilterValue: (value) =>
           typeof value === "string" || typeof value === "number"
@@ -3206,8 +3222,18 @@ type ClickyKeyValuePair = {
   value: ClickyNode;
 };
 
+// A tag whose value is empty says nothing about the row: null, "", [] and {}
+// (also as JSON text). false and 0 are values, so they stay.
+const EMPTY_TAG_VALUES = new Set(["", '""', "null", "[]", "{}"]);
+
 function ClickyKeyValueCell({ node }: { node: ClickyNode | undefined }) {
-  const pairs = clickyNodeKeyValues(node);
+  const all = clickyNodeKeyValues(node);
+  const pairs = all.filter(
+    (pair) => !EMPTY_TAG_VALUES.has(clickyNodeCanonicalText(pair.value).trim()),
+  );
+  if (all.length > 0 && pairs.length === 0) {
+    return <span className="text-muted-foreground">—</span>;
+  }
   if (pairs.length === 0) {
     const fallback = clickyNodeText(node).trim();
     return fallback ? (
@@ -3217,18 +3243,15 @@ function ClickyKeyValueCell({ node }: { node: ClickyNode | undefined }) {
     );
   }
 
-  return (
-    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
-      {pairs.map((pair, index) => (
-        <Fragment key={`${pair.key}-${index}`}>
-          <dt className="font-medium text-muted-foreground">{pair.key}</dt>
-          <dd className="min-w-0 break-words text-foreground">
-            <ClickyNodeRenderer node={pair.value} />
-          </dd>
-        </Fragment>
-      ))}
-    </dl>
+  // The same pills the DataTable `tags` kind renders, so a key/value column and
+  // a tags column read alike; the filter tokens above are the same `key=value`.
+  const tags = normalizeTags(
+    pairs.map((pair) => ({
+      key: pair.key,
+      value: clickyNodeCanonicalText(pair.value),
+    })),
   );
+  return <TagList tags={tags} maxVisible={3} />;
 }
 
 function ClickyJSONCell({ node }: { node: ClickyNode | undefined }) {

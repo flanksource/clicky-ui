@@ -154,6 +154,20 @@ describe("serverFiltersToFilterBar", () => {
     });
   });
 
+  it("maps a duration stored in microseconds to a control in that unit", () => {
+    const { setValues } = capture();
+    const config = serverFiltersToFilterBar(
+      [{ name: "duration", filterKey: "duration", filter: { kind: "duration", unit: "us" } }],
+      { duration: ">=1s" },
+      setValues,
+    );
+    expect(config.filters[0]).toMatchObject({
+      kind: "duration",
+      unit: "us",
+      value: { min: "1000000", minOperator: ">=", minUnit: "us" },
+    });
+  });
+
   it("maps durations to a unit-aware control and preserves mixed operators", () => {
     const { state, setValues } = capture();
     const config = serverFiltersToFilterBar(

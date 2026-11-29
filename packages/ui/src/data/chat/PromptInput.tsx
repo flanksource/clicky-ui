@@ -7,8 +7,8 @@ import {
   type ReactNode,
 } from "react";
 import { cn } from "../../lib/utils";
-import { Button } from "../../components/button";
-import { Icon } from "../Icon";
+import { Button, type ButtonProps } from "../../components/button";
+import { Icon, type StaticIconComponent } from "../Icon";
 import { UiArrowUp, UiStop } from "../../icons";
 import {
   AttachmentButton,
@@ -19,6 +19,24 @@ import type {
   AttachmentUploadAdapter,
 } from "./attachment-upload";
 import type { ChatStatus, FileUIPart } from "./types";
+
+/** How the host will deliver the message on submit. Changes the send button's
+ *  icon, style and tooltip; the accessible name stays "Send". */
+export type PromptSubmitVariant = {
+  /** Stable identifier, exposed as `data-delivery` on the button. */
+  kind: string;
+  icon: StaticIconComponent;
+  variant?: ButtonProps["variant"];
+  /** Tooltip and accessible description: what sending will do. */
+  description: string;
+};
+
+const DEFAULT_SUBMIT_VARIANT: PromptSubmitVariant = {
+  kind: "send",
+  icon: UiArrowUp,
+  variant: "default",
+  description: "Send",
+};
 
 export type PromptInputProps = {
   /** Called with the trimmed text and any attachments when the user submits. */
@@ -34,6 +52,8 @@ export type PromptInputProps = {
    *  looking dead. Ignored while enabled. */
   disabledReason?: string | undefined;
   stopLabel?: string | undefined;
+  /** Appearance of the send button for the way this message will be delivered. */
+  submitVariant?: PromptSubmitVariant | undefined;
   placeholder?: string | undefined;
   /** Enables the attachment button and chips. */
   enableAttachments?: boolean | undefined;
@@ -62,6 +82,7 @@ export function PromptInput({
   disabled = false,
   disabledReason,
   stopLabel = "Stop",
+  submitVariant = DEFAULT_SUBMIT_VARIANT,
   placeholder = "What would you like to know?",
   enableAttachments = false,
   attachmentUpload,
@@ -170,10 +191,13 @@ export function PromptInput({
           <Button
             type="submit"
             size="icon"
+            variant={submitVariant.variant}
             aria-label="Send"
+            title={submitVariant.description}
+            data-delivery={submitVariant.kind}
             disabled={!canSubmit}
           >
-            <Icon icon={UiArrowUp} className="size-4" />
+            <Icon icon={submitVariant.icon} className="size-4" />
           </Button>
         )}
       </div>

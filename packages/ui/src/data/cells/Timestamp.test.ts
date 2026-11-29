@@ -57,6 +57,34 @@ describe("parseTimestamp", () => {
     expect(parseTimestamp(1_700_000_000_000)?.toISOString()).toBe("2023-11-14T22:13:20.000Z");
   });
 
+  // The same instant, 2026-04-21T02:59:59.379Z, as each epoch unit spells it.
+  // A string-encoded epoch is what a JSON source (OpenSearch/Jaeger) hands back
+  // for a 64-bit integer, so each unit must parse from text as well as a number.
+  it.each([
+    ["seconds", "1776740399", "2026-04-21T02:59:59.000Z"],
+    ["milliseconds", "1776740399379", "2026-04-21T02:59:59.379Z"],
+    ["microseconds", "1776740399379106", "2026-04-21T02:59:59.379Z"],
+    ["nanoseconds", "1776740399379106000", "2026-04-21T02:59:59.379Z"],
+  ])("parses an epoch string in %s by magnitude", (_unit, text, instant) => {
+    expect(parseTimestamp(text)?.toISOString()).toBe(instant);
+    expect(parseTimestamp(` ${text} `)?.toISOString()).toBe(instant);
+  });
+
+  it.each([
+    ["microseconds", 1776740399379106, "2026-04-21T02:59:59.379Z"],
+    ["nanoseconds", 1776740399379106000, "2026-04-21T02:59:59.379Z"],
+  ])("parses a numeric epoch in %s instead of reading it as a far-future millisecond", (_unit, value, instant) => {
+    expect(parseTimestamp(value)?.toISOString()).toBe(instant);
+  });
+
+  it("leaves short digit strings to the date parser, not the epoch reader", () => {
+    expect(parseTimestamp("2026")?.getUTCFullYear()).toBe(2026);
+  });
+
+  it("returns null for an epoch string beyond the representable date range", () => {
+    expect(parseTimestamp("9".repeat(30))).toBe(null);
+  });
+
   it("returns null for unparseable input", () => {
     expect(parseTimestamp("not a date")).toBe(null);
     expect(parseTimestamp(null)).toBe(null);
