@@ -2,8 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { JsonSchemaProperty } from "../../components/json-schema-form-types";
 import { ProcessorPipeline } from "./processorPipeline";
-import type { ProcessorPreset } from "./processorConfig";
+import { processorCatalog, type ProcessorPreset } from "./processorConfig";
+import processorsSchema from "./processorsSchema.fixture.json";
 
 const PRESETS: Record<string, ProcessorPreset> = {
   "logs.json": {
@@ -21,6 +23,12 @@ const PRESETS: Record<string, ProcessorPreset> = {
     title: "Java stack trace merge",
     config: { continuation: "true", set: { message: "dyn(batch)" } },
   },
+};
+
+const CATALOG = {
+  presets: PRESETS,
+  configSchemas: processorCatalog(processorsSchema as JsonSchemaProperty)
+    .configSchemas,
 };
 
 afterEach(() => {
@@ -54,7 +62,9 @@ describe("ProcessorPipeline", () => {
     expect(
       screen.queryByRole("button", { name: "Edit cel.dedupe" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/Dedupe requires partition/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/cel\.dedupe requires partition/),
+    ).toBeInTheDocument();
   });
 
   it("ports the ordered rail, helpers and resolved config without a paging warning", () => {
@@ -228,7 +238,7 @@ function renderPipeline({
     <QueryClientProvider client={new QueryClient()}>
       <ProcessorPipeline
         steps={steps}
-        presets={PRESETS}
+        catalog={CATALOG}
         profile={
           profile ?? {
             profile: "logs",

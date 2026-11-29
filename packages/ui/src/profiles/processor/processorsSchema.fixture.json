@@ -1,0 +1,489 @@
+{
+  "description": "Raw-row steps applied in order before aliases, filters, columns, and styles",
+  "items": {
+    "allOf": [
+      {
+        "if": {
+          "properties": {
+            "type": {
+              "const": "cel.batch"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "then": {
+          "properties": {
+            "config": {
+              "description": "Groups runs of adjacent rows, such as the lines of one stack trace, and collapses each run to one row.",
+              "properties": {
+                "boundary": {
+                  "description": "Predicate over row, prev and index that starts a new batch; replaces the timestamp rule",
+                  "title": "Boundary",
+                  "type": "string",
+                  "x-clicky-cel-scope": "boundary",
+                  "x-clicky-component": "cel-editor",
+                  "x-clicky-order": 5,
+                  "x-col-span": "full"
+                },
+                "column": {
+                  "description": "Timestamp the default grouping compares; blank uses the first of timestamp, @timestamp, time, firstObserved, startTime on the first row",
+                  "title": "Timestamp column",
+                  "type": "string",
+                  "x-clicky-order": 2
+                },
+                "continuation": {
+                  "description": "Predicate over row, prev and index that keeps row in the batch above it, whatever the timestamps say",
+                  "title": "Continuation",
+                  "type": "string",
+                  "x-clicky-cel-scope": "boundary",
+                  "x-clicky-component": "cel-editor",
+                  "x-clicky-order": 6,
+                  "x-col-span": "full"
+                },
+                "emit": {
+                  "description": "Replaces set: one CEL expression returning the list of rows the group becomes",
+                  "title": "Emit",
+                  "type": "string",
+                  "x-clicky-cel-scope": "batch",
+                  "x-clicky-component": "cel-editor",
+                  "x-clicky-order": 10,
+                  "x-col-span": "full"
+                },
+                "keep": {
+                  "description": "Row the merged row is built from; blank keeps the first",
+                  "enum": [
+                    "first",
+                    "last"
+                  ],
+                  "title": "Keep",
+                  "type": "string",
+                  "x-clicky-order": 7,
+                  "x-enum-display": "segmented",
+                  "x-enum-labels": {
+                    "first": "First",
+                    "last": "Last"
+                  }
+                },
+                "max": {
+                  "description": "Rows one batch may absorb; blank caps at 1000",
+                  "minimum": 0,
+                  "title": "Max",
+                  "type": "integer",
+                  "x-clicky-order": 4
+                },
+                "order": {
+                  "description": "How the rows arrive; blank means oldest first",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "title": "Order",
+                  "type": "string",
+                  "x-clicky-order": 1,
+                  "x-enum-display": "segmented",
+                  "x-enum-labels": {
+                    "asc": "Oldest first",
+                    "desc": "Newest first"
+                  }
+                },
+                "partition": {
+                  "description": "Rows differing in any of these columns never merge",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Partition",
+                  "type": "array",
+                  "x-clicky-order": 0
+                },
+                "set": {
+                  "additionalProperties": {
+                    "type": "string",
+                    "x-clicky-cel-scope": "batch",
+                    "x-clicky-component": "cel-editor"
+                  },
+                  "description": "Columns assigned on the merged row, each a CEL expression over batch, first, last, count and row; iterate the batch with dyn(batch).map(...)",
+                  "title": "Set",
+                  "type": "object",
+                  "x-clicky-order": 9,
+                  "x-col-span": "full"
+                },
+                "when": {
+                  "description": "Merges only the groups this predicate accepts; the rest pass through as they arrived",
+                  "title": "When",
+                  "type": "string",
+                  "x-clicky-cel-scope": "batch",
+                  "x-clicky-component": "cel-editor",
+                  "x-clicky-order": 8,
+                  "x-col-span": "full"
+                },
+                "window": {
+                  "description": "Buckets the timestamp before comparing, for example 1s; blank compares exact values",
+                  "title": "Window",
+                  "type": "string",
+                  "x-clicky-order": 3
+                }
+              },
+              "title": "Merge adjacent rows",
+              "type": "object",
+              "x-columns": 2
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "type": {
+              "const": "cel.dedupe"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "then": {
+          "properties": {
+            "config": {
+              "description": "Groups rows by key across the whole page, wherever they sit, and collapses each group to one row.",
+              "properties": {
+                "emit": {
+                  "description": "Replaces set: one CEL expression returning the list of rows the group becomes",
+                  "title": "Emit",
+                  "type": "string",
+                  "x-clicky-cel-scope": "batch",
+                  "x-clicky-component": "cel-editor",
+                  "x-clicky-order": 5,
+                  "x-col-span": "full"
+                },
+                "keep": {
+                  "description": "Row the merged row is built from; blank keeps the first",
+                  "enum": [
+                    "first",
+                    "last"
+                  ],
+                  "title": "Keep",
+                  "type": "string",
+                  "x-clicky-order": 2,
+                  "x-enum-display": "segmented",
+                  "x-enum-labels": {
+                    "first": "First",
+                    "last": "Last"
+                  }
+                },
+                "max": {
+                  "description": "Rows one group may absorb before the next row under its key starts a new group",
+                  "minimum": 0,
+                  "title": "Max",
+                  "type": "integer",
+                  "x-clicky-order": 1
+                },
+                "partition": {
+                  "description": "Dedup key: rows agreeing on every one of these columns collapse into one group",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Partition",
+                  "type": "array",
+                  "x-clicky-order": 0
+                },
+                "set": {
+                  "additionalProperties": {
+                    "type": "string",
+                    "x-clicky-cel-scope": "batch",
+                    "x-clicky-component": "cel-editor"
+                  },
+                  "description": "Columns assigned on the merged row, each a CEL expression over batch, first, last, count and row; iterate the batch with dyn(batch).map(...)",
+                  "title": "Set",
+                  "type": "object",
+                  "x-clicky-order": 4,
+                  "x-col-span": "full"
+                },
+                "when": {
+                  "description": "Merges only the groups this predicate accepts; the rest pass through as they arrived",
+                  "title": "When",
+                  "type": "string",
+                  "x-clicky-cel-scope": "batch",
+                  "x-clicky-component": "cel-editor",
+                  "x-clicky-order": 3,
+                  "x-col-span": "full"
+                }
+              },
+              "required": [
+                "partition"
+              ],
+              "title": "Collapse duplicate rows",
+              "type": "object",
+              "x-columns": 2
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "type": {
+              "const": "logs.parse"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "then": {
+          "properties": {
+            "config": {
+              "description": "Parses each row's log body into message, severity, source and host columns, promotes the remaining fields as columns, and rehashes the parsed message for a later dedupe.",
+              "properties": {
+                "column": {
+                  "description": "Column carrying the raw log body; blank reads message",
+                  "title": "Column",
+                  "type": "string",
+                  "x-clicky-order": 1
+                },
+                "format": {
+                  "description": "Structured format of the log body; blank autodetects",
+                  "enum": [
+                    "autodetect",
+                    "json",
+                    "klogfmt",
+                    "logfmt",
+                    "syslog"
+                  ],
+                  "title": "Format",
+                  "type": "string",
+                  "x-clicky-order": 0,
+                  "x-enum-display": "segmented",
+                  "x-enum-labels": {
+                    "autodetect": "Autodetect",
+                    "json": "JSON",
+                    "klogfmt": "klog",
+                    "logfmt": "logfmt",
+                    "syslog": "Syslog"
+                  }
+                }
+              },
+              "title": "Parse structured logs",
+              "type": "object",
+              "x-columns": 2
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "type": {
+              "const": "sqlite.merge"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "then": {
+          "properties": {
+            "config": {
+              "description": "Loads the result into an in-memory SQLite table and replaces it with the rows a SQL query returns.",
+              "properties": {
+                "as": {
+                  "description": "Name the result is loaded as; blank loads it as main",
+                  "title": "Table",
+                  "type": "string",
+                  "x-clicky-order": 1
+                },
+                "sql": {
+                  "description": "Join or aggregation run across the loaded tables",
+                  "format": "textarea",
+                  "title": "SQL",
+                  "type": "string",
+                  "x-clicky-order": 0,
+                  "x-col-span": "full"
+                },
+                "with": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "description": "Additional named tables of inline rows to join against",
+                  "title": "With",
+                  "type": "object",
+                  "x-clicky-order": 2,
+                  "x-col-span": "full"
+                }
+              },
+              "title": "SQLite merge",
+              "type": "object",
+              "x-columns": 2
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "type": {
+              "const": "sqlite.recon"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "then": {
+          "properties": {
+            "config": {
+              "description": "Marks each row added, removed, changed or unchanged against a baseline, matched by key.",
+              "properties": {
+                "baseline": {
+                  "description": "Rows the result is reconciled against",
+                  "items": {
+                    "type": "object"
+                  },
+                  "title": "Baseline",
+                  "type": "array",
+                  "x-clicky-order": 3,
+                  "x-col-span": "full"
+                },
+                "compare": {
+                  "description": "Columns compared for a change; blank compares every non-key column",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Compare",
+                  "type": "array",
+                  "x-clicky-order": 2
+                },
+                "key": {
+                  "description": "Columns identifying a row across both sets; exclusive with key CEL",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Key",
+                  "type": "array",
+                  "x-clicky-order": 0
+                },
+                "keyCel": {
+                  "description": "Expression deriving a row's identity; exclusive with key",
+                  "title": "Key CEL",
+                  "type": "string",
+                  "x-clicky-cel-scope": "row",
+                  "x-clicky-component": "cel-editor",
+                  "x-clicky-order": 1,
+                  "x-col-span": "full"
+                }
+              },
+              "title": "Reconcile against a baseline",
+              "type": "object",
+              "x-columns": 2
+            }
+          }
+        }
+      }
+    ],
+    "properties": {
+      "config": {
+        "description": "Processor-specific configuration",
+        "title": "Config",
+        "type": "object",
+        "x-clicky-order": 2
+      },
+      "type": {
+        "description": "Registered processor key; leave blank when a library processor is chosen",
+        "enum": [
+          "cel.batch",
+          "cel.dedupe",
+          "logs.parse",
+          "sqlite.merge",
+          "sqlite.recon"
+        ],
+        "title": "Type",
+        "type": "string",
+        "x-clicky-order": 1
+      },
+      "use": {
+        "description": "Reusable preset supplying the type and its configuration; anything set below is merged over it.\n\n- `java.stacktrace`: Folds `at …`, `Caused by:`, `Suppressed:` and `… N more` continuation lines back into the log line that threw, so one exception is one row. Adjacent lines sharing a timestamp are merged too; set `boundary` instead of `continuation` to turn that off. Traces longer than 500 lines are emitted in bounded chunks. Assumes newest-first rows — set `order: asc` for a chronological query.\n- `logs.dedupe`: Folds lines whose message is the same once variable parts (ids, durations, addresses) are tokenized out into a single row carrying `count` and the first/last time it was seen. Keys on `hash`, so `Timeout after 31ms` and `Timeout after 5006ms` count as one error. Works in either sort direction — set `partition` yourself for a different key. Paged, it folds each page and remembers the groups it has already emitted, so a line surfaces once per walk carrying the count from the page it appeared on.\n- `logs.json`: Extracts message, severity, source and host from a JSON log body, promotes the remaining fields as columns, and hashes the parsed message for later deduplication. Non-JSON lines pass through unchanged, so this can precede a multiline processor.\n- `logs.logfmt`: Extracts message and severity from a logfmt body, promotes the remaining key/value pairs as columns, and hashes the parsed message for later deduplication. Non-logfmt lines pass through unchanged.",
+        "enum": [
+          "java.stacktrace",
+          "logs.dedupe",
+          "logs.json",
+          "logs.logfmt"
+        ],
+        "title": "Library processor",
+        "type": "string",
+        "x-clicky-order": 0,
+        "x-enum-display": "combobox",
+        "x-enum-labels": {
+          "java.stacktrace": "Java stack trace merge",
+          "logs.dedupe": "Collapse repeated log lines",
+          "logs.json": "Parse JSON logs",
+          "logs.logfmt": "Parse logfmt logs"
+        }
+      }
+    },
+    "title": "Processor",
+    "type": "object"
+  },
+  "title": "Processors",
+  "type": "array",
+  "x-clicky-component": "processor-pipeline",
+  "x-clicky-presets": {
+    "java.stacktrace": {
+      "config": {
+        "continuation": "(row.message + \"\").matches(\"^\\\\s*(at\\\\s|Caused by:|Suppressed:|\\\\.\\\\.\\\\.\\\\s*[0-9]+\\\\s+more\\\\s*$)\")",
+        "keep": "first",
+        "max": 500,
+        "order": "desc",
+        "partition": [
+          "pod",
+          "container"
+        ],
+        "set": {
+          "exception": "\n\t(first.message + \"\").matches(\"^[a-zA-Z_$][a-zA-Z0-9_$.]*(Exception|Error|Throwable):\")\n\t\t? (first.message + \"\").split(\":\")[0]\n\t\t: \"\"",
+          "message": "dyn(batch).map(line, line.message + \"\").join(\"\\n\")",
+          "stack_depth": "count - 1"
+        },
+        "when": "count > 1"
+      },
+      "description": "Folds `at …`, `Caused by:`, `Suppressed:` and `… N more` continuation lines back into the log line that threw, so one exception is one row. Adjacent lines sharing a timestamp are merged too; set `boundary` instead of `continuation` to turn that off. Traces longer than 500 lines are emitted in bounded chunks. Assumes newest-first rows — set `order: asc` for a chronological query.",
+      "title": "Java stack trace merge",
+      "type": "cel.batch"
+    },
+    "logs.dedupe": {
+      "config": {
+        "keep": "first",
+        "partition": [
+          "hash"
+        ],
+        "set": {
+          "count": "count",
+          "firstSeen": "dyn(batch)[0].timestamp > dyn(batch)[count - 1].timestamp ? dyn(batch)[count - 1].timestamp : dyn(batch)[0].timestamp",
+          "lastSeen": "dyn(batch)[0].timestamp > dyn(batch)[count - 1].timestamp ? dyn(batch)[0].timestamp : dyn(batch)[count - 1].timestamp"
+        }
+      },
+      "description": "Folds lines whose message is the same once variable parts (ids, durations, addresses) are tokenized out into a single row carrying `count` and the first/last time it was seen. Keys on `hash`, so `Timeout after 31ms` and `Timeout after 5006ms` count as one error. Works in either sort direction — set `partition` yourself for a different key. Paged, it folds each page and remembers the groups it has already emitted, so a line surfaces once per walk carrying the count from the page it appeared on.",
+      "title": "Collapse repeated log lines",
+      "type": "cel.dedupe"
+    },
+    "logs.json": {
+      "config": {
+        "format": "json"
+      },
+      "description": "Extracts message, severity, source and host from a JSON log body, promotes the remaining fields as columns, and hashes the parsed message for later deduplication. Non-JSON lines pass through unchanged, so this can precede a multiline processor.",
+      "title": "Parse JSON logs",
+      "type": "logs.parse"
+    },
+    "logs.logfmt": {
+      "config": {
+        "format": "logfmt"
+      },
+      "description": "Extracts message and severity from a logfmt body, promotes the remaining key/value pairs as columns, and hashes the parsed message for later deduplication. Non-logfmt lines pass through unchanged.",
+      "title": "Parse logfmt logs",
+      "type": "logs.parse"
+    }
+  },
+  "x-layout": "table"
+}

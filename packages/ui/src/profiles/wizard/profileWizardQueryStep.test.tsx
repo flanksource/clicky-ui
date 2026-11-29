@@ -108,3 +108,50 @@ describe("ProfileWizardQueryStep compilation", () => {
     expect(inputs[0]?.params).toEqual({});
   });
 });
+
+// The editor renders the source options in its General tab and tells this step
+// which keys they are, so the options form never repeats them — whether or not
+// the server's descriptor tags them.
+describe("ProfileWizardQueryStep options form", () => {
+  const withOptions: BrowserDescriptor = {
+    ...descriptor,
+    optionsSchema: {
+      type: "object",
+      properties: {
+        dateField: { type: "string", title: "Date field" },
+        format: { type: "string", title: "Document format" },
+        selectFields: { type: "array", title: "Select fields", items: { type: "string" } },
+      },
+    },
+  };
+
+  const markup = (omitOptions?: string[]) => {
+    const client = new QueryClient();
+    client.setQueryData(["profile-wizard-descriptor", connectionID], withOptions);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <ProfileWizardQueryStep
+          connectionID={connectionID}
+          draft={{ profile: "p", provider: { type: "opensearch", connection: `connection://${connectionID}` } }}
+          discovered={[]}
+          onDraftChange={() => {}}
+          onSample={() => {}}
+          {...(omitOptions ? { omitOptions } : {})}
+        />
+      </QueryClientProvider>,
+    );
+  };
+
+  it("leaves out every option the host renders itself", () => {
+    const html = markup(["dateField", "format"]);
+    expect(html).not.toContain("Date field");
+    expect(html).not.toContain("Document format");
+    expect(html).toContain("Select fields");
+  });
+
+  it("shows every option when the host renders none of them", () => {
+    const html = markup();
+    expect(html).toContain("Date field");
+    expect(html).toContain("Document format");
+  });
+});

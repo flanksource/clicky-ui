@@ -13,11 +13,10 @@ import {
 import { cn } from "../../lib/utils";
 import {
   effectiveType,
-  PROCESSOR_CONFIG_KEYS,
   pagingBlock,
   reorder,
   validateProcessor,
-  type ProcessorPreset,
+  type ProcessorCatalog,
   type ProcessorSpec,
 } from "./processorConfig";
 import { ProcessorPipelineEditor } from "./processorPipelineEditor";
@@ -41,7 +40,7 @@ export type ProcessorPreviewer = (
 
 export function ProcessorPipeline({
   steps,
-  presets,
+  catalog,
   onChange,
   profile,
   previewer = previewProfileProcessors,
@@ -52,7 +51,7 @@ export function ProcessorPipeline({
   tree = false,
 }: {
   steps: ProcessorSpec[];
-  presets: Record<string, ProcessorPreset>;
+  catalog: ProcessorCatalog;
   onChange: (next: ProcessorSpec[]) => void;
   profile: unknown;
   previewer?: ProcessorPreviewer;
@@ -78,6 +77,7 @@ export function ProcessorPipeline({
   );
   const signature = JSON.stringify({ profile, steps });
   const step = steps[selected];
+  const presets = catalog.presets;
   const blocks = steps
     .map((entry) =>
       pagingBlock(
@@ -99,7 +99,7 @@ export function ProcessorPipeline({
           select(steps.length);
         },
       })),
-    ...Object.keys(PROCESSOR_CONFIG_KEYS)
+    ...Object.keys(catalog.configSchemas)
       .sort()
       .map((type) => ({
         label: type,
@@ -194,7 +194,7 @@ export function ProcessorPipeline({
               <StepCard
                 key={index}
                 step={entry}
-                preset={entry.use ? presets[entry.use] : undefined}
+                catalog={catalog}
                 preview={preview?.stages[index]}
                 selected={index === selected}
                 first={index === 0}
@@ -237,7 +237,7 @@ export function ProcessorPipeline({
             {step ? (
               <ProcessorPipelineEditor
                 step={step}
-                preset={step.use ? presets[step.use] : undefined}
+                catalog={catalog}
                 profile={withCurrentProcessors(profile, steps)}
                 previewing={previewing}
                 previewError={previewError}
@@ -290,7 +290,7 @@ export function ProcessorPipeline({
 
 function StepCard({
   step,
-  preset,
+  catalog,
   preview,
   selected,
   first,
@@ -301,7 +301,7 @@ function StepCard({
   onRemove,
 }: {
   step: ProcessorSpec;
-  preset: ProcessorPreset | undefined;
+  catalog: ProcessorCatalog;
   preview: ProcessorPreview["stages"][number] | undefined;
   selected: boolean;
   first: boolean;
@@ -311,8 +311,9 @@ function StepCard({
   onMove: (direction: number) => void;
   onRemove: () => void;
 }) {
+  const preset = step.use ? catalog.presets[step.use] : undefined;
   const type = effectiveType(step, preset);
-  const issues = validateProcessor(step, preset);
+  const issues = validateProcessor(step, catalog);
   const errors = issues.filter((issue) => issue.severity === "error").length;
   const warnings = issues.length - errors;
   const block = pagingBlock(type);

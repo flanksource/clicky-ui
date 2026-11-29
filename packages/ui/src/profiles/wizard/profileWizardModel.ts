@@ -177,6 +177,8 @@ export const PROFILE_COLUMN_UNIT_OPTIONS = [
   { value: "decbytes", label: "Bytes (SI)" },
   { value: "Bps", label: "Bytes/sec" },
   { value: "binBps", label: "Binary bytes/sec" },
+  { value: "ns", label: "Nanoseconds" },
+  { value: "us", label: "Microseconds" },
   { value: "ms", label: "Milliseconds" },
   { value: "s", label: "Seconds" },
 ] as const;
@@ -340,6 +342,7 @@ export function inferredFilterKind(column: ProfileColumn): string {
     case "duration":
       return "duration";
     case "datetime":
+    case "age":
       return "time";
     case "boolean":
       return "boolean";

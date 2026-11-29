@@ -176,7 +176,9 @@ describe("large profile field sets", () => {
     expect(html).toContain("Search 126 fields");
     expect(html).toContain("Field editor");
     expect(html).toContain("Display label");
-    expect(html).toContain("CEL expression");
+    // CEL is one segment of Value source now; its editor opens on choosing it.
+    expect(html).toContain("Value source");
+    expect(html).toContain("CEL");
     expect(html).toContain("@timestamp");
   });
 

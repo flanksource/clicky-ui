@@ -1,3 +1,8 @@
+import type {
+  JsonSchemaObject,
+  JsonSchemaProperty,
+} from "../../components/json-schema-form-types";
+
 export type ProcessorSpec = {
   use?: string;
   type?: string;
@@ -11,32 +16,74 @@ export type ProcessorPreset = {
   config?: Record<string, unknown>;
 };
 
-export const PROCESSOR_CONFIG_KEYS: Record<string, string[]> = {
-  "cel.batch": [
-    "partition",
-    "column",
-    "window",
-    "order",
-    "boundary",
-    "continuation",
-    "max",
-    "when",
-    "keep",
-    "set",
-    "emit",
-  ],
-  "cel.dedupe": ["partition", "keep", "when", "set", "emit", "max"],
-  "logs.parse": ["format", "column"],
-  "sqlite.merge": ["sql", "as", "with"],
-  "sqlite.recon": ["key", "keyCel", "compare", "baseline"],
+/**
+ * What the profile schema says about processors: the library presets, and the
+ * config schema each registered processor type declares for itself. Both come
+ * from the generated `processors` property, so a type the server does not
+ * register cannot be offered and a setting it does not decode cannot be edited.
+ */
+export type ProcessorCatalog = {
+  presets: Record<string, ProcessorPreset>;
+  configSchemas: Record<string, JsonSchemaObject>;
 };
 
-export const PROCESSOR_CEL_SCOPES: Record<string, "batch" | "boundary"> = {
-  when: "batch",
-  emit: "batch",
-  continuation: "boundary",
-  boundary: "boundary",
-};
+/**
+ * processorCatalog reads the catalog off the profile schema's `processors`
+ * property: `x-clicky-presets`, and one `items.allOf` branch per type of the form
+ * `{if: {properties: {type: {const}}}, then: {properties: {config}}}`.
+ */
+export function processorCatalog(
+  processors: JsonSchemaProperty | undefined,
+): ProcessorCatalog {
+  if (!processors) {
+    throw new Error("profile schema does not define processors");
+  }
+  const branches = processors.items?.allOf;
+  if (!Array.isArray(branches)) {
+    throw new Error(
+      "profile schema processors.items has no allOf of per-type config schemas",
+    );
+  }
+  const configSchemas: Record<string, JsonSchemaObject> = {};
+  for (const branch of branches) {
+    const type = branch.if?.properties?.type?.const;
+    const config = branch.then?.properties?.config;
+    if (typeof type !== "string" || !config) {
+      throw new Error(
+        `processors.items.allOf branch is not a type-keyed config schema: ${JSON.stringify(branch)}`,
+      );
+    }
+    configSchemas[type] = config as JsonSchemaObject;
+  }
+  return {
+    presets:
+      (processors["x-clicky-presets"] as
+        | Record<string, ProcessorPreset>
+        | undefined) ?? {},
+    configSchemas,
+  };
+}
+
+/**
+ * configOverrides is what a step has to carry so that, merged over its preset,
+ * it yields `next`: only the keys whose value differs from the preset's. Blank
+ * keys the preset does not set are dropped — the schema documents blank as
+ * "unset", and writing `column: ""` into the profile would say otherwise.
+ */
+export function configOverrides(
+  next: Record<string, unknown>,
+  preset: ProcessorPreset | undefined,
+): Record<string, unknown> {
+  const inherited = preset?.config ?? {};
+  return Object.fromEntries(
+    Object.entries(next).filter(([key, value]) => {
+      if (key in inherited) {
+        return JSON.stringify(value) !== JSON.stringify(inherited[key]);
+      }
+      return value !== undefined && value !== "";
+    }),
+  );
+}
 
 export type ProcessorConfigIssue = {
   key: string;
@@ -88,10 +135,16 @@ export function effectiveConfig(
   return { ...preset?.config, ...spec.config };
 }
 
+/**
+ * validateProcessor reports what the server would reject or silently ignore.
+ * Keys, enums, minimums and required keys come from the type's own config
+ * schema; the cross-field rules below are the ones a schema cannot state.
+ */
 export function validateProcessor(
   spec: ProcessorSpec,
-  preset: ProcessorPreset | undefined,
+  catalog: ProcessorCatalog,
 ): ProcessorConfigIssue[] {
+  const preset = spec.use ? catalog.presets[spec.use] : undefined;
   const issues: ProcessorConfigIssue[] = [];
   const type = effectiveType(spec, preset);
 
@@ -112,8 +165,8 @@ export function validateProcessor(
     });
   }
 
-  const known = PROCESSOR_CONFIG_KEYS[type];
-  if (!known) {
+  const schema = catalog.configSchemas[type];
+  if (!schema) {
     return [
       ...issues,
       {
@@ -124,8 +177,9 @@ export function validateProcessor(
     ];
   }
 
+  const declared = schema.properties ?? {};
   for (const key of Object.keys(spec.config ?? {})) {
-    if (known.includes(key)) continue;
+    if (key in declared) continue;
     issues.push({
       key,
       severity: "warning",
@@ -134,6 +188,48 @@ export function validateProcessor(
   }
 
   const config = effectiveConfig(spec, preset);
+  issues.push(...schemaIssues(type, schema, config));
+  issues.push(...crossFieldIssues(type, config));
+  return issues;
+}
+
+function schemaIssues(
+  type: string,
+  schema: JsonSchemaObject,
+  config: Record<string, unknown>,
+): ProcessorConfigIssue[] {
+  const issues: ProcessorConfigIssue[] = [];
+  for (const key of schema.required ?? []) {
+    if (isBlank(config[key])) {
+      issues.push({ key, severity: "error", message: `${type} requires ${key}.` });
+    }
+  }
+  for (const [key, field] of Object.entries(schema.properties ?? {})) {
+    const value = config[key];
+    if (isBlank(value)) continue;
+    if (field.enum && !field.enum.includes(value)) {
+      issues.push({
+        key,
+        severity: "error",
+        message: `${key} ${JSON.stringify(value)} is not one of ${field.enum.join(", ")}.`,
+      });
+    }
+    if (field.minimum !== undefined && typeof value === "number" && value < field.minimum) {
+      issues.push({
+        key,
+        severity: "error",
+        message: `${key} cannot be below ${field.minimum}.`,
+      });
+    }
+  }
+  return issues;
+}
+
+function crossFieldIssues(
+  type: string,
+  config: Record<string, unknown>,
+): ProcessorConfigIssue[] {
+  const issues: ProcessorConfigIssue[] = [];
   const hasSet = isRecord(config.set) && Object.keys(config.set).length > 0;
   const hasEmit = typeof config.emit === "string" && config.emit.trim() !== "";
 
@@ -161,61 +257,16 @@ export function validateProcessor(
       });
     }
   }
-  if (
-    type === "cel.dedupe" &&
-    !(Array.isArray(config.partition) && config.partition.length > 0)
-  ) {
-    issues.push({
-      key: "partition",
-      severity: "error",
-      message:
-        "Dedupe requires partition; without a key every row collapses into one.",
-    });
-  }
-  if (
-    type === "logs.parse" &&
-    config.format !== undefined &&
-    !["", "autodetect", "json", "klogfmt", "logfmt", "syslog"].includes(
-      String(config.format),
-    )
-  ) {
-    issues.push({
-      key: "format",
-      severity: "error",
-      message: `format ${JSON.stringify(config.format)} is not autodetect, json, klogfmt, logfmt or syslog.`,
-    });
-  }
-  if (
-    config.keep !== undefined &&
-    config.keep !== "first" &&
-    config.keep !== "last"
-  ) {
-    issues.push({
-      key: "keep",
-      severity: "error",
-      message: `keep ${JSON.stringify(config.keep)} is not "first" or "last".`,
-    });
-  }
-  if (
-    config.order !== undefined &&
-    config.order !== "asc" &&
-    config.order !== "desc"
-  ) {
-    issues.push({
-      key: "order",
-      severity: "error",
-      message: `order ${JSON.stringify(config.order)} is not "asc" or "desc".`,
-    });
-  }
-  if (typeof config.max === "number" && config.max < 0) {
-    issues.push({
-      key: "max",
-      severity: "error",
-      message: "max cannot be negative.",
-    });
-  }
-
   return issues;
+}
+
+function isBlank(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    value === "" ||
+    (Array.isArray(value) && value.length === 0)
+  );
 }
 
 export function pagingBlock(

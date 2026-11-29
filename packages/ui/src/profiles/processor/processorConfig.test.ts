@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
 
+import type { JsonSchemaProperty } from "../../components/json-schema-form-types";
 import {
+  configOverrides,
   effectiveConfig,
   effectiveType,
   pagingBlock,
+  processorCatalog,
   reorder,
   resolveConfig,
   validateProcessor,
   type ProcessorPreset,
 } from "./processorConfig";
+import processorsSchema from "./processorsSchema.fixture.json";
+
+const CATALOG = processorCatalog(processorsSchema as JsonSchemaProperty);
 
 const JAVA: ProcessorPreset = {
   type: "cel.batch",
@@ -51,28 +57,47 @@ describe("processor configuration", () => {
     );
   });
 
-  it("validates log helpers and configuration keys before execution", () => {
+  it("validates settings against the config schema the processor declares", () => {
     expect(
       validateProcessor(
         { type: "logs.parse", config: { format: "json" } },
-        undefined,
+        CATALOG,
       ),
     ).toEqual([]);
     expect(
       validateProcessor(
         { type: "logs.parse", config: { format: "ndjson" } },
-        undefined,
+        CATALOG,
       )[0]?.key,
     ).toBe("format");
     expect(
+      validateProcessor({ type: "cel.dedupe", config: { max: -1 } }, CATALOG),
+    ).toEqual([
+      {
+        key: "partition",
+        severity: "error",
+        message: "cel.dedupe requires partition.",
+      },
+      { key: "max", severity: "error", message: "max cannot be below 0." },
+    ]);
+    expect(
       validateProcessor(
         { use: "logs.dedupe", config: { partitions: ["hash"] } },
-        DEDUPE,
+        CATALOG,
       )[0],
     ).toMatchObject({
       key: "partitions",
       severity: "warning",
     });
+  });
+
+  it("keeps only the settings that differ from the preset", () => {
+    expect(
+      configOverrides(
+        { partition: ["hash"], keep: "last", set: { count: "count" }, when: "" },
+        DEDUPE,
+      ),
+    ).toEqual({ keep: "last" });
   });
 
   it("reports only processors that still require a whole result", () => {
