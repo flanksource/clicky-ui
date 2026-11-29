@@ -2419,6 +2419,152 @@ describe("DataTable", () => {
     );
   });
 
+  describe("maxWidthChars", () => {
+    // One "0" is 8px wide in the stubbed font, so the 100ch probe is 800px.
+    const CHAR_PX = 8;
+    const sized = (extra: Partial<DataTableColumn<ServiceRow>>) => [
+      { key: "service", label: "Service", ...extra },
+      { key: "status", label: "Status" },
+    ];
+
+    function stubCharWidth() {
+      const original = HTMLElement.prototype.getBoundingClientRect;
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+        function (this: HTMLElement) {
+          return this.hasAttribute("data-ch-probe")
+            ? rect(100 * CHAR_PX)
+            : original.call(this);
+        },
+      );
+    }
+
+    function dragServiceHandle(clientX: number) {
+      const handle = screen.getByRole("separator", { name: /resize service column/i });
+      fireEvent.mouseDown(handle, { clientX: 100 });
+      fireEvent.mouseMove(document, { clientX });
+      fireEvent.mouseUp(document);
+    }
+
+    const serviceColWidth = () => document.querySelector("col")?.getAttribute("style");
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("bounds the cell at that many characters of the table text", () => {
+      render(<DataTable data={rows} columns={sized({ maxWidthChars: 12 })} />);
+
+      expect(screen.getByText("api").closest("td")).toHaveStyle({ maxWidth: "12ch" });
+      expect(screen.getAllByText("healthy")[0].closest("td")).toHaveStyle({ maxWidth: "288px" });
+    });
+
+    // A cell max-width only bounds what a column asks for: an auto table that is
+    // narrower than its container hands the leftover to every column that has no
+    // fixed width, so a bounded column would still end up wider than its bound.
+    it("keeps a bounded column from absorbing the table's leftover width", () => {
+      render(<DataTable data={rows} columns={sized({ maxWidthChars: 12 })} />);
+
+      const [service, status] = Array.from(document.querySelectorAll("col"));
+      expect(service).toHaveClass("w-px");
+      expect(status).not.toHaveClass("w-px");
+    });
+
+    it("lets a grow column keep living on the leftover width despite a character bound", () => {
+      render(<DataTable data={rows} columns={sized({ maxWidthChars: 12, grow: true })} />);
+
+      expect(document.querySelector("col")).not.toHaveClass("w-px");
+    });
+
+    it("lets the narrower of a pixel and a character bound win at rest", () => {
+      render(<DataTable data={rows} columns={sized({ maxWidthChars: 12, maxWidth: 400 })} />);
+
+      expect((screen.getByText("api").closest("td") as HTMLElement).style.maxWidth).toBe(
+        "min(400px, 12ch)",
+      );
+    });
+
+    it("clamps a resize to the character bound measured in the table font", () => {
+      stubCharWidth();
+      render(
+        <DataTable
+          data={rows}
+          columns={sized({ maxWidthChars: 12, minWidth: 40 })}
+          columnResizeStorageKey="clicky-ui-test-widths-chars"
+        />,
+      );
+
+      dragServiceHandle(1000);
+
+      // The clamped pixel width stays capped by the live font in CSS too, so a
+      // width restored from storage cannot outgrow the character bound.
+      expect(serviceColWidth()).toContain(`width: min(${12 * CHAR_PX}px, 12ch)`);
+    });
+
+    it("clamps a resize to the pixel bound when it is narrower than the character bound", () => {
+      stubCharWidth();
+      render(
+        <DataTable
+          data={rows}
+          columns={sized({ maxWidthChars: 12, maxWidth: 80, minWidth: 40 })}
+          columnResizeStorageKey="clicky-ui-test-widths-chars-px"
+        />,
+      );
+
+      dragServiceHandle(1000);
+
+      expect(serviceColWidth()).toContain("width: min(80px, 12ch)");
+    });
+
+    it("never measures the font for a column with no character bound", () => {
+      const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+      render(
+        <DataTable
+          data={rows}
+          columns={sized({ maxWidth: 240, minWidth: 40 })}
+          columnResizeStorageKey="clicky-ui-test-widths-no-chars"
+        />,
+      );
+
+      dragServiceHandle(1000);
+
+      expect(serviceColWidth()).toContain("width: 240px");
+      expect(measure.mock.contexts.some((el) => (el as HTMLElement).hasAttribute("data-ch-probe"))).toBe(false);
+    });
+
+    it("fails loudly when the font cannot be measured", () => {
+      render(
+        <DataTable
+          data={rows}
+          columns={sized({ maxWidthChars: 12 })}
+          columnResizeStorageKey="clicky-ui-test-widths-unmeasurable"
+        />,
+      );
+      const handle = screen.getByRole("separator", { name: /resize service column/i });
+      // React reports a handler's throw as a window error event rather than
+      // letting it propagate out of dispatchEvent.
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const reported: string[] = [];
+      const onError = (event: ErrorEvent) => {
+        event.preventDefault();
+        reported.push(event.message);
+      };
+      window.addEventListener("error", onError);
+
+      fireEvent.mouseDown(handle, { clientX: 100 });
+      window.removeEventListener("error", onError);
+
+      expect(reported.join("\n")).toMatch(/character width/i);
+    });
+
+    it.each([0, -3, Number.NaN])("rejects a non-positive maxWidthChars of %s", (bad) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      expect(() =>
+        render(<DataTable data={rows} columns={sized({ maxWidthChars: bad })} />),
+      ).toThrow(/maxWidthChars/);
+    });
+  });
+
   it("persists resized widths to localStorage and restores them on remount", () => {
     const storageKey = "clicky-ui-test-widths-persist";
     const { unmount } = render(

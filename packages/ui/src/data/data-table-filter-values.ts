@@ -136,7 +136,7 @@ export type FilterBoundsValue = {
   maxOperator?: "<" | "<=";
 };
 
-export type DurationFilterUnit = "ms" | "s" | "m" | "h";
+export type DurationFilterUnit = "ns" | "us" | "ms" | "s" | "m" | "h";
 export type FilterDefaultOperator = ">" | ">=" | "<" | "<=";
 
 export type DurationBoundsValue = FilterBoundsValue & {

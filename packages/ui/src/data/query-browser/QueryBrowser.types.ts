@@ -123,6 +123,14 @@ export type QueryBrowserProps = {
    * arrive after that run are not awaited, so mount the browser once they are known.
    */
   runOnMount?: boolean | undefined;
+  /**
+   * Where the Run button lives. Omitted, Run sits in the query header. A host
+   * that owns a toolbar of its own passes that toolbar's element and Run is
+   * portalled into it, keeping the browser's pending state and selection-aware
+   * run semantics. `null` is a slot that has not mounted yet: Run renders nowhere
+   * until the element arrives, rather than flashing in the header first.
+   */
+  runSlot?: HTMLElement | null | undefined;
   optionsSchema?: JsonSchemaObject | undefined;
   initialOptions?: Record<string, unknown> | undefined;
   completion?: QueryBrowserCompletion | undefined;

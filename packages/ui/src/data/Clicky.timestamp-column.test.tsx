@@ -88,4 +88,71 @@ describe("ClickyTable timestamp column", () => {
     expect(names[0]).toContain("earlier");
     expect(names[1]).toContain("later");
   });
+
+  // A profile over a JSON source (OpenSearch/Jaeger) carries the epoch as a
+  // string — 64-bit integers do not survive a JSON number — and the server
+  // keeps that raw text as the cell's filterValue next to its own rendering.
+  // The column used to blank out because a digit string was not a date.
+  it.each([
+    ["milliseconds", "1776740399379"],
+    ["microseconds", "1776740399379106"],
+  ])("renders a string-encoded epoch in %s as its instant, not a dash", (_unit, epoch) => {
+    render(
+      <ClickyTable
+        columns={columns}
+        rows={[
+          {
+            cells: {
+              name: { kind: "text", text: "span", plain: "span" },
+              time: { kind: "text", text: "2026-04-21 05:59:59", plain: "2026-04-21 05:59:59", filterValue: epoch },
+            },
+          },
+        ]}
+      />,
+    );
+
+    const cell = screen.getByText("span").closest("tr")?.querySelector("td:nth-child(2)");
+    expect(cell?.textContent).not.toBe("—");
+    expect(cell?.querySelector("[title]")?.getAttribute("title")).toBe("2026-04-21T02:59:59.379Z");
+  });
+
+  // Recent instants close together are exactly what the adaptive format turns
+  // into "24s ago". A datetime column shows the timestamp itself; how long ago
+  // it was is the separate "age" type.
+  describe("datetime vs age", () => {
+    const instant = new Date(Date.now() - 24_000).toISOString();
+    const renderTyped = (column: { type?: string; kind?: "timestamp" }) =>
+      render(
+        <ClickyTable
+          columns={[
+            { name: "name", label: "Name", sortable: false },
+            { name: "time", label: "Time", sortable: true, ...column },
+          ]}
+          rows={[
+            {
+              cells: {
+                name: { kind: "text", text: "span", plain: "span" },
+                time: { kind: "text", text: instant, plain: instant, filterValue: instant },
+              },
+            },
+          ]}
+        />,
+      );
+    const timeCell = () => screen.getByText("span").closest("tr")?.querySelector("td:nth-child(2)");
+
+    it("shows a recent datetime as its timestamp, not as an age", () => {
+      renderTyped({ type: "datetime", kind: "timestamp" });
+      expect(timeCell()?.textContent).not.toMatch(/ago/);
+      expect(timeCell()?.querySelector("[title]")?.getAttribute("title")).toBe(instant);
+    });
+
+    it.each([
+      ["with the timestamp role", { type: "age", kind: "timestamp" as const }],
+      ["without a role", { type: "age" }],
+    ])("shows an age column %s as how long ago it was", (_label, column) => {
+      renderTyped(column);
+      expect(timeCell()?.textContent).toMatch(/ago/);
+      expect(timeCell()?.querySelector("[title]")?.getAttribute("title")).toBe(instant);
+    });
+  });
 });

@@ -90,6 +90,23 @@ describe("RuntimeBar responsive layout", () => {
     expect(bar).not.toHaveClass("flex-wrap");
   });
 
+  // A shrink-to-fit parent (a flex-wrap row) sizes the bar from its intrinsic
+  // width. An absolutely positioned measurement adds nothing to that width, so
+  // the bar measured its own collapsed size and never showed a set field; the
+  // borderless measurement also came up 2px short of the bar it stands for.
+  it("keeps the measurement row in flow, bordered like the bar, so its width sizes the container", () => {
+    const { container } = render(
+      <RuntimeBar
+        value={VALUE}
+        onChange={vi.fn()}
+        actions={{ fields: [{ id: "perms", label: "Perms", title: "Perms", caption: "Perms", isSet: true, items: [] }] }}
+      />,
+    );
+    const layer = container.querySelector<HTMLElement>("[data-runtime-bar-measure]");
+    const row = layer?.firstElementChild;
+    expect([layer?.className.includes("absolute"), layer?.classList.contains("h-0"), row?.classList.contains("absolute"), row?.classList.contains("border")]).toEqual([false, true, false, true]);
+  });
+
   it("retains the provider family name in the merged model caption for assistive technology", () => {
     render(<RuntimeBar value={VALUE} onChange={vi.fn()} />);
     expect(

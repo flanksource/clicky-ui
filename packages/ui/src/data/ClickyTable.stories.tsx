@@ -156,6 +156,43 @@ export const WithMenuActions: Story = {
   },
 };
 
+// `description` arrives with `maxWidthChars: 12`: the column stops at 12
+// characters of the table's text instead of the default 288px cell cap, and the
+// text truncates inside it. The Notes column declares nothing and keeps the cap.
+export const WithMaxWidthChars: Story = {
+  args: {
+    columns: [
+      { name: "service", label: "Service", shrink: true },
+      { name: "description", label: "Description", maxWidthChars: 12 },
+      { name: "notes", label: "Notes" },
+    ],
+    rows: [
+      {
+        cells: {
+          service: { kind: "text", text: "api" },
+          description: {
+            kind: "text",
+            text: "Serves public checkout and catalogue traffic",
+            style: { maxWidth: 12 },
+          },
+          notes: { kind: "text", text: "Serves public checkout and catalogue traffic" },
+        },
+      },
+      {
+        cells: {
+          service: { kind: "text", text: "worker" },
+          description: {
+            kind: "text",
+            text: "Imports",
+            style: { maxWidth: 12 },
+          },
+          notes: { kind: "text", text: "Short note" },
+        },
+      },
+    ],
+  },
+};
+
 // `owner` arrives with `defaultHidden: true`: it starts hidden, and the column
 // menu lists it unchecked so a viewer can show it.
 export const WithDefaultHiddenColumn: Story = {

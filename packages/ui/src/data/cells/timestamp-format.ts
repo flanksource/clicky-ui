@@ -42,21 +42,44 @@ export type TimestampOptions = {
   defaultRange?: { from?: string; to?: string };
 };
 
+// An all-digit string this long is an epoch, not a year: even in seconds nine
+// digits reach back to 1973. Shorter ones ("2026") stay with the date parser.
+const EPOCH_STRING = /^\d{9,}$/;
+
+/**
+ * epochToMilliseconds names the unit of an epoch by its magnitude: below 1e12 is
+ * seconds, below 1e14 milliseconds, below 1e17 microseconds, anything above
+ * nanoseconds. Between 1973 and 2100 the four ranges are 3 orders of magnitude
+ * apart (seconds ~1e9, ms ~1e12, µs ~1e15, ns ~1e18), so no real instant is
+ * ambiguous. The seconds/milliseconds boundary at 1e12 is the one the numeric
+ * branch always had; the µs and ns bands are the span-time units Jaeger and
+ * OpenTelemetry store, which would otherwise read as a year tens of thousands
+ * of years out.
+ */
+function epochToMilliseconds(epoch: number): number {
+  const magnitude = Math.abs(epoch);
+  if (magnitude < 1e12) return epoch * 1000;
+  if (magnitude < 1e14) return epoch;
+  if (magnitude < 1e17) return epoch / 1e3;
+  return epoch / 1e6;
+}
+
+function validDate(ms: number): Date | null {
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 export function parseTimestamp(value: unknown): Date | null {
   if (value == null) return null;
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
 
-  if (typeof value === "number") {
-    const ms = value < 1e12 ? value * 1000 : value;
-    const d = new Date(ms);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
+  if (typeof value === "number") return validDate(epochToMilliseconds(value));
 
   if (typeof value === "string") {
     const trimmed = value.trim();
     if (!trimmed) return null;
-    const d = new Date(trimmed);
-    return Number.isNaN(d.getTime()) ? null : d;
+    if (EPOCH_STRING.test(trimmed)) return validDate(epochToMilliseconds(Number(trimmed)));
+    return validDate(new Date(trimmed).getTime());
   }
 
   return null;

@@ -1,6 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
 import type {
-  FilterBarDurationUnit,
   FilterBarDurationValue,
   FilterBarFilter,
   FilterBarNumberValue,
@@ -23,6 +22,7 @@ import {
   type DataTableFilterSelection,
   type FilterBoundsValue,
 } from "./data-table-filter-values";
+import { durationStorageUnit } from "../lib/duration";
 import { prettifyKey } from "./data-table-utils";
 
 /**
@@ -70,7 +70,7 @@ export type DataTableColumnFilter = {
   min?: number;
   max?: number;
   step?: number;
-  /** The unit a kind:"duration" bound is written in ("ms" or "s"), so the
+  /** The unit a kind:"duration" bound is written in ("ns", "us", "ms" or "s"), so the
    *  control labels itself in the numbers the column is stored in. Absent
    *  means milliseconds. */
   unit?: string;
@@ -323,14 +323,6 @@ function buildFilter(args: BuildArgs): FilterBarFilter {
     default:
       return buildTermsFilter(args, shared, raw, write);
   }
-}
-
-function durationStorageUnit(unit: string | undefined): FilterBarDurationUnit {
-  const resolved = unit || "ms";
-  if (resolved !== "ms" && resolved !== "s") {
-    throw new Error(`Unsupported duration storage unit ${resolved}`);
-  }
-  return resolved;
 }
 
 function buildTermsFilter(

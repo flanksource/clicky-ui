@@ -10,7 +10,11 @@ export {
 } from "./Message";
 export { MessageActions, type MessageActionsProps } from "./MessageActions";
 export { Reasoning, type ReasoningProps } from "./Reasoning";
-export { PromptInput, type PromptInputProps } from "./PromptInput";
+export {
+  PromptInput,
+  type PromptInputProps,
+  type PromptSubmitVariant,
+} from "./PromptInput";
 export {
   RuntimeBar,
   type RuntimeBarProps,

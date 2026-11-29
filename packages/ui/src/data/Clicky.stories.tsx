@@ -234,3 +234,39 @@ export const CodeNodes: Story = {
     data: combinedCodeDoc,
   },
 };
+
+const processTagsJson = JSON.stringify([
+  { key: "host.arch", type: "string", value: "amd64" },
+  { key: "host.name", type: "string", value: "checkout-api-7d9" },
+  { key: "os.type", type: "string", value: "linux" },
+  { key: "telemetry.sdk.language", type: "string", value: "go" },
+]);
+
+/** A `key_values` column holding a JSON string renders as the same tag pills as
+ *  the DataTable `Tags` story, with the overflow behind a `+N` badge. */
+export const KeyValueTags: Story = {
+  args: {
+    data: {
+      version: 1,
+      node: {
+        kind: "table",
+        columns: [
+          { name: "service", label: "Service" },
+          { name: "process.tags", label: "Process tags", type: "key_values" },
+        ],
+        rows: [
+          {
+            cells: {
+              service: { kind: "text", text: "checkout-api", plain: "checkout-api" },
+              "process.tags": {
+                kind: "text",
+                text: processTagsJson,
+                plain: processTagsJson,
+              },
+            },
+          },
+        ],
+      },
+    } satisfies ClickyDocument,
+  },
+};

@@ -40,14 +40,18 @@ export function RuntimeBarLayout({
         <RuntimeBarIdentity {...identity} />
         <RuntimeBarActions {...actions} visibleCount={visibleCount} />
       </div>
+      {/* In flow at zero height so the container's intrinsic width is the full
+          uncollapsed bar: a shrink-to-fit parent (a flex or inline row) then
+          offers that width, and fields collapse only when it is not there. */}
       {hasMenu && (
         <div
-          className="pointer-events-none absolute inset-0 overflow-hidden"
+          data-runtime-bar-measure=""
+          className="pointer-events-none invisible h-0 overflow-hidden"
           aria-hidden="true"
         >
           <div
             ref={measurementRef}
-            className="pointer-events-none invisible absolute left-0 top-0 flex w-max items-stretch"
+            className="flex w-max items-stretch border border-transparent"
           >
             <RuntimeBarIdentity {...identity} measure />
             {supplied.map((field) => (
