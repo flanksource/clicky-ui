@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { debugCaptureHeaders } from "../../data/debugConsoleSignal";
 import {
   useCallback,
@@ -9,14 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import {
-  browserBaseUrl,
   fetchJSON,
   mergeProviderOptions,
   queryBrowserOptionsSchema,
-  type BrowserDescriptor,
 } from "../connections/connectionBrowserModel";
 import { ConnectionQueryWorkspace } from "../connections/connectionQueryWorkspace";
-import { useInspection } from "../connections/useInspection";
+import { useProfileInspection } from "./useProfileInspection";
 import { profileApiPath } from "../profileApi";
 import { profileSamplePayload } from "../query/profileSamplePayload";
 import { lookupProfileSampleFilterValues } from "../query/profileSampleFilterLookup";
@@ -53,6 +50,13 @@ type ProfileWizardQueryStepProps = {
   discovered: ProfileColumn[];
   onDraftChange: (draft: ProfileWizardDraft) => void;
   onSample: (sample: ProfileSample) => void;
+  /** Where the query workspace's Run button renders; omitted keeps it in the query header. */
+  runSlot?: HTMLElement | null | undefined;
+  /**
+   * The option keys the host renders itself (the editor's Source card shows the
+   * document format and span fields), so the options form leaves them out.
+   */
+  omitOptions?: string[];
 };
 
 export function ProfileWizardQueryStep({
@@ -61,13 +65,9 @@ export function ProfileWizardQueryStep({
   discovered,
   onDraftChange,
   onSample,
+  runSlot,
+  omitOptions = [],
 }: ProfileWizardQueryStepProps) {
-  const baseUrl = browserBaseUrl(connectionID);
-  const descriptor = useQuery({
-    queryKey: ["profile-wizard-descriptor", connectionID],
-    queryFn: () => fetchJSON<BrowserDescriptor>(baseUrl),
-    retry: 0,
-  });
   const providerOptions = useMemo(
     () => ({ ...draft.provider?.options }),
     [draft.provider?.options],
@@ -79,6 +79,12 @@ export function ProfileWizardQueryStep({
   );
   const [selectedDatabase, setSelectedDatabase] = useState("");
   const filterColumns = useRef<ProfileColumn[]>([]);
+  const { baseUrl, descriptor, inspection } = useProfileInspection({
+    connectionID,
+    providerOptions,
+    liveOptions,
+    selectedDatabase,
+  });
 
   // The starter query is for a source whose artifact is the query. Where the
   // workspace builds filters instead, the specification is the artifact and a
@@ -92,26 +98,6 @@ export function ProfileWizardQueryStep({
     }
   }, [descriptor.data?.defaultQuery, draft, onDraftChange, query, rawArtifact]);
 
-  const explicitTargetKind =
-    liveOptions.targetKind ?? providerOptions.targetKind;
-  const targetOption =
-    descriptor.data?.target?.kind === "index"
-      ? descriptor.data.target.option
-      : "";
-  const inspection = useInspection({
-    cacheKey: "profile-wizard-inspection",
-    id: connectionID,
-    baseUrl,
-    enabled: descriptor.data?.catalog === true,
-    database: selectedDatabase,
-    fallbackDatabase: String(providerOptions.database ?? ""),
-    target: targetOption
-      ? String(liveOptions[targetOption] ?? providerOptions[targetOption] ?? "")
-      : "",
-    ...(typeof explicitTargetKind === "string"
-      ? { targetKind: explicitTargetKind }
-      : {}),
-  });
   const browserOptions = useMemo(
     () =>
       mergeProviderOptions({
@@ -180,12 +166,16 @@ export function ProfileWizardQueryStep({
       <ConnectionQueryWorkspace
         id={`profile-wizard:${connectionID}`}
         title="Profile query"
+        runSlot={runSlot}
         descriptor={descriptor.data}
         inspection={inspection}
         onDatabaseChange={setSelectedDatabase}
         query={query}
         options={browserOptions}
-        optionsSchema={queryBrowserOptionsSchema(descriptor.data)}
+        optionsSchema={queryBrowserOptionsSchema(
+          descriptor.data,
+          { omitKeys: omitOptions },
+        )}
         search={providerOptions.search as EsSearch | undefined}
         onSearchChange={(transition) => {
           // Built from the merged options so a delete actually removes the key

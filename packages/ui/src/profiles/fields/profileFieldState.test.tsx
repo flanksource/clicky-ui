@@ -244,17 +244,43 @@ describe("column configuration in the field list", () => {
     )).toEqual({ name: "total", cel: "row.a + row.b" });
   });
 
-  it("previews the renamed value before another sample is run", () => {
-    const html = renderToStaticMarkup(
+  it("previews the renamed value before another sample is run by sending the source rows and the renamed column to the mapping service", async () => {
+    const fetcher = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          normalizedRows: [],
+          availableColumns: [],
+          rows: [{ created: "2026-08-04" }],
+          resultColumns: [],
+          document: {
+            version: 1,
+            node: {
+              kind: "table",
+              columns: [{ name: "created", label: "created" }],
+              rows: [{ cells: { created: { kind: "text", text: "2026-08-04", plain: "2026-08-04" } } }],
+            },
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const columns = [{ name: "created", source: "created_at" }];
+    const sourceRows = [{ created_at: "2026-08-04" }];
+    render(
       <ProfileEditorPreview
-        columns={[{ name: "created", source: "created_at" }]}
-        rows={[{ created_at: "2026-08-04" }]}
+        profile={{ profile: "renamed", columns }}
+        columns={columns}
+        rows={sourceRows}
       />,
     );
 
-    expect(html).toContain(">created</th>");
-    expect(html).toContain(">2026-08-04</td>");
-    expect(html).not.toContain(">created_at</th>");
+    expect(await screen.findByText("2026-08-04")).toBeInTheDocument();
+    expect(screen.getByText("created")).toBeInTheDocument();
+    expect(screen.queryByText("created_at")).toBeNull();
+    const body = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body).toMatchObject({ profile: { columns }, rows: sourceRows });
+    vi.unstubAllGlobals();
   });
 });
 

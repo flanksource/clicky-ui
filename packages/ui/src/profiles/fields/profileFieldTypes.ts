@@ -10,6 +10,7 @@ export const PROFILE_FIELD_TYPES = [
   "number",
   "boolean",
   "datetime",
+  "age",
   "duration",
   "bytes",
   "status",

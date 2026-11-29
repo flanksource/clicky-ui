@@ -1,22 +1,22 @@
 import { useState } from "react";
 import { Button } from "../../components/button";
+import { JsonSchemaForm } from "../../components/JsonSchemaForm";
 import { SegmentedControl } from "../../components/SegmentedControl";
 import { Badge } from "../../data/Badge";
 import { Icon } from "../../data/Icon";
-import { UiCode2, UiPlay, UiWarningTriangle } from "../../icons";
+import { UiPlay, UiWarningTriangle } from "../../icons";
 import { cn } from "../../lib/utils";
-import { CelEditorDialog } from "../cel/celEditor";
+import { profileFormExtensions } from "../profileApi";
 import {
-  PROCESSOR_CEL_SCOPES,
-  PROCESSOR_CONFIG_KEYS,
+  configOverrides,
+  effectiveConfig,
   effectiveType,
   resolveConfig,
   validateProcessor,
-  type ProcessorPreset,
+  type ProcessorCatalog,
   type ProcessorSpec,
   type ResolvedProcessorKey,
 } from "./processorConfig";
-import { useJsonPathSample } from "../query/jsonPathSample";
 import type { ParamDraft } from "../wizard/profileWizardModel";
 import { parseProcessorPreviewParam } from "./processorSampleParams";
 
@@ -27,7 +27,7 @@ const VIEWS = [
 
 export function ProcessorPipelineEditor({
   step,
-  preset,
+  catalog,
   profile,
   previewing,
   previewError,
@@ -39,7 +39,7 @@ export function ProcessorPipelineEditor({
   onChange,
 }: {
   step: ProcessorSpec;
-  preset: ProcessorPreset | undefined;
+  catalog: ProcessorCatalog;
   profile: unknown;
   previewing: boolean;
   previewError: string;
@@ -51,7 +51,8 @@ export function ProcessorPipelineEditor({
   onChange: (next: ProcessorSpec) => void;
 }) {
   const [view, setView] = useState<string>("config");
-  const issues = validateProcessor(step, preset);
+  const preset = step.use ? catalog.presets[step.use] : undefined;
+  const issues = validateProcessor(step, catalog);
 
   return (
     <div className="space-y-3">
@@ -69,9 +70,9 @@ export function ProcessorPipelineEditor({
       {view === "resolved" ? (
         <ResolvedConfig resolved={resolveConfig(step, preset)} />
       ) : (
-        <ConfigEditor
+        <ProcessorSettingsForm
           step={step}
-          preset={preset}
+          catalog={catalog}
           profile={profile}
           onChange={onChange}
         />
@@ -287,116 +288,55 @@ function ResolvedConfig({ resolved }: { resolved: ResolvedProcessorKey[] }) {
   );
 }
 
-function ConfigEditor({
+/**
+ * The step's settings, captured through the config schema its processor type
+ * declares (order, columns, CEL editors and their scopes all come from it). The
+ * form shows what runs — the preset's values with the step's overrides on top —
+ * and writes back only what differs from the preset, so an untouched preset key
+ * keeps following the library.
+ */
+function ProcessorSettingsForm({
   step,
-  preset,
+  catalog,
   profile,
   onChange,
 }: {
   step: ProcessorSpec;
-  preset: ProcessorPreset | undefined;
+  catalog: ProcessorCatalog;
   profile: unknown;
   onChange: (next: ProcessorSpec) => void;
 }) {
-  const [editing, setEditing] = useState<string>();
-  const [adding, setAdding] = useState("");
-  const config = step.config ?? {};
+  const preset = step.use ? catalog.presets[step.use] : undefined;
   const type = effectiveType(step, preset);
-  const keys = [
-    ...new Set([...Object.keys(preset?.config ?? {}), ...Object.keys(config)]),
-  ].sort();
-  const available = (PROCESSOR_CONFIG_KEYS[type] ?? []).filter(
-    (key) => !keys.includes(key),
-  );
-  const rows = useJsonPathSample(profile).filter(isRecord);
-  const setKey = (key: string, value: unknown) =>
-    onChange({ ...step, config: { ...config, [key]: value } });
-
+  const schema = catalog.configSchemas[type];
+  // An unregistered type has no settings to capture; validateProcessor already
+  // reports it above the form.
+  if (!schema) return null;
+  const extensions = profileFormExtensions();
   return (
-    <div className="space-y-2">
-      {keys.map((key) => {
-        const scope = PROCESSOR_CEL_SCOPES[key];
-        const current = key in config ? config[key] : preset?.config?.[key];
-        return (
-          <div key={key} className="space-y-1">
-            <div className="flex items-center gap-1.5">
-              <code className="text-[11px] font-semibold">{key}</code>
-              {!(key in config) ? (
-                <span className="text-[10px] text-muted-foreground">
-                  inherited from the preset
-                </span>
-              ) : null}
-            </div>
-            <div className="flex items-center gap-1.5">
-              <input
-                className="w-full rounded border border-border bg-card px-2 py-1 font-mono text-[11px]"
-                value={formatConfigValue(current)}
-                onChange={(event) =>
-                  setKey(key, parseConfigValue(event.target.value))
-                }
-                aria-label={key}
-              />
-              {scope ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="shrink-0 gap-1"
-                  onClick={() => setEditing(key)}
-                >
-                  <Icon icon={UiCode2} className="text-[12px]" /> Test
-                </Button>
-              ) : null}
-            </div>
-            {editing === key && scope ? (
-              <CelEditorDialog
-                value={String(current ?? "")}
-                scope={scope}
-                rows={rows}
-                title={key}
-                onChange={(next) => setKey(key, next)}
-                onClose={() => setEditing(undefined)}
-              />
-            ) : null}
-          </div>
-        );
-      })}
-      {available.length > 0 ? (
-        <select
-          className="rounded border border-dashed border-border bg-card px-2 py-1 text-xs text-muted-foreground"
-          value={adding}
-          aria-label="Add processor setting"
-          onChange={(event) => {
-            setAdding(event.target.value);
-            if (event.target.value) setKey(event.target.value, "");
-          }}
-        >
-          <option value="">+ Add setting</option>
-          {available.map((key) => (
-            <option key={key} value={key}>
-              {key}
-            </option>
-          ))}
-        </select>
-      ) : null}
-    </div>
+    <JsonSchemaForm
+      idPrefix={`processor-${step.use ?? type}`}
+      schema={schema}
+      value={effectiveConfig(step, preset)}
+      onChange={(next) => {
+        const config = configOverrides(next, preset);
+        const updated: ProcessorSpec = { ...step };
+        delete updated.config;
+        if (Object.keys(config).length > 0) updated.config = config;
+        onChange(updated);
+      }}
+      {...(isRecord(profile) ? { rootValue: profile } : {})}
+      layout={{ mode: "stacked", help: "hover" }}
+      showPreferencesMenu={false}
+      pre={extensions.pre}
+      post={extensions.post}
+    />
   );
 }
 
 function formatConfigValue(value: unknown): string {
   if (value === undefined || value === null) return "";
   return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-function parseConfigValue(raw: string): unknown {
-  const trimmed = raw.trim();
-  if (trimmed === "") return "";
-  if (!/^[[{"]|^-?\d|^true$|^false$|^null$/.test(trimmed)) return raw;
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    return raw;
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

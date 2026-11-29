@@ -47,6 +47,7 @@ describe("inferredFilterKind", () => {
     // duration has one unambiguous grammar to offer.
     ["bytes", "range"],
     ["datetime", "time"],
+    ["age", "time"],
     ["boolean", "boolean"],
     ["uuid", "exact"],
     ["json", "none"],
@@ -126,42 +127,58 @@ describe("the column inspector", () => {
 
   it("selects Off for a disabled filter", () => {
     const markup = render({ name: "tenant", type: "string", filter: { disabled: true } });
-    const label = markup.indexOf('aria-label="Off"');
-    const input = markup.slice(label - 200, label + 100);
-    expect(input).toContain('checked=""');
+    const segment = /<button[^>]*title="Off"[^>]*>/.exec(markup)?.[0] ?? "";
+    expect(segment).toContain('aria-checked="true"');
   });
 
-  // Enumerated values are the answer a lookup would fetch, so the two cannot
-  // both be on — and a disabled checkbox says so better than a silent override.
-  it("disables the lookup toggle once values are listed", () => {
+  // Enumerated values are the answer a lookup would fetch, so the editor shows
+  // one mode or the other rather than a lookup toggle that has to be disabled.
+  it("shows listed values in Static list mode, with no lookup toggle", () => {
     const markup = render({
       name: "tenant",
       type: "string",
       filter: { options: ["prod", "dev"] },
     });
-    expect(markup).toContain("Values are listed above");
     expect(markup).toContain("prod, dev");
+    expect(markup).not.toContain("Values are listed above");
+    expect(markup).not.toContain("Look values up from the data");
+    expect(markup).not.toContain("Values offered");
   });
 
-  // A name, a type and a backend field are all short, so each fills its own
-  // half of the paired grid and the two halves stay equal as the pane grows.
-  // The two expression editors are the exception — they need the room, so they
-  // take the whole row instead of sharing one.
-  it("pairs the labelled controls but gives the expression editors the full row", () => {
-    const host = document.createElement("div");
-    host.innerHTML = render({ name: "tenant", type: "string" });
+  // The name and the value source lead the form side by side, each filling its
+  // own half of the grid so the two stay equal as the pane grows, and the short
+  // display options below pair up the same way. The value source's expression
+  // editors need the room, so they take the whole row beneath the pair.
+  describe("layout", () => {
     const spanning = '[class~="sm:col-span-2"]';
+    const mount = (field: ProfileColumn) => {
+      const host = document.createElement("div");
+      host.innerHTML = render(field);
+      return host;
+    };
+    const half = (host: HTMLElement, selector: string) =>
+      host.querySelector(selector)?.closest(spanning);
 
-    const name = host
-      .querySelector('[aria-label="Output name"]')
-      ?.closest("label");
-    expect(name).toHaveClass("w-full");
-    expect(name?.closest(spanning)).toBeNull();
+    it("pairs the name with the value source and the display options with each other", () => {
+      const host = mount({ name: "tenant", type: "string" });
 
-    for (const editor of ["JSONPath", "CEL expression"]) {
-      expect(
-        host.querySelector(`[aria-label="${editor}"]`)?.closest(spanning),
-      ).not.toBeNull();
-    }
+      const name = host.querySelector('[aria-label="Name"]')?.closest("label");
+      expect(name).toHaveClass("w-full");
+      expect(name?.closest(spanning)).toBeNull();
+      expect(half(host, '[aria-label="Value source"]')).toBeNull();
+      expect(half(host, '[aria-label="OpenSearch field"], [aria-label="Field"]')).toBeNull();
+      expect(half(host, '[aria-label="Display label"]')).toBeNull();
+    });
+
+    it.each([
+      ["a CEL expression", { name: "ratio", type: "number", cel: "row.a / row.b" }, "CEL expression"],
+      ["a JSONPath", { name: "user", type: "string", jsonpath: "$.user" }, "JSONPath"],
+    ])("keeps the pair and gives %s the full row beneath it", (_label, field, editor) => {
+      const host = mount(field as ProfileColumn);
+
+      expect(host.querySelector('[aria-label="Name"]')?.closest(spanning)).toBeNull();
+      expect(half(host, '[aria-label="Value source"]')).toBeNull();
+      expect(half(host, `[aria-label="${editor}"]`)).not.toBeNull();
+    });
   });
 });

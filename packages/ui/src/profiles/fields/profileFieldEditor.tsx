@@ -1,32 +1,24 @@
-import { JSONPathField } from "../../components/JSONPathField";
 import { Button } from "../../components/button";
 import {
-  UiBraces,
   UiColumns,
   UiEyeClosed,
-  UiFileType,
-  UiFunctionSquare,
   UiPalette,
   UiScale,
   UiTableProperties,
   UiTag,
 } from "../../icons";
-import { CelTestButton } from "../cel/celEditor";
-import { celFieldAccess } from "../cel/celPath";
 import { EditorField, EnumField, inputClassName } from "./profileFieldControls";
 import { ProfileFieldFilterEditor } from "./profileFieldFilterEditor";
+import { ProfileFieldPreview } from "./profileFieldPreview";
+import { ProfileFieldTypeField } from "./profileFieldTypeField";
+import { ProfileFieldValueEditor } from "./profileFieldValueEditor";
 import {
   profileFormatOptions,
   profileRoleOptions,
   profileTypeIcon,
-  profileTypeOptions,
   profileUnitOptions,
 } from "./profileFieldIcons";
 import type { Patch, ProfileColumn } from "../wizard/profileWizardModel";
-import {
-  evaluateJsonPath,
-  useJsonPathSampleRows,
-} from "../query/jsonPathSample";
 
 type FieldActions = {
   selected: boolean;
@@ -40,35 +32,6 @@ type FieldActions = {
 
 export const profileFieldEditorEmptyMessage =
   "Add a column or run a sample to discover fields.";
-
-/**
- * The starting points offered before a value is in hand.
- *
- * This header has only the field's name to go on — the sampled value lives in
- * the Test dialog, which is where the examples that fit it are offered. So
- * these stay deliberately generic and lead there.
- */
-function celExamples(
-  fieldName: string,
-): Array<{ label: string; expression: string }> {
-  const field = celFieldAccess(fieldName);
-  return [
-    { label: "Use the entire row", expression: "row" },
-    { label: `Read ${fieldName}`, expression: field.reference },
-    {
-      label: `Default ${fieldName} when missing`,
-      expression: `${field.presence} ? ${field.reference} : ""`,
-    },
-    {
-      label: `Convert ${fieldName} to text`,
-      expression: `string(${field.reference})`,
-    },
-    {
-      label: `Scale ${fieldName} by 1,000`,
-      expression: `${field.reference} / 1000.0`,
-    },
-  ];
-}
 
 /** Ordering, removal and inclusion — the operations that act on the field as a
  *  whole rather than on one of its properties. */
@@ -117,65 +80,104 @@ export function ProfileFieldEditorActions({
 }
 
 /**
- * Everything about a column that a grid cell cannot hold: role, format, unit
- * and the CEL expression. `columns` is explicit rather than a `sm:` breakpoint
+ * Everything about a column that a grid cell cannot hold, in the order an
+ * author works through it: the name and where the value comes from, side by side
+ * (with the value's preview), whether it is hidden, how it is displayed (label, type,
+ * role, format, unit, width), then how it is filtered — the filter type and, last, the
+ * options of that type. A hidden field is never rendered and offers no filter, so it
+ * keeps only its name, value source, preview and type.
+ * `columns` is explicit rather than a `sm:` breakpoint
  * because the wizard mounts this in a ~380px pane on a wide viewport, where
  * viewport-based breakpoints would wrongly go two-up.
  */
 export function ProfileFieldEditorForm({
   field,
   columns = 2,
+  providerType,
   onChange,
 }: {
   field: ProfileColumn;
   columns?: 1 | 2;
+  /** The profile's provider type, which names the field mode of Value source
+   *  ("OpenSearch field" for opensearch). Absent reads as a generic "Field". */
+  providerType?: string | undefined;
   onChange: (patch: Patch<ProfileColumn>) => void;
 }) {
   const wide = columns === 2 ? "sm:col-span-2" : "";
-  const rows = useJsonPathSampleRows();
+  const hidden = field.hidden ?? false;
   return (
     <div className={`grid gap-4 ${columns === 2 ? "sm:grid-cols-2" : ""}`}>
-      <ProfileFieldFilterEditor
-        field={field}
-        columns={columns}
-        onChange={onChange}
-      />
       <EditorField
-        label="Output name"
+        label="Name"
         icon={profileTypeIcon(field.type)}
         help="Public field name used by tables, filters, APIs, and every export."
       >
         <input
-          aria-label="Output name"
+          aria-label="Name"
           value={field.name}
           className={inputClassName}
           onChange={(event) => onChange({ name: event.target.value })}
         />
       </EditorField>
-      <EditorField
-        label="Display label"
-        icon={<UiTag />}
-        help="Optional table header; blank uses the field name."
-      >
-        <input
-          aria-label="Display label"
-          value={field.label ?? ""}
-          className={inputClassName}
-          placeholder={field.name}
-          onChange={(event) =>
-            onChange({ label: event.target.value || undefined })
-          }
-        />
-      </EditorField>
-      <EnumField
-        label="Data type"
-        icon={<UiFileType />}
-        help="Value shape and default formatting; independent of Role."
-        value={field.type ?? ""}
-        options={profileTypeOptions}
-        placeholder="Auto detect"
-        onChange={(next) => onChange({ type: next })}
+      <ProfileFieldValueEditor
+        field={field}
+        columns={columns}
+        providerType={providerType}
+        onChange={onChange}
       />
+      <ProfileFieldPreview field={field} columns={columns} />
+      <label className={`flex items-center gap-2 text-sm font-medium ${wide}`}>
+        <input
+          type="checkbox"
+          checked={hidden}
+          onChange={(event) => onChange({ hidden: event.target.checked })}
+        />
+        <UiEyeClosed className="text-[15px] text-muted-foreground" />
+        Hide this field in the default table
+      </label>
+      {!hidden && (
+        <EditorField
+          label="Display label"
+          icon={<UiTag />}
+          help="Optional table header; blank uses the field name."
+        >
+          <input
+            aria-label="Display label"
+            value={field.label ?? ""}
+            className={inputClassName}
+            placeholder={field.name}
+            onChange={(event) =>
+              onChange({ label: event.target.value || undefined })
+            }
+          />
+        </EditorField>
+      )}
+      <ProfileFieldTypeField field={field} onChange={onChange} />
+      {!hidden && (
+        <ProfileFieldDisplayOptions field={field} onChange={onChange} />
+      )}
+      {!hidden && (
+        <ProfileFieldFilterEditor
+          field={field}
+          columns={columns}
+          onChange={onChange}
+        />
+      )}
+    </div>
+  );
+}
+
+/** How a shown column's cells behave and render: its role, formatter, unit and
+ *  width. None of it applies to a hidden column, which is never rendered. */
+function ProfileFieldDisplayOptions({
+  field,
+  onChange,
+}: {
+  field: ProfileColumn;
+  onChange: (patch: Patch<ProfileColumn>) => void;
+}) {
+  return (
+    <>
       <EnumField
         label="Role"
         icon={<UiTableProperties />}
@@ -234,86 +236,7 @@ export function ProfileFieldEditorForm({
           }
         />
       </EditorField>
-      <div className={wide}>
-        <div className="grid gap-1.5 text-sm font-medium">
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-2">
-              <UiFunctionSquare className="shrink-0 text-[15px] text-muted-foreground" />
-              CEL expression
-            </span>
-            <span className="flex items-center gap-2">
-              <select
-                aria-label="CEL examples"
-                value=""
-                className="h-8 rounded-md border border-input bg-background px-2 text-xs font-normal outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
-                onChange={(event) => onChange({ cel: event.target.value })}
-              >
-                <option value="">Examples</option>
-                {celExamples(field.source ?? field.name).map((example) => (
-                  <option key={example.label} value={example.expression}>
-                    {example.label}
-                  </option>
-                ))}
-              </select>
-              <CelTestButton
-                value={field.cel ?? ""}
-                scope="row"
-                rows={rows}
-                title={field.name}
-                onChange={(next) => onChange({ cel: next || undefined })}
-              />
-            </span>
-          </div>
-          <textarea
-            aria-label="CEL expression"
-            rows={4}
-            value={field.cel ?? ""}
-            className={`${inputClassName} resize-y font-mono text-xs`}
-            placeholder="Optional value transformation"
-            onChange={(event) =>
-              onChange({ cel: event.target.value || undefined })
-            }
-          />
-          <span className="text-xs font-normal text-muted-foreground">
-            Optional expression computing the value from row.
-          </span>
-        </div>
-      </div>
-      <div className={wide}>
-        <EditorField
-          label="JSONPath"
-          icon={<UiBraces />}
-          help="Optional path computing the value, rooted at the row or at Source; an alternative to CEL."
-        >
-          <JSONPathField
-            aria-label="JSONPath"
-            value={field.jsonpath ?? ""}
-            onChange={(next) => onChange({ jsonpath: next || undefined })}
-            // This editor owns the whole column, so a path picked out of a
-            // JSON-encoded column sets the Source it needs in the same edit
-            // rather than leaving the author to pair the two by hand. A path
-            // picked outside one clears it: alongside a jsonpath, Source is the
-            // root, and a stale root re-roots the new path at a column it was
-            // never written against.
-            onSelectPath={(next, { root }) =>
-              onChange({ jsonpath: next || undefined, source: root })
-            }
-            {...(field.source ? { source: field.source } : {})}
-            {...(rows.length === 0 ? {} : { json: rows[0], rows })}
-            evaluate={evaluateJsonPath}
-          />
-        </EditorField>
-      </div>
-      <label className={`flex items-center gap-2 text-sm font-medium ${wide}`}>
-        <input
-          type="checkbox"
-          checked={field.hidden ?? false}
-          onChange={(event) => onChange({ hidden: event.target.checked })}
-        />
-        <UiEyeClosed className="text-[15px] text-muted-foreground" />
-        Hide this field in the default table
-      </label>
-    </div>
+    </>
   );
 }
 

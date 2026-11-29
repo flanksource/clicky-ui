@@ -36,7 +36,7 @@ export function EditorField({
   children: ReactNode;
 }) {
   return (
-    <label className="grid w-full gap-1.5 text-sm font-medium">
+    <label className="grid w-full content-start gap-1.5 text-sm font-medium">
       <span className="flex min-w-0 items-center gap-2">
         <LabelIcon
           icon={icon}
@@ -63,6 +63,7 @@ export function EnumField({
   options,
   placeholder,
   disabled,
+  menuWidth,
   onChange,
 }: {
   label: string;
@@ -72,6 +73,8 @@ export function EnumField({
   options: ComboboxOption[];
   placeholder: string;
   disabled?: boolean;
+  /** Preferred popup width in pixels, for options that carry a preview. */
+  menuWidth?: number;
   onChange: (value: string | undefined) => void;
 }) {
   return (
@@ -87,6 +90,7 @@ export function EnumField({
         placeholder={placeholder}
         allowCustomValue={false}
         {...(disabled ? { disabled } : {})}
+        {...(menuWidth ? { menuWidth } : {})}
         onChange={(next) => onChange(next || undefined)}
       />
     </EditorField>

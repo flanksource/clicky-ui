@@ -139,11 +139,13 @@ export function ProfileFieldSidebarList({
               : dragFrom < index
                 ? "bottom"
                 : "top";
+          const filterKind = filterKindOf(field);
           return (
             <div
               key={field.name}
               data-profile-tree-item
               data-profile-column-row
+              data-field-hidden={field.hidden ? "true" : undefined}
               data-drop-edge={dropEdge}
               className={`group relative flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 ${
                 active ? "bg-primary/[0.08]" : "hover:bg-muted/50"
@@ -201,9 +203,11 @@ export function ProfileFieldSidebarList({
                 type="button"
                 aria-current={active ? "page" : undefined}
                 className={`flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-1 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  selected
-                    ? ""
-                    : "text-muted-foreground line-through opacity-60"
+                  !selected
+                    ? "text-muted-foreground line-through opacity-60"
+                    : field.hidden
+                      ? "text-muted-foreground italic"
+                      : ""
                 }`}
                 onClick={() => {
                   if (onFieldSelect) onFieldSelect(field.name);
@@ -214,6 +218,28 @@ export function ProfileFieldSidebarList({
                   {field.name}
                 </span>
               </button>
+              {field.hidden ? (
+                <span
+                  title="Hidden in the default table"
+                  className="inline-flex shrink-0"
+                >
+                  <UiEyeClosed
+                    title="Hidden column"
+                    className="size-3.5 text-muted-foreground"
+                  />
+                </span>
+              ) : null}
+              {filterKind !== "none" ? (
+                <span
+                  title={`Filtered as ${filterKind}`}
+                  className="inline-flex shrink-0"
+                >
+                  <UiFilter
+                    title="Filterable"
+                    className="size-3.5 text-muted-foreground"
+                  />
+                </span>
+              ) : null}
               <ProfileFieldRowMenu field={field} state={state} />
             </div>
           );
@@ -507,6 +533,13 @@ function ProfileFieldRowActions({
 
 /** The properties the collapsed row can still answer for: what the column holds
  *  and how it is filtered. */
+// The filter a column offers, as the filter editor decides it: none when
+// filtering is turned off or the column's kind takes no filter (key_values).
+function filterKindOf(field: ProfileColumn): string {
+  if (field.filter?.disabled) return "none";
+  return field.filter?.kind ?? inferredFilterKind(field);
+}
+
 function summarizeColumn(field: ProfileColumn): string {
   const kind = field.filter?.kind ?? inferredFilterKind(field);
   const label =

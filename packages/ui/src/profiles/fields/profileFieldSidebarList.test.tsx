@@ -87,6 +87,57 @@ describe("ProfileFieldSidebarList", () => {
     fireEvent.keyDown(document, { key: "Escape" });
   });
 
+  it("marks hidden fields, and marks a filter only on fields whose filtering is on", () => {
+    render(
+      <SidebarProbe
+        configured={[
+          { name: "created_at", type: "datetime" },
+          { name: "traceID", type: "string", hidden: true },
+          { name: "tags", type: "key_values", filter: { disabled: true } },
+          { name: "process", type: "key_values" },
+        ]}
+      />,
+    );
+    const row = (name: string) => {
+      const element = screen
+        .getByRole("button", { name })
+        .closest("[data-profile-column-row]");
+      if (!(element instanceof HTMLElement)) {
+        throw new Error(`Expected a row for ${name}`);
+      }
+      return element;
+    };
+
+    expect(row("created_at")).not.toHaveAttribute("data-field-hidden");
+    expect(
+      within(row("created_at")).queryByRole("img", { name: "Hidden column" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(row("created_at")).getByRole("img", { name: "Filterable" }),
+    ).toBeInTheDocument();
+
+    expect(row("traceID")).toHaveAttribute("data-field-hidden", "true");
+    expect(
+      within(row("traceID")).getByRole("img", { name: "Hidden column" }),
+    ).toBeInTheDocument();
+    expect(
+      within(row("traceID")).getByRole("img", { name: "Filterable" }),
+    ).toBeInTheDocument();
+
+    // Disabled outright, or a type no filter is offered for: no filter icon.
+    for (const name of ["tags", "process"]) {
+      expect(
+        within(row(name)).queryByRole("img", { name: "Filterable" }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(row(name)).queryByRole("img", { name: "Filtering off" }),
+      ).not.toBeInTheDocument();
+    }
+    expect(
+      within(row("tags")).queryByRole("img", { name: "Hidden column" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("writes visibility changes selected from the row menu", () => {
     const onConfiguredChange = vi.fn();
     render(

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   UiDatabase,
   UiListChecks,
@@ -6,8 +7,13 @@ import {
   UiMagicWand,
   UiProhibit,
 } from "../../icons";
+import {
+  SegmentedControl,
+  type SegmentedOption,
+} from "../../components/SegmentedControl";
 import { EditorField, inputClassName } from "./profileFieldControls";
 import { profileFilterKindIcon } from "./profileFieldIcons";
+import { ProfileFieldFilterPreview } from "./profileFieldPreview";
 import {
   inferredFilterKind,
   patchColumnFilter,
@@ -20,6 +26,23 @@ import {
 } from "../wizard/profileWizardModel";
 
 type FilterState = "auto" | "off" | string;
+
+type ValuesMode = "lookup" | "static";
+
+/** What the values-source choice remembers for one field: the mode chosen, and
+ *  the settings of the mode that is not in the draft. */
+type ValuesMemory = {
+  name: string;
+  chosen?: ValuesMode;
+  options?: string[] | undefined;
+  lookup?: boolean | undefined;
+  limit?: number | undefined;
+};
+
+const VALUES_SEGMENTS = [
+  { id: "lookup", label: "Lookup", title: "Lookup", icon: <UiDatabase /> },
+  { id: "static", label: "Static list", title: "Static list", icon: <UiListDashes /> },
+] satisfies SegmentedOption<ValuesMode>[];
 
 const FILTER_SEGMENTS = [
   { value: "auto", label: "Auto", icon: <UiMagicWand /> },
@@ -48,13 +71,43 @@ export function ProfileFieldFilterEditor({
   const enabled = state !== "off" && effectiveKind !== "none";
   const picksFromAList = selectsValues(effectiveKind);
   const supportsMultiple = picksFromAList || effectiveKind === "exact";
-  const enumerated = (filter.options?.length ?? 0) > 0;
-  const looksUp = picksFromAList && !enumerated && (filter.lookup ?? true);
   const wide = columns === 2 ? "sm:col-span-2" : "";
+
+  // Where the values come from is exactly one of two things, and the draft only
+  // ever carries the chosen one: listed options make the server stop asking the
+  // backend (so a lookup or limit beside them would do nothing), and no options
+  // means it asks. What the author chose but the draft cannot hold yet — Static
+  // list with no values typed — and the other mode's settings are kept here, for
+  // this field, so switching back restores them. They do not survive selecting
+  // another field.
+  const [kept, setKept] = useState<ValuesMemory>({ name: field.name });
+  const memory = kept.name === field.name ? kept : { name: field.name };
+  const remember = (patch: Partial<ValuesMemory>) =>
+    setKept({ ...memory, ...patch });
+  const mode: ValuesMode | undefined =
+    (filter.options?.length ?? 0) > 0
+      ? "static"
+      : (memory.chosen ?? (filter.lookup === false ? undefined : "lookup"));
 
   const set = (patch: Patch<ProfileColumnFilter>) =>
     onChange({ filter: patchColumnFilter(field.filter, patch) });
+  const selectMode = (next: ValuesMode) => {
+    if (next === mode) return;
+    if (next === "static") {
+      remember({ chosen: next, lookup: filter.lookup, limit: filter.limit });
+      set({ options: memory.options, lookup: undefined, limit: undefined });
+      return;
+    }
+    remember({ chosen: next, options: filter.options });
+    // Lookup off is neither mode, so choosing Lookup is what clears it.
+    set({
+      options: undefined,
+      lookup: memory.lookup === false ? undefined : memory.lookup,
+      limit: memory.limit,
+    });
+  };
   const selectState = (next: FilterState) => {
+    setKept({ name: field.name });
     if (next === "off") {
       set({
         disabled: true,
@@ -74,117 +127,92 @@ export function ProfileFieldFilterEditor({
     <section className={`grid gap-4 ${wide}`} aria-label="Filtering">
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">Filter type</span>
-        <div
-          role="radiogroup"
+        <SegmentedControl
           aria-label="Filter type"
-          className="flex flex-wrap gap-1 rounded-md border bg-muted/30 p-1"
-        >
-          {FILTER_SEGMENTS.map((segment) => {
-            const selected = state === segment.value;
-            return (
-              <label
-                key={segment.value}
-                title={segment.label}
-                className={`flex h-9 cursor-pointer items-center gap-1.5 rounded px-2 text-xs transition-colors focus-within:ring-2 focus-within:ring-primary/30 ${
-                  selected
-                    ? "bg-background font-medium text-foreground shadow-sm"
-                    : "text-muted-foreground hover:bg-background/70 hover:text-foreground"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name={`filter-type-${field.name}`}
-                  value={segment.value}
-                  checked={selected}
-                  aria-label={segment.label}
-                  className="sr-only"
-                  onChange={() => selectState(segment.value)}
-                />
-                <span className="text-[15px]">{segment.icon}</span>
-                <span>{segment.label}</span>
-              </label>
-            );
-          })}
-        </div>
+          size="sm"
+          wrap
+          value={state}
+          onChange={selectState}
+          options={FILTER_SEGMENTS.map((segment) => ({
+            id: segment.value,
+            label: segment.label,
+            title: segment.label,
+            icon: <span className="inline-flex text-[15px]">{segment.icon}</span>,
+          }))}
+        />
         <span className="text-xs text-muted-foreground">
           Auto derives the control from the data type; choose a type to override it.
         </span>
       </div>
 
-      {enabled ? (
+      {enabled && (picksFromAList || supportsMultiple) ? (
         <div className={`grid gap-4 ${columns === 2 ? "sm:grid-cols-2" : ""}`}>
-          <EditorField
-            label="Backend field"
-            icon={<UiDatabase />}
-            help="The indexed field for a document store, or the result column for SQL; blank infers it from the column."
-          >
-            <input
-              aria-label="Backend field"
-              value={filter.field ?? ""}
-              className={inputClassName}
-              placeholder={field.source || field.name}
-              onChange={(event) =>
-                set({ field: event.target.value || undefined })
-              }
-            />
-          </EditorField>
           {picksFromAList ? (
             <>
-              <div className={wide}>
+              <div className={`grid gap-1.5 ${wide}`}>
+                <span className="text-sm font-medium">Values from</span>
+                <SegmentedControl<ValuesMode | "typed">
+                  aria-label="Values from"
+                  size="sm"
+                  // "typed" matches no segment: lookup is off and nothing is
+                  // listed, which is neither mode, so none is selected for it.
+                  value={mode ?? "typed"}
+                  onChange={(target) => {
+                    if (target !== "typed") selectMode(target);
+                  }}
+                  options={VALUES_SEGMENTS}
+                />
+                {mode === undefined ? (
+                  <span className="text-xs text-muted-foreground">
+                    Values are typed rather than picked (lookup is off). Choose
+                    Lookup or Static list.
+                  </span>
+                ) : null}
+              </div>
+              {mode === "static" ? (
+                <div className={wide}>
+                  <EditorField
+                    label="Values"
+                    icon={<UiListDashes />}
+                    help="Comma-separated values the control offers; the backend is not asked."
+                  >
+                    <input
+                      aria-label="Values"
+                      value={(filter.options ?? []).join(", ")}
+                      className={inputClassName}
+                      placeholder="prod, staging, dev"
+                      onChange={(event) => {
+                        remember({ chosen: "static" });
+                        set({ options: parseFilterOptions(event.target.value) });
+                      }}
+                    />
+                  </EditorField>
+                </div>
+              ) : null}
+              {mode === "lookup" ? (
                 <EditorField
-                  label="Values"
-                  icon={<UiListDashes />}
-                  help="Comma-separated values to offer instead of asking the backend; leave blank to enumerate from the data."
+                  label="Values offered"
+                  icon={<UiListOrdered />}
+                  help={`How many distinct values the control lists before the rest have to be typed. Blank uses ${PROFILE_FILTER_DEFAULT_LIMIT}.`}
                 >
                   <input
-                    aria-label="Values"
-                    value={(filter.options ?? []).join(", ")}
+                    aria-label="Values offered"
+                    type="number"
+                    min={1}
+                    max={PROFILE_FILTER_MAX_LIMIT}
+                    value={filter.limit ?? ""}
                     className={inputClassName}
-                    placeholder="Ask the backend"
+                    placeholder={String(PROFILE_FILTER_DEFAULT_LIMIT)}
                     onChange={(event) =>
-                      set({ options: parseFilterOptions(event.target.value) })
+                      set({
+                        limit: event.target.value
+                          ? Number(event.target.value)
+                          : undefined,
+                      })
                     }
                   />
                 </EditorField>
-              </div>
-              <label className="flex items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={looksUp}
-                  disabled={enumerated}
-                  onChange={(event) => set({ lookup: event.target.checked })}
-                />
-                <span
-                  className={enumerated ? "text-muted-foreground" : undefined}
-                >
-                  {enumerated
-                    ? "Values are listed above"
-                    : "Look values up from the data"}
-                </span>
-              </label>
-              <EditorField
-                label="Values offered"
-                icon={<UiListOrdered />}
-                help={`How many distinct values the control lists before the rest have to be typed. Blank uses ${PROFILE_FILTER_DEFAULT_LIMIT}.`}
-              >
-                <input
-                  aria-label="Values offered"
-                  type="number"
-                  min={1}
-                  max={PROFILE_FILTER_MAX_LIMIT}
-                  value={filter.limit ?? ""}
-                  disabled={!looksUp}
-                  className={inputClassName}
-                  placeholder={String(PROFILE_FILTER_DEFAULT_LIMIT)}
-                  onChange={(event) =>
-                    set({
-                      limit: event.target.value
-                        ? Number(event.target.value)
-                        : undefined,
-                    })
-                  }
-                />
-              </EditorField>
+              ) : null}
             </>
           ) : null}
           {supportsMultiple ? (
@@ -200,6 +228,7 @@ export function ProfileFieldFilterEditor({
           ) : null}
         </div>
       ) : null}
+      <ProfileFieldFilterPreview field={field} />
     </section>
   );
 }
