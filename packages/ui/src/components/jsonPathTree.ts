@@ -155,6 +155,12 @@ export interface LazyJSONPathTree {
   /** Children already materialised, or undefined while the branch is unopened. */
   getChildren: (node: JSONPathNode) => JSONPathNode[] | undefined;
   hasMoreChildren: (node: JSONPathNode) => boolean;
+  /**
+   * Whether the node has children at all, loaded or not — an object or array
+   * with entries, or a string that decodes to one. `hasMoreChildren` is false
+   * once a branch has loaded; a caller drawing its own expander needs this.
+   */
+  expandable: (node: JSONPathNode) => boolean;
   loadChildren: (node: JSONPathNode) => Promise<JSONPathNode[]>;
   /**
    * Materialise the branch a literal expression addresses and return its node,
@@ -301,6 +307,7 @@ export function createLazyJSONPathTree(
     roots: json === undefined ? [] : [rootNode],
     getChildren: (node) => node.children,
     hasMoreChildren: (node) => node.children === undefined && expandable(node),
+    expandable,
     loadChildren: (parent) => Promise.resolve(materializeChildren(parent)),
     materializePath: (expression) => {
       const segments = literalSegments(expression);

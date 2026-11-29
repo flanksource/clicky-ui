@@ -1,3 +1,4 @@
+import type { JSONPathNode } from "../../components/jsonPathTree";
 import type { GomplateSpec } from "../lang/index.ts";
 import type { EvalLanguage } from "./languages.ts";
 
@@ -32,6 +33,16 @@ export interface PlaygroundSample {
   label: string;
   input: string;
 }
+
+/**
+ * A host's syntax for a path picked in the object graph.
+ *
+ * `segments` is the node's literal path; `node` is the tree node itself, for a
+ * host whose syntax depends on more than the segments — inside a JSON-encoded
+ * column the path restarts at its own root, and `node.origin` says where. Null
+ * means the node has no expression in the host's syntax.
+ */
+export type FormatPath = (segments: Array<string | number>, node: JSONPathNode) => string | null;
 
 /**
  * What the result is going into. The playground shows it beside the result and

@@ -7,6 +7,7 @@ import {
 } from "../../../components/jsonPathTree";
 import { ObjectGraph } from "../../../data/ObjectGraph";
 import { pathExpression } from "../../lang/index.ts";
+import type { FormatPath } from "../api.ts";
 import { toGraphNode } from "./graphNodes.ts";
 import type { GraphNode } from "./graphNodes.ts";
 
@@ -17,7 +18,7 @@ interface GraphPanelProps {
   languageId: string;
   /** Writes an expression at the source editor's cursor. */
   onInsert: (expression: string) => void;
-  formatPath?: (segments: Array<string | number>) => string | null;
+  formatPath?: FormatPath;
 }
 
 /**
@@ -46,7 +47,7 @@ export function GraphPanel({
   );
 
   const roots = useMemo(
-    () => (tree ? tree.roots.map(toGraphNode) : []),
+    () => (tree ? tree.roots.map((root) => toGraphNode(root, tree)) : []),
     [tree],
   );
 
@@ -66,7 +67,13 @@ export function GraphPanel({
       setNote("That row has no addressable path.");
       return;
     }
-    const expression = formatPath ? formatPath(segments) : pathExpression(languageId, segments);
+    const treeNode = node.metadata?.node;
+    if (formatPath && !treeNode) {
+      setNote("That row has no addressable path.");
+      return;
+    }
+    const expression =
+      formatPath && treeNode ? formatPath(segments, treeNode) : pathExpression(languageId, segments);
     if (expression === null) {
       setNote(
         "A go template reaches a list element or a non-identifier key through `index`, " +
@@ -96,7 +103,7 @@ export function GraphPanel({
           loadChildren={async (node) => {
             const source = node.metadata?.node as JSONPathNode | undefined;
             if (!source) return [];
-            return (await tree.loadChildren(source)).map(toGraphNode);
+            return (await tree.loadChildren(source)).map((child) => toGraphNode(child, tree));
           }}
           empty="The document is empty."
         />

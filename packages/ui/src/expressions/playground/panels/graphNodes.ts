@@ -1,6 +1,7 @@
 import {
   literalSegments,
   type JSONPathNode,
+  type LazyJSONPathTree,
 } from "../../../components/jsonPathTree";
 import type { ObjectGraphNode } from "../../../data/ObjectGraph";
 import { kindOf } from "../../lang/index.ts";
@@ -18,8 +19,12 @@ export interface GraphNode extends ObjectGraphNode {
  * path instead. And `kind` is structural — object, array, scalar — so a scalar's
  * own type is read from the value: `string` against `number` is the distinction
  * that decides whether an expression needs quotes.
+ *
+ * Whether a node opens is the tree's call, not the node's kind: a string that
+ * holds JSON is a scalar to look at and a document to walk, and providers keep
+ * their most interesting fields in exactly such a column.
  */
-export function toGraphNode(node: JSONPathNode): GraphNode {
+export function toGraphNode(node: JSONPathNode, tree: Pick<LazyJSONPathTree, "expandable">): GraphNode {
   const container = node.kind === "object" || node.kind === "array";
   const scalar = node.kind === "scalar";
   // Keys are omitted rather than set to undefined: `exactOptionalPropertyTypes`
@@ -32,7 +37,7 @@ export function toGraphNode(node: JSONPathNode): GraphNode {
     ...(scalar || container ? { type: kindOf(node.value) } : {}),
     ...(scalar ? { value: scalarValue(node.value) } : {}),
     ...(scalar ? {} : { raw: node.summary }),
-    expandable: container && node.childCount > 0,
+    expandable: tree.expandable(node),
     metadata: { node },
   };
 }

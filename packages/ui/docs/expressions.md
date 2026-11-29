@@ -60,6 +60,13 @@ A host whose evaluation has side effects or a typed destination can also pass:
 - `expectation`: `{ options, rules, validate }`. The Result tab shows the allowed values and rules above the result, highlights the option the result names, and reports `validate`'s issues or **Valid**.
 - `samples`: with two or more, the Result tab offers **All samples**. It evaluates the expression against each sample one after another, lists the outcome of each (valid / empty / invalid / failed), and **Next failure** steps through the broken ones.
 
+A host that evaluates on its own engine rather than gomplate's handler passes `evaluate`, `spec` and `examples` (so it makes no `/eval`, `/spec` or `/examples` request), plus:
+
+- `formatPath(segments, node)`: the host's syntax for a path picked in the Object graph. `node` is the tree node itself, for a syntax that depends on more than the segments — inside a JSON-encoded column the path restarts at its own root and `node.origin` says where. Return `null` for a node with no expression.
+- `pathInsertion`: `caret` (default) writes a picked path at the cursor; `replace` overwrites the expression, for a language whose expression is a path.
+
+clicky-ui's profile editor does exactly this for its CEL and JSONPath testers (`CelTestButton`, `JSONPathField`'s playground): one language each, evaluated by the profile service, with the sampled rows as `samples`. The editors are Monaco, loaded lazily the first time a tester opens, so the host must wrap the app in `MonacoProvider` (Monaco is an optional peer dependency).
+
 It talks to the Go handler in [`gomplate/playground`](https://github.com/flanksource/gomplate/tree/main/playground), which a host mounts with its own CEL options, template functions and sample documents. **That handler carries no authorization**: mount it behind the same authorization as any other query endpoint.
 
 ## `src/expressions/lang` is generated — do not edit it
