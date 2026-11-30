@@ -83,6 +83,7 @@ export { OtelTraceTable, type OtelTraceTableProps, type OtelOpenTrace } from "./
 export { profileSpans } from "./otel/profile-spans";
 export { profileListingSort, profileTraceListing } from "./otel/profile-listing";
 export { searchParams as otelSearchParams, readSearchValues as readOtelSearchValues } from "./otel/api";
+export { browserHref as otelBrowserHref, readBrowserLocation as readOtelBrowserLocation } from "./otel/browser-state";
 export { durationOf as otelDurationOf } from "./otel/query";
 export type { Span as OtelSpan, Summary as OtelSummary, SearchForm as OtelSearchForm } from "./otel/api";
 export type { Trace as OtelTrace, SearchValues as OtelSearchValues, SearchResult as OtelSearchResult, Source as OtelSource } from "./otel/api";

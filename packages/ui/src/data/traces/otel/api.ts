@@ -23,6 +23,8 @@ export type Summary = {
   spanCount: number;
   errors: number;
   services: string[];
+  /** The AI conversation (gen_ai.conversation.id) the trace runs in, if any. */
+  session?: string;
 };
 export interface Trace {
   summary: Summary;

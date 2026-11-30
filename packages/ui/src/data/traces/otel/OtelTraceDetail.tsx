@@ -413,21 +413,21 @@ function SpanDetail({ index, span, host, onSelect }: { index: TraceIndex; span: 
       {c === "agent" && <AgentCard index={index} span={span} />}
       {c === "llm" && <LlmCard span={span} />}
       {c === "db" && <DbCard span={span} />}
-      <SpanProperties key={span.spanId} span={span} attributesOpen={c === "other"} />
+      <SpanProperties key={span.spanId} span={span} />
     </div>
   );
 }
 
 const SPAN_VALUE_ACTIONS = [copyPropertyAction()];
 
-/** One properties table whose section rows (attributes, resource, OTLP metadata) expand in place. */
-function SpanProperties({ span, attributesOpen }: { span: Span; attributesOpen: boolean }) {
-  const [open, setOpen] = useState(() => new Set(attributesOpen ? ["Attributes"] : []));
+/** One properties table whose section rows (attributes, resource, OTLP metadata) start expanded and collapse in place. */
+function SpanProperties({ span }: { span: Span }) {
   const sections = [
     { title: "Attributes", values: span.attributes ?? {} },
     { title: "Resource", values: span.resource ?? {} },
     ...(span.otlp ? [{ title: "OpenTelemetry metadata", values: span.otlp }] : []),
   ];
+  const [open, setOpen] = useState(() => new Set(sections.map(section => section.title)));
   const toggle = (title: string) => setOpen(previous => {
     const next = new Set(previous);
     if (!next.delete(title)) next.add(title);

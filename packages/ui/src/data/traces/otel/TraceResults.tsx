@@ -1,6 +1,7 @@
 import { ago, niceStep } from "./result-model";
 import { Badge } from "../../Badge";
 import { DataTable, type DataTableColumn, type DataTableProps } from "../../DataTable";
+import type { DataTableGrouping } from "../../DataTable.grouping";
 import { duration, type SearchResult, type Summary } from "./api";
 import { shortOperation } from "./query";
 
@@ -67,6 +68,26 @@ export function Scatter({ traces, onOpen }: { traces: Summary[]; onOpen: (id: st
   );
 }
 
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** One AI session's calls together under the session, and every other trace under one header. */
+const sessionGrouping: DataTableGrouping<Summary> = {
+  getGroupKey: trace => trace.session ?? "",
+  getGroupLabel: session => session
+    ? <span title={session}>AI session <code className="text-xs">{session.slice(0, 8)}</code></span>
+    : "Outside AI sessions",
+  getGroupMeta: (session, traces) => {
+    if (!session) return plural(traces.length, "trace", "traces");
+    const errors = traces.reduce((total, trace) => total + trace.errors, 0);
+    return [
+      plural(traces.length, "AI call", "AI calls"),
+      duration(traces.reduce((total, trace) => total + trace.durationMs, 0)),
+      ...(errors > 0 ? [plural(errors, "error", "errors")] : []),
+    ].join(" · ");
+  },
+  metaAlign: "start",
+};
+
 /** The traces, newest first: what ran, when, how long against the slowest, and its span count. */
 export function ResultTable({ traces, href, onOpen, now, tableProps = {} }: { traces: Summary[]; href: (id: string) => string; onOpen: (id: string) => void; now: number; tableProps?: Pick<DataTableProps<Summary>, "externalFilters" | "externalSearch" | "externalTimeRange" | "pagination" | "infinite" | "loading"> }) {
   const slowest = Math.max(1, ...traces.map(trace => trace.durationMs));
@@ -105,9 +126,10 @@ export function ResultTable({ traces, href, onOpen, now, tableProps = {} }: { tr
     { key: "spanCount", label: "Spans", align: "right" },
   ];
   return (
-    <div className="flex h-[28rem] min-h-0 flex-col">
+    <div className="flex min-h-[28rem] min-w-0 flex-1 flex-col">
       <DataTable
         {...tableProps}
+        {...(traces.some(trace => trace.session) ? { grouping: sessionGrouping } : {})}
         data={traces}
         columns={columns}
         getRowId={trace => trace.traceId}
