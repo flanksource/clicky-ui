@@ -1,6 +1,7 @@
 import type { FilterBarMultiFilterMode } from "../components/filter-bar-field-utils";
 import {
   DURATION_SCALE_MS,
+  DURATION_STORAGE_UNITS,
   parseGoDurationMs,
   readDurationNumber,
 } from "../lib/duration";
@@ -191,12 +192,14 @@ export function parseDurationBoundsValue(
     ...(bounds.maxOperator ? { maxOperator: bounds.maxOperator } : {}),
   };
   if (bounds.min !== undefined) {
-    result.min = durationOperandInUnit(bounds.min, storageUnit);
-    result.minUnit = storageUnit;
+    const { value, unit } = durationOperand(bounds.min, storageUnit);
+    result.min = value;
+    result.minUnit = unit;
   }
   if (bounds.max !== undefined) {
-    result.max = durationOperandInUnit(bounds.max, storageUnit);
-    result.maxUnit = storageUnit;
+    const { value, unit } = durationOperand(bounds.max, storageUnit);
+    result.max = value;
+    result.maxUnit = unit;
   }
   return result;
 }
@@ -221,21 +224,31 @@ export function serializeDurationBoundsValue(
   });
 }
 
-function durationOperandInUnit(
+/**
+ * A bound as the control shows it. A bound written in one unit ("100ms") keeps
+ * that unit, so the control reads back what the user chose; the server converts
+ * it to the column's storage unit. A bare number is already in the storage
+ * unit, and a compound duration ("2m30s") has no single unit, so it is shown in
+ * the storage unit.
+ */
+function durationOperand(
   operand: string,
-  unit: DurationFilterUnit,
-): string {
+  storageUnit: DurationFilterUnit,
+): { value: string; unit: DurationFilterUnit } {
   const trimmed = operand.trim();
   const signed = trimmed[0] === "+" || trimmed[0] === "-";
   const sign = trimmed[0] === "-" ? -1 : 1;
   const unsigned = signed ? trimmed.slice(1) : trimmed;
 
-  // A bare number carries the caller's unit already.
-  if (readDurationNumber(unsigned, 0)?.next === unsigned.length) return trimmed;
+  const number = readDurationNumber(unsigned, 0);
+  if (number?.next === unsigned.length) return { value: trimmed, unit: storageUnit };
+  const written = number ? unsigned.slice(number.next).replace(/^[µμ]s$/, "us") : "";
+  if (number && (DURATION_STORAGE_UNITS as readonly string[]).includes(written))
+    return { value: trimmed.slice(0, trimmed.length - (unsigned.length - number.next)), unit: written as DurationFilterUnit };
 
   const totalMs = parseGoDurationMs(unsigned);
   if (totalMs === null) throw new Error(`Invalid duration bound ${operand}`);
-  return formatDurationNumber((sign * totalMs) / DURATION_SCALE_MS[unit]);
+  return { value: formatDurationNumber((sign * totalMs) / DURATION_SCALE_MS[storageUnit]), unit: storageUnit };
 }
 
 function formatDurationNumber(value: number): string {
