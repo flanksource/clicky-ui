@@ -36,17 +36,19 @@ it.each([
   expect(title).not.toHaveTextContent(new Date(traceExample.summary.startedAt).toLocaleString());
 });
 
-it("lists span attributes and resource as expandable sections of one properties table", () => {
+it("lists span attributes, resource and OTLP metadata as sections of one properties table, all expanded until collapsed", () => {
   const span = traceExample.spans.find(candidate => candidate.spanId === "orders")!;
-  const trace = { ...traceExample, spans: traceExample.spans.map(candidate => candidate === span ? { ...span, resource: { "service.name": "orders-api" } } : candidate) };
+  const trace = { ...traceExample, spans: traceExample.spans.map(candidate => candidate === span ? { ...span, resource: { "service.name": "orders-api" }, otlp: { "scope.name": "example-sdk" } } : candidate) };
   render(<OtelTraceDetail trace={trace} selectedSpanId="orders" onSelectSpan={() => undefined} />);
-  const resource = screen.getByRole("button", { name: "Resource" });
+  const sections = ["Attributes", "Resource", "OpenTelemetry metadata"].map(name => screen.getByRole("button", { name }));
+  expect(sections.map(section => section.getAttribute("aria-expanded"))).toEqual(["true", "true", "true"]);
+  expect(screen.getByText("orders-api")).toBeTruthy();
+  expect(screen.getByText("example-sdk")).toBeTruthy();
+  const resource = sections[1]!;
+  fireEvent.click(resource);
   expect(resource.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText("orders-api")).toBeNull();
-  fireEvent.click(resource);
-  expect(resource.getAttribute("aria-expanded")).toBe("true");
-  expect(screen.getByText("orders-api")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Attributes" }).closest("dl")).toBe(resource.closest("dl"));
+  expect(sections[0]!.closest("dl")).toBe(resource.closest("dl"));
 });
 
 it("gives every resource and attribute value its own copy button", () => {
@@ -56,7 +58,6 @@ it("gives every resource and attribute value its own copy button", () => {
   const resource = { "os.type": "linux" };
   const trace = { ...traceExample, spans: traceExample.spans.map(candidate => candidate === span ? { ...span, resource } : candidate) };
   render(<OtelTraceDetail trace={trace} selectedSpanId="orders" onSelectSpan={() => undefined} />);
-  fireEvent.click(screen.getByRole("button", { name: "Resource" }));
   fireEvent.click(screen.getByRole("button", { name: "Copy os.type" }));
   expect(writeText).toHaveBeenCalledWith(resource["os.type"]);
   vi.unstubAllGlobals();

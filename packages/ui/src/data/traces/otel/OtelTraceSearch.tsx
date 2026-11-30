@@ -29,7 +29,7 @@ export function OtelTraceSearch({ value, result, sources, runs = [], loading = f
     return () => clearInterval(timer);
   }, [loading]);
   const limit = value.limit || DEFAULT_LIMIT;
-  return <section className="flex min-h-0 min-w-0 flex-col gap-3">
+  return <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
     <form className="flex flex-wrap items-center justify-between gap-2" onSubmit={event => {
       event.preventDefault();
       if (!/^(?:[a-f0-9]{16}|[a-f0-9]{32})$/i.test(jump.trim())) return setNotice("A trace ID is 16 or 32 hex characters.");
@@ -47,7 +47,7 @@ export function OtelTraceSearch({ value, result, sources, runs = [], loading = f
     {cancelled && !loading && <p role="status">Search cancelled. Any results shown are from the previous search. <Button size="sm" variant="outline" onClick={onRetry}>Search again</Button></p>}
     {error && result && <p role="status">Showing results from the previous search.</p>}
     {error && <div role="alert">{error} <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button></div>}
-    {result && <div aria-busy={loading} className="min-h-0 min-w-0 space-y-3">
+    {result && <div aria-busy={loading} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       <ResultSummary result={result} />
       {result.traces.length > 0 && <Scatter traces={result.traces} onOpen={onOpen} />}
       <ResultTable traces={result.traces} href={href} onOpen={onOpen} now={Date.now()} tableProps={{
