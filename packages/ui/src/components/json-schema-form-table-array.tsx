@@ -125,10 +125,17 @@ export function TableArray({
         )
       : null;
     if (!nodes) return <span data-jsf-cell-placeholder aria-hidden="true" className={cn("block", controlMinHeightClass[ctx.size])} />;
-    return ctx.presentation ? (
+    // A value cell wraps instead of holding a control's fixed height, so a long
+    // message, id or timestamp neither spills out of its row nor stretches the
+    // table past its container; in a read-only table a long value is capped in
+    // width and clamped to three lines, its full text on hover (the value's title).
+    const valueCell = valueCells || prop?.readOnly === true;
+    return ctx.presentation || valueCell ? (
       <div
+        data-jsf-value-cell=""
         className={cn(
           "flex min-w-0 items-center [overflow-wrap:anywhere] [&_span[data-jsf-readonly]]:h-auto [&_span[data-jsf-readonly]]:min-w-0",
+          valueCell && "max-w-[32rem] [&_span[data-jsf-readonly]]:line-clamp-3",
           controlMinHeightClass[ctx.size],
         )}
       >
@@ -198,7 +205,7 @@ export function TableArray({
               )}
             >
               {columns.map(([col]) => (
-                <td key={col} className={cn("px-2 py-1", !ctx.presentation && !readOnly && "min-w-40")}>
+                <td key={col} className={cn("px-2 py-1", !ctx.presentation && !readOnly && "min-w-40", valueCells && "min-w-20")}>
                   {cell(row, i, col)}
                 </td>
               ))}

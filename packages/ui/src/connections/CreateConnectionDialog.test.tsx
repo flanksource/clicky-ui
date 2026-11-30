@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JsonSchemaObject } from "../components/json-schema-form-types";
 import { connectionSchemaFixture } from "../test/connections.test-utils";
 import { CreateConnectionDialog, type CreateConnectionDialogProps } from "./CreateConnectionDialog";
 
@@ -16,7 +17,7 @@ let requests: string[] = [];
 let posted: unknown;
 
 // The commons-db connections service, answered at the network boundary.
-function mockService(created: unknown = CREATED) {
+function mockService(created: unknown = CREATED, schema: unknown = connectionSchemaFixture) {
   requests = [];
   posted = undefined;
   vi.stubGlobal(
@@ -25,7 +26,7 @@ function mockService(created: unknown = CREATED) {
       const url = String(input);
       const key = `${(init?.method ?? "GET").toUpperCase()} ${url}`;
       requests.push(key);
-      if (key === `GET ${API_BASE}/connection`) return json(connectionSchemaFixture, "application/schema+json");
+      if (key === `GET ${API_BASE}/connection`) return json(schema, "application/schema+json");
       if (key === `POST ${API_BASE}/connection`) {
         posted = JSON.parse(String(init?.body));
         return json(created);
@@ -72,6 +73,29 @@ describe("CreateConnectionDialog", () => {
     expect(requests).toContain(`POST ${API_BASE}/connection`);
   });
 
+  it("edits kubeconfig and kubecontext as a row of the form, as the connections page's add form does", async () => {
+    // commons-db's schema adds both to every type's properties (query/schema addKubernetesSelection).
+    const withKubernetes = structuredClone(connectionSchemaFixture);
+    const postgres = (withKubernetes.allOf as Array<{ then: JsonSchemaObject }>)[0]!.then;
+    postgres.properties!.properties = {
+      type: "object",
+      title: "Properties",
+      properties: {
+        kubeconfig: { type: "string", title: "Kubeconfig file", "x-clicky-component": "k8s-kubeconfig-selector", "x-clicky-order": -2 },
+        kubecontext: { type: "string", title: "Kubecontext", "x-clicky-component": "k8s-context-selector", "x-clicky-order": -1 },
+      },
+    };
+    mockService(CREATED, withKubernetes);
+    renderDialog();
+
+    const dialog = await screen.findByRole("dialog", { name: /New Postgres connection/ });
+    const context = await within(dialog).findByRole("combobox", { name: "Kubecontext" });
+    const kubeconfig = within(dialog).getByRole("textbox", { name: "Kubeconfig file" });
+    expect(context.closest("[data-slot=modal-body]")).not.toBeNull();
+    expect(kubeconfig.closest("[data-slot=modal-body]")).not.toBeNull();
+    expect(within(dialog.querySelector("h2")!).queryByText("kind-dev")).toBeNull();
+  });
+
   it("names a connection without a namespace by its bare ref", async () => {
     mockService({ id: "c-2", name: "scratch", type: "postgres" });
     const { onCreated } = renderDialog({ initialValue: { name: "scratch", url: DRAFT.url } });
@@ -87,14 +111,6 @@ describe("CreateConnectionDialog", () => {
     await within(dialog).findByRole("button", { name: "Create and select" });
 
     expect(within(dialog).queryByText("Type")).toBeNull();
-  });
-
-  it("puts the Kubernetes context in the title instead of the form", async () => {
-    renderDialog();
-
-    const dialog = await screen.findByRole("dialog", { name: /New Postgres connection/ });
-
-    expect(await within(dialog).findByText("kind-dev")).toBeInTheDocument();
   });
 
   it("refuses to create a name and namespace the picker already lists", async () => {

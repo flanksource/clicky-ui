@@ -5,7 +5,6 @@ import { Modal } from "../overlay/Modal";
 import { createOperationsApiClient } from "../rpc/apiClient";
 import type { ExecutionResponse } from "../rpc/types";
 import { ConnectionFormDialog } from "./ConnectionFormDialog";
-import { ConnectionKubernetesContext } from "./ConnectionKubernetesContext";
 import { CONNECTION_ERROR_BOX, useConnectionFormExtensions, useConnectionSchema } from "./connectionFormSupport";
 import { createConnectionAction } from "./connectionsPageModel";
 import { fetchConnectionJson, type ConnectionJsonFetcher } from "./connectionSchemaFormExtensions";
@@ -32,7 +31,8 @@ export type CreateConnectionDialogProps = {
  * Creates a connection without leaving the form that needs one: the schema form
  * the service serves on `GET {apiBase}/connection`, POSTed to `{apiBase}/connection`.
  * With `type` the form opens on that type's branch with the type fixed; the
- * Kubernetes context sits in the header. Needs a react-query QueryClientProvider.
+ * kubeconfig and kubecontext are a row of the form, as in ConnectionsPage. Needs
+ * a react-query QueryClientProvider.
  */
 export function CreateConnectionDialog({
   apiBase,
@@ -45,11 +45,11 @@ export function CreateConnectionDialog({
 }: CreateConnectionDialogProps) {
   const client = useMemo(() => createOperationsApiClient({ baseUrl: apiBase }), [apiBase]);
   const schema = useConnectionSchema(client);
+  // Kubeconfig and kubecontext render as a form row, as ConnectionsPage's add form does.
   const { extensions, error: extensionsError } = useConnectionFormExtensions({
     apiBase,
     schema: schema.data,
     fetcher,
-    kubernetes: "external",
   });
   const meta = useMemo(() => (schema.data ? connectionTypeMeta(schema.data) : undefined), [schema.data]);
   const start = useMemo(() => ({ ...(type ? { type } : {}), ...initialValue }), [type, initialValue]);
@@ -100,17 +100,12 @@ export function CreateConnectionDialog({
       {...(type ? { hiddenKeys: ["type"] } : {})}
       submitBlocker={submitBlocker}
       footerActions={({ value, canSubmit }) => <ConnectionTestButton apiBase={apiBase} value={value} canSubmit={canSubmit} />}
-      title={({ value, onValueChange }) => {
+      title={({ value }) => {
         const chosen = typeof value?.type === "string" && value.type ? value.type : undefined;
         return (
           <span className="flex items-center gap-2">
             {chosen && <Icon name={meta?.icons[chosen] ?? chosen} className="text-base" />}
             {chosen ? `New ${connectionTypeLabel(chosen, meta?.labels)} connection` : "New connection"}
-            {chosen && value && onValueChange && (
-              <span className="ml-auto text-sm font-normal">
-                <ConnectionKubernetesContext rootValue={value} onRootChange={onValueChange} apiBase={apiBase} fetcher={fetcher} />
-              </span>
-            )}
           </span>
         );
       }}
