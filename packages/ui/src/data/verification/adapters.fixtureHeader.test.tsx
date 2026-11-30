@@ -1,18 +1,21 @@
 // The fixture step header, failure callout and wait conditions, rendered through
 // the detail panel the way a host shows a gavel fixture node.
 
-import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
+  createTestRunnerRegistry,
   emptyTestFilters,
   TestDetailPanel,
   TestRunnerProvider,
   type Test,
+  type TestNodeAdapter,
   type TestRunnerContext,
 } from "../test-runner";
 import { verificationAdapters } from "./adapters";
 
-function renderDetail(selected: Test) {
+/** Renders `selected` in the detail panel, with a host's `extra` adapters registered ahead of the verification ones. */
+function renderDetail(selected: Test, extra: TestNodeAdapter[] = []) {
   const context: TestRunnerContext = {
     tests: [selected],
     selected,
@@ -20,7 +23,7 @@ function renderDetail(selected: Test) {
     filters: emptyTestFilters(),
     expandAll: null,
     busy: {},
-    adapters: verificationAdapters(),
+    adapters: createTestRunnerRegistry([...extra, ...verificationAdapters().adapters]),
     onSelect: () => {},
     onFiltersChange: () => {},
     onExpandAllChange: () => {},
@@ -33,6 +36,13 @@ function renderDetail(selected: Test) {
 }
 
 const query = <T extends Element>(selector: string) => document.querySelector<T>(selector);
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+afterEach(() => {
+  if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+  else Reflect.deleteProperty(navigator, "clipboard");
+});
 
 const ORIGIN = {
   file: "pr/ui/testdata/todo-lifecycle/codex.fixture.yaml",
@@ -143,19 +153,43 @@ describe("fixture failed wait", () => {
     expect(within(query("[data-expectation]")!).getByText("until")).toBeInTheDocument();
   });
 
-  it("shows the cause in a red callout, once, with the condition line after it", () => {
+  it("shows the cause as error details, once, with the condition line after it", () => {
     renderDetail(failedWait());
     const callout = query("[data-failure-callout]")!;
-    expect(callout).toHaveClass("whitespace-pre-wrap", "border-red-500/60");
+    expect(callout.querySelector("[data-error-details]")).not.toBeNull();
+    expect(within(callout).getByText("Step failed")).toBeInTheDocument();
     expect(callout.textContent?.match(/aimock: no scenario rule matched/g)).toHaveLength(1);
     expect(callout.textContent?.indexOf("aimock")).toBeLessThan(callout.textContent!.indexOf("wait failWhen"));
   });
 
   it("leads with the wait cause when the message holds only the condition line", () => {
     renderDetail(failedWait({ message: CONDITION }));
-    const callout = query("[data-failure-callout]")!;
-    expect(callout.children[0]).toHaveTextContent("aimock: no scenario rule matched");
-    expect(callout.children[1]).toHaveTextContent(CONDITION);
+    const message = within(query("[data-failure-callout]")!).getByText(/aimock: no scenario rule matched/);
+    expect(message.textContent).toBe(`${CAUSE}\n${CONDITION}`);
+  });
+
+  it("copies the failure with the places on disk a host's adapter names", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const runFile = "/repo/.gavel/run-2026-11-30T12-57-23Z.json";
+    const store = { label: "Record store d365", value: "/repo/.gavel/records/d365.db" };
+    renderDetail(failedWait({ message: CONDITION }), [{ id: "host-references", match: () => true, copy: () => ({ source: runFile, references: [store] }) }]);
+    const callout = within(query("[data-failure-callout]")!);
+    expect(callout.getByText("More details")).toBeInTheDocument();
+    fireEvent.click(callout.getByRole("button", { name: "Copy error details" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(writeText.mock.calls[0]![0]).toContain(["Context:", `Full results: ${runFile}`, `${store.label}: ${store.value}`].join("\n"));
+  });
+
+  it("copies the failure with its Copy button and offers no empty expander", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderDetail(failedWait({ message: CONDITION }));
+    const callout = within(query("[data-failure-callout]")!);
+    expect(callout.queryByText("More details")).toBeNull();
+    fireEvent.click(callout.getByRole("button", { name: "Copy error details" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(writeText.mock.calls[0]![0]).toMatch(new RegExp(`^Step failed: ${escapeRegExp(CAUSE)}\\n${escapeRegExp(CONDITION)}\\n`));
   });
 
   it("marks failWhen as the deciding condition and drops the one-line JSON output", () => {

@@ -68,6 +68,30 @@ describe("verificationAdapters: fixture/CEL detail", () => {
     });
   });
 
+  it("leaves out the CEL vars a tab shows: outputs (Outputs tab) and stdout/stderr (Stdout tab)", () => {
+    const expression = "json.failed == 0 && json.successful == approval.resendCount";
+    const cel_vars = { json: { failed: 0, successful: 1 }, approval: { resendCount: 26 }, exitCode: 0, outputs: { json: { failed: 0 } }, stdout: "sent 1", stderr: "" };
+    renderDetail({
+      name: "send",
+      failed: true,
+      stdout: "sent 1",
+      context: { cel_expression: expression, cel_vars },
+      detail: { step: { id: "send", kind: "exec" }, outputs: { json: { failed: 0 } } },
+    });
+    expect(Object.keys(expectationRows())).toEqual(["expression", "json", "approval", "exitCode"]);
+    expect(screen.getByRole("tab", { name: "Outputs" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Stdout" })).toBeInTheDocument();
+  });
+
+  it("keeps outputs and stdout as CEL vars when no tab shows them", () => {
+    renderDetail({
+      name: "send",
+      failed: true,
+      context: { cel_expression: "outputs.ok", cel_vars: { outputs: { ok: false }, stdout: "" } },
+    });
+    expect(Object.keys(expectationRows())).toEqual(["expression", "outputs", "stdout"]);
+  });
+
   it("renders a structured CEL var (a recorder summary) as a tree, not one JSON line", () => {
     const http = { entries: 4, statuses: { "500": 1 } };
     renderDetail({
