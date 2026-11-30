@@ -567,7 +567,7 @@ export {
   type TaskRunsQueryKeyOptions,
 } from "./data/task-query-keys";
 export { TaskManagerButton, type TaskManagerButtonProps } from "./data/TaskManagerButton";
-export { PromptDialog, type PromptDialogProps } from "./data/PromptDialog";
+export { PromptDialog, type PromptDialogProps, type PromptFormRenderer } from "./data/PromptDialog";
 export { PromptForm, type PromptFormProps } from "./data/PromptForm";
 export { PromptBanner, type PromptBannerProps } from "./data/PromptBanner";
 export { PromptIndicator, type PromptIndicatorProps } from "./data/PromptIndicator";

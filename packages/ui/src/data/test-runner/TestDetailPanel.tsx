@@ -92,16 +92,19 @@ const COPY_ICON = {
 } as const satisfies Record<CopyFlashState, unknown>;
 
 /**
- * "Copy details" split button: the primary action copies a Markdown brief of
- * the generic sections plus every matching adapter's `copy` sections; the menu
- * offers the node as JSON and the adapters' items, disabled with a reason when
- * they have nothing to copy. The label flips to "Copied" or "Copy failed".
+ * "Copy details" split button: the primary action copies a summarized Markdown
+ * brief of the generic sections plus every matching adapter's `copy` sections,
+ * each cut to a few lines with a pointer to the file on disk that has the rest;
+ * the menu offers the whole brief, the node as JSON and the adapters' items,
+ * disabled with a reason when they have nothing to copy. The label flips to
+ * "Copied" or "Copy failed".
  */
 function CopyDetailsButton({ node }: { node: Test }) {
   const runner = useTestRunner();
   const { state, copy } = useCopyFlash();
   const sections = useMemo(() => runner.adapters.resolveCopy(node, runner), [node, runner]);
   const items: DropdownMenuItem[] = [
+    { label: "Copy full details", icon: UiCopy, onSelect: () => copy(buildNodeBrief(node, sections, { full: true })) },
     { label: "Copy as JSON", icon: UiJson, onSelect: () => copy(buildNodeJson(node)) },
     ...sections.items.map((item) => copyMenuItem(item, copy)),
   ];
