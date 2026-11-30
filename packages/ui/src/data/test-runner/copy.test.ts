@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildNodeBrief, buildNodeJson, genericCopySections, mergeCopySections } from "./copy";
+import { BRIEF_LIMITS, buildNodeBrief, buildNodeJson, genericCopySections, mergeCopySections } from "./copy";
 import type { Test } from "./types";
 
 const ms = (n: number) => n * 1e6;
@@ -170,7 +170,61 @@ describe("mergeCopySections", () => {
         { label: "Copy command", value: "a" },
         { label: "Copy recording path", reason: "no file" },
       ],
+      references: [],
     });
+  });
+});
+
+describe("buildNodeBrief: summarized by default", () => {
+  const lines = (count: number, prefix: string) => Array.from({ length: count }, (_, i) => `${prefix} ${i + 1}`).join("\n");
+  const kept = BRIEF_LIMITS.lines;
+  const runResults = "/repo/.gavel/run-20261130-1.json";
+
+  it("keeps the tail of captured output and cites the run's results file for the rest", () => {
+    const brief = buildNodeBrief({ name: "seed", failed: true, work_dir: "/repo", stdout: lines(kept + 40, "out") }, { source: runResults });
+    expect(brief).toContain("- **Work dir:** /repo");
+    expect(brief).toContain(`- **Full results:** ${runResults}`);
+    expect(brief).not.toContain("out 40\n");
+    expect(brief).toContain(`out 41\n`);
+    expect(brief).toContain(`out ${kept + 40}\n`);
+    expect(brief).toContain(`_… 40 earlier lines omitted; full text in \`${runResults}\`_`);
+  });
+
+  it("keeps the head of an adapter section and cites the section's own file before the run's", () => {
+    const template = { title: "Template", lang: "sql", body: lines(kept + 5, "select"), source: "queries/report.sql" };
+    const brief = buildNodeBrief({ name: "report", failed: true }, { brief: [template], source: runResults });
+    expect(brief).toContain(`select ${kept}\n`);
+    expect(brief).not.toContain(`select ${kept + 1}`);
+    expect(brief).toContain("_… 5 more lines omitted; full text in `queries/report.sql`_");
+  });
+
+  it("shortens an overlong line and points to Copy full details when no file is known", () => {
+    const longLine = "x".repeat(BRIEF_LIMITS.lineChars + 50);
+    const brief = buildNodeBrief({ name: "outputs", failed: true }, { brief: [{ title: "Outputs", lang: "json", body: longLine }] });
+    expect(brief).toContain(`${"x".repeat(BRIEF_LIMITS.lineChars)}… (50 more chars)`);
+    expect(brief).toContain("_… long lines shortened; full text in Copy full details_");
+  });
+
+  it("leaves a section within the limits untouched, with no note", () => {
+    const brief = buildNodeBrief({ name: "ok", failed: true, stdout: lines(kept, "out") }, {});
+    expect(brief).toContain(lines(kept, "out"));
+    expect(brief).not.toContain("omitted");
+  });
+
+  it("lists the full results file and each reference on disk as facts, a reference named by two adapters once", () => {
+    const store = { label: "Record store d365", value: "/repo/.gavel/records/d365.db" };
+    const brief = buildNodeBrief({ name: "derived", failed: true }, mergeCopySections([{ source: runResults, references: [store] }, { references: [store] }]));
+    expect(brief.split("\n").filter((line) => line.startsWith("- **"))).toEqual([
+      "- **Result:** failed",
+      `- **Full results:** ${runResults}`,
+      `- **Record store d365:** ${store.value}`,
+    ]);
+  });
+
+  it("keeps every line when full", () => {
+    const brief = buildNodeBrief({ name: "seed", failed: true, stdout: lines(kept + 40, "out") }, { source: runResults }, { full: true });
+    expect(brief).toContain(lines(kept + 40, "out"));
+    expect(brief).not.toContain("omitted");
   });
 });
 

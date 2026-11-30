@@ -11,7 +11,7 @@
 import type { ReactNode } from "react";
 import type { Test } from "./types";
 import type { TestRunnerContext } from "./context";
-import { mergeCopySections, type CopySections } from "./copy";
+import { mergeCopySections, type CopySections, type MergedCopySections } from "./copy";
 import { testAttemptViews } from "./attempts";
 
 export type AdapterContext = {
@@ -165,7 +165,7 @@ export class TestNodeAdapterRegistry {
    * Merge `copy` sections from every matching adapter, de-duplicated by fact
    * label, section title and item label — the first contributor wins.
    */
-  resolveCopy(node: Test, runner: TestRunnerContext): Required<CopySections> {
+  resolveCopy(node: Test, runner: TestRunnerContext): MergedCopySections {
     const ctx: AdapterContext = { node, runner };
     return mergeCopySections(
       this.adapters.flatMap((a) => (a.copy && a.match(node, runner) ? [a.copy(ctx)] : [])),

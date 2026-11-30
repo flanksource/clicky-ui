@@ -16,6 +16,12 @@ export interface PromptSnapshot {
   title: string;
   description?: string;
   schema: JsonSchemaObject;
+  /** Page-runtime selector the prompt's form runs in: `clicky-ui` (stock), `facet`, `facet@1.2.0` or a folder. */
+  runtime?: string;
+  /** A custom TSX/MDX page (a key of `files`) that replaces the schema form and submits via `host.emit("submit", values)`. */
+  page?: string;
+  /** Source files for `page` and the schema's `x-clicky-extensions`, keyed by the path they are referenced by. */
+  files?: Record<string, string>;
   /** pending | answered | cancelled | expired */
   state: string;
   value?: Record<string, unknown>;

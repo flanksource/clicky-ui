@@ -44,10 +44,12 @@ export {
   buildBrief,
   buildNodeBrief,
   buildNodeJson,
+  copyReferences,
   type BriefFact,
   type BriefSection,
   type CopyItem,
   type CopySections,
+  type MergedCopySections,
 } from "./copy";
 
 export {
