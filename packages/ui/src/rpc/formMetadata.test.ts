@@ -723,6 +723,7 @@ describe("parametersToFormConfig — shape without live lookup data", () => {
 
   // OpenTelemetry span durations are stored in nanoseconds, so a profile over
   // spans declares ns — the unit FilterBar already offers for such a column.
+  // A compound duration has no single unit, so it is shown in the storage unit.
   it.each([
     ["ns", "5400000000000"],
     ["us", "5400000000"],
@@ -731,7 +732,7 @@ describe("parametersToFormConfig — shape without live lookup data", () => {
   ] as const)("accepts %s as a duration storage unit", (unit, min) => {
     const config = parametersToFormConfig(
       [shapeParam("elapsed", "elapsed")],
-      { elapsed: ">90m" },
+      { elapsed: ">1h30m" },
       () => {},
       { components: { elapsed: { type: "duration", unit } } },
     );
@@ -757,7 +758,10 @@ describe("parametersToFormConfig — shape without live lookup data", () => {
       () => {},
       { components: { elapsed: { type: "duration", unit: "ms", defaultOperator: ">" } } },
     );
-    expect(duration.filters[0]).toMatchObject({ kind: "duration", value: { max: "1000", maxOperator: "<=" } });
+    expect(duration.filters[0]).toMatchObject({
+      kind: "duration",
+      value: { max: "1", maxOperator: "<=", maxUnit: "s" },
+    });
   });
 
   it("prefers live options once the lookup resolves, without changing the control", () => {
