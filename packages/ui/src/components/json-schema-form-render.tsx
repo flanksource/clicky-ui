@@ -534,7 +534,9 @@ export function renderObjectFields(
   // each field spans `x-col-span` columns (object sections/table arrays span the
   // full row). Only takes effect in stacked mode — inline owns its 2-track grid.
   const columns = ctx.layout.mode !== "stacked" ? 1 : normalizeColumns(schema["x-columns"]);
-  const arrayEntries = entries.filter(([, prop]) => prop.type === "array");
+  // Only the arrays the form renders: a hidden key is no row of the form, so it
+  // must not push the rendered ones over the collapse threshold.
+  const arrayEntries = entries.filter(([key, prop]) => prop.type === "array" && !hidden.has(key));
   const addMenu = ctx.layout.emptyArrays === "add-menu";
   // Collapsing empty arrays is the built-in layouts' arrangement; a registered
   // layout engine owns its rows, so it is handed every array row instead.

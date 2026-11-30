@@ -39,6 +39,23 @@ describe("inferred keyed-array objects", () => {
     expect(screen.getAllByRole("button", { name: "Add item" })).toHaveLength(3);
   });
 
+  it("does not count a hidden key toward the arrays that collapse into an Add menu", () => {
+    // Four arrays, one hidden by the consumer: three are rendered, which is the
+    // ordinary form, so each keeps its own add button.
+    render(
+      <JsonSchemaForm
+        schema={keyedSchema(4)}
+        value={{}}
+        onChange={() => undefined}
+        hiddenKeys={["Partner"]}
+        showPreferencesMenu={false}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add item" })).toHaveLength(3);
+    expect(screen.queryByText("Partner clients")).not.toBeInTheDocument();
+  });
+
   it("hides four empty sections and offers their keys from one Add menu", () => {
     render(<Harness count={4} />);
     expect(screen.queryByRole("button", { name: "Add item" })).not.toBeInTheDocument();
