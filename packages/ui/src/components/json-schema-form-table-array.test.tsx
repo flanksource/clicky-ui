@@ -414,6 +414,32 @@ describe("JsonSchemaForm read-only table cells", () => {
     expect(cellHtml("Rate")).toBe(expected);
   });
 
+  it("wraps a read-only cell's long value, capped in width and clamped to three lines with its full text on hover", () => {
+    const error = "invalid_client, AADSTS7000215: Invalid client secret provided. ".repeat(4).trim();
+    render(
+      <JsonSchemaForm
+        schema={{
+          type: "object",
+          properties: {
+            candidates: {
+              type: "array",
+              "x-layout": "table",
+              readOnly: true,
+              items: { type: "object", properties: { suid: { type: "string", title: "SystemUniqueId" }, error: { type: "string", title: "Error" } } },
+            },
+          },
+        }}
+        value={{ candidates: [{ suid: "B700D588-56A6-4EF7-8488-ACA325B80881", error }] }}
+        onChange={vi.fn()}
+        showPreferencesMenu={false}
+      />,
+    );
+    const span = within(screen.getByRole("table")).getByTitle(error);
+    expect(span.closest("[data-jsf-value-cell]")?.className.split(" ")).toEqual(
+      expect.arrayContaining(["min-w-0", "[overflow-wrap:anywhere]", "[&_span[data-jsf-readonly]]:h-auto", "max-w-[32rem]", "[&_span[data-jsf-readonly]]:line-clamp-3"]),
+    );
+  });
+
   it("leaves the other columns editable when only one column is read-only", () => {
     renderRates(ratesSchema({ rate: { readOnly: true } }));
     const term = screen.getByDisplayValue(String(TERM));
