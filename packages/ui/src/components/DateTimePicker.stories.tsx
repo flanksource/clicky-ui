@@ -23,7 +23,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Text input paired with a hidden `datetime-local` picker, so it accepts both absolute timestamps (`2026-06-16T09:30`) and relative expressions (`now-1h`) while still offering a native calendar via the button. Controlled by string. For a unified API prefer `DateField` with `mode=\"datetime\"`.",
+          "Text input that accepts both absolute timestamps (`2026-06-16T09:30`) and relative expressions (`now-1h`), with a calendar button that opens an inline month calendar and time input (the same popover `dateMath` uses, without the shortcuts). Controlled by string. For a unified API prefer `DateField` with `mode=\"datetime\"`.",
       },
     },
   },
@@ -31,6 +31,8 @@ const meta = {
     value: { control: "text", description: "Absolute (YYYY-MM-DDTHH:mm) or relative (now-1h) string." },
     openButtonLabel: { control: "text" },
     disabled: { control: "boolean" },
+    dateMath: { control: "boolean", description: "Opt in to a date/time inputs plus shortcuts popover behind the calendar button and invalid-expression feedback." },
+    dateMathPresets: { control: "object", description: "Expressions offered in the date-math menu." },
     onChange: { control: false },
     prefix: { control: false },
     suffix: { control: false },
@@ -50,3 +52,6 @@ export const Default: Story = {};
 export const Relative: Story = { args: { value: "now-1h" } };
 
 export const Disabled: Story = { args: { disabled: true } };
+
+/** Opt-in `dateMath`: the calendar button opens date and time inputs on the left, date-math shortcuts on the right, and the resolved instant below. */
+export const DateMath: Story = { args: { dateMath: true, value: "now-1h" } };
