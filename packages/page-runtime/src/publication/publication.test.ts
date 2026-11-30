@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { publishPackage, runPackageBuild } from "./index.ts";
@@ -71,6 +72,16 @@ it.each(["fail", "interrupt"])("keeps the last successful publication when a bui
   await expect(runPackageBuild({ libraryDir: root, command: process.execPath, args: [fileURLToPath(new URL("./fixtures/build.mjs", import.meta.url)), mode] })).rejects.toThrow(/Package build failed/);
   expect(JSON.parse(await readFile(resolve(root, ".tmp/package-publications/current.json"), "utf8"))).toMatchObject({ build: first.build });
   expect(await publishPackage({ libraryDir: root })).toEqual(first);
+});
+
+it("reclaims a lock whose owning build process has exited", async () => {
+  const exited = spawn(process.execPath, ["-e", ""]);
+  await new Promise(done => exited.once("exit", done));
+  const lock = resolve(root, ".tmp/package-publications/build.lock");
+  await mkdir(lock, { recursive: true });
+  await writeFile(resolve(lock, "owner.json"), JSON.stringify({ pid: exited.pid, started: new Date().toISOString() }));
+  const outcomes = await Promise.all([1, 2].map(id => withPackageLock({ libraryDir: root, run: async () => id })));
+  expect({ outcomes, remaining: await readdir(resolve(root, ".tmp/package-publications")) }).toEqual({ outcomes: [1, 2], remaining: [] });
 });
 
 it("serializes concurrent builds and publications for the same package", async () => {
