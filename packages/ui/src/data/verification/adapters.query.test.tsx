@@ -177,6 +177,35 @@ describe("readQuery", () => {
     expect(readQuery({ query: record })).toEqual({ kind: "invalid", error });
   });
 
+  const baseSample = { sampledAt: "2026-11-09T10:00:10Z", engine: "sqlserver", sessionId: 57 };
+
+  it("keeps the SQL Server progress fields a sample reports", () => {
+    const result = readQuery({ query: { template: TEMPLATE, diagnose: [{ ...baseSample, percentComplete: 42.5, estimatedRemainingMs: 90_000 }] } });
+    expect(result).toEqual({ kind: "query", query: { template: TEMPLATE, diagnose: [{ ...baseSample, percentComplete: 42.5, estimatedRemainingMs: 90_000 }] } });
+  });
+
+  it("keeps every field of an opensearch session and sample, with no session id", () => {
+    const session = { engine: "opensearch", queryId: "commons-db-query-9f1c2d3e", server: "search-prod", database: "logs-2026" };
+    const sample = {
+      sampledAt: "2026-11-09T10:00:10Z", engine: "opensearch", state: "running", queryId: "commons-db-query-9f1c2d3e",
+      taskId: "nodeA:4121", node: "nodeA", action: "indices:data/read/search", description: "indices[logs-2026]",
+      startedAt: "2026-11-09T10:00:00Z", elapsedMs: 10_000, cancellable: true, cancelled: false, cpuMs: 2_500, memoryBytes: 4_194_304,
+      cluster: "search-prod", status: "yellow", activeShardsPercent: 98.5, unassignedShards: 2, relocatingShards: 1, pendingTasks: 4,
+      heapPercent: 62, cpuPercent: 35, searchActive: 3, searchQueue: 5, searchRejected: 7,
+      pages: 3, rowsRead: 3_000, totalHits: 12_000, totalRelation: "eq", percentComplete: 25,
+    };
+    expect(readQuery({ query: { template: TEMPLATE, session, diagnose: [sample] } })).toEqual({ kind: "query", query: { template: TEMPLATE, session, diagnose: [sample] } });
+  });
+
+  it.each([
+    [{ ...baseSample, cancellable: "yes" }, "detail.query.diagnose[0].cancellable must be a boolean"],
+    [{ ...baseSample, rowsRead: "3000" }, "detail.query.diagnose[0].rowsRead must be a number"],
+    [{ ...baseSample, status: 2 }, "detail.query.diagnose[0].status must be a string"],
+    [{ ...baseSample, percentComplete: "half" }, "detail.query.diagnose[0].percentComplete must be a number"],
+  ])("rejects the malformed sample %j: %s", (sample, error) => {
+    expect(readQuery({ query: { template: TEMPLATE, diagnose: [sample] } })).toEqual({ kind: "invalid", error });
+  });
+
   it("reads a node without detail.query as none, and a null params as absent", () => {
     expect(readQuery({ step: { id: "inspect", kind: "query" } })).toEqual({ kind: "none" });
     expect(readQuery({ query: { template: TEMPLATE, params: null } })).toEqual({ kind: "query", query: { template: TEMPLATE } });
