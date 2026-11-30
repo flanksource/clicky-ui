@@ -377,7 +377,17 @@ describe("TestDetailPanel: Copy details", () => {
     expect(buttonByText("Copied")).toBeUndefined();
   });
 
-  it("lists Copy as JSON then the adapters' items, an item without a value disabled with its reason", () => {
+  it("copies the whole brief, uncut, from Copy full details", async () => {
+    stubClipboard(true);
+    const noisy: Test = { ...migrateExec, stdout: Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n") };
+    renderDetail(noisy);
+    fireEvent.click(screen.getByLabelText("More copy options"));
+    await act(async () => { fireEvent.click(buttonByText("Copy full details")!); });
+    expect(writeText.mock.calls[0]![0]).toContain("line 1\n");
+    expect(writeText.mock.calls[0]![0]).not.toContain("omitted");
+  });
+
+  it("lists Copy full details, Copy as JSON, then the adapters' items, an item without a value disabled with its reason", () => {
     const registry = createTestRunnerRegistry([
       ...verificationAdapters().adapters,
       {
@@ -396,6 +406,7 @@ describe("TestDetailPanel: Copy details", () => {
       title: b.getAttribute("title"),
     }));
     expect(menuItems).toEqual([
+      { label: "Copy full details", disabled: false, title: null },
       { label: "Copy as JSON", disabled: false, title: null },
       { label: "Copy command", disabled: false, title: null },
       { label: "Copy recording path", disabled: true, title: "stored in a stream" },

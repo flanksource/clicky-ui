@@ -221,6 +221,8 @@ export type VerificationAdapterOptions = {
    * pending prompt belongs to the node and answers it (e.g. with PromptForm).
    */
   renderPendingPrompt?: (node: Test) => ReactNode;
+  /** Where the host serves a file a step attached (`detail.files[].path`), e.g. `/api/step-files?path=…`. */
+  fileUrl?: (path: string) => string;
 };
 
 // The attempt a step is waiting in: it carries the step's name and task id (the

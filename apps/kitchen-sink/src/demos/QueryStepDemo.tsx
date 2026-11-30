@@ -23,12 +23,32 @@ const sqlServerSamples = [0, 1, 2, 3, 4].map((n) =>
   sample(n, {
     engine: "sqlserver", sessionId: 57, state: "running", elapsedMs: 10_000 + n * 2_000, cpuMs: 4_000 + n * n * 600,
     logicalReads: 80_000 + n * 40_000, reads: 120 + n * 30, writes: 4, memoryBytes: 8 * 1024 * 1024,
+    percentComplete: 20 + n * 15, estimatedRemainingMs: (4 - n) * 15_000,
     ...(n === 4 ? { waitType: "LCK_M_S", waitMs: 1_800, waitResource: "KEY: 5:72057594038779904 (8194443284a0)", blockedBy: 61, blocked: true } : {}),
   }),
 );
 
 const postgresSamples = [0, 1, 2].map((n) =>
   sample(n, { engine: "postgres", sessionId: 4121, state: "active", elapsedMs: 10_000 + n * 2_000, waitType: "Timeout" }),
+);
+
+const SEARCH_QUERY_ID = "commons-db-query-9f1c2d3e-4a5b-6c7d-8e9f-0a1b2c3d4e5f";
+
+const searchSample = (n: number, overrides: Record<string, unknown> = {}) => ({
+  sampledAt: `2026-11-09T10:00:${String(10 + n * 2).padStart(2, "0")}Z`, engine: "opensearch", state: "running", queryId: SEARCH_QUERY_ID,
+  taskId: "node-a:48211", node: "node-a", action: "indices:data/read/search", description: "indices[logs-2026.11], search_type[QUERY_THEN_FETCH]",
+  startedAt: "2026-11-09T10:00:00Z", elapsedMs: 10_000 + n * 2_000, cancellable: true, cancelled: false,
+  cpuMs: 1_200 + n * 900, memoryBytes: 24 * 1024 * 1024 + n * 4 * 1024 * 1024,
+  cluster: "search-prod", status: "green", activeShardsPercent: 100, unassignedShards: 0, relocatingShards: 0, pendingTasks: 0,
+  heapPercent: 52 + n * 3, cpuPercent: 30 + n * 5, searchActive: 3, searchQueue: n, searchRejected: 0,
+  pages: n + 1, rowsRead: (n + 1) * 2_500, totalHits: 12_000, totalRelation: "eq", percentComplete: Math.round(((n + 1) * 2_500 * 100) / 12_000),
+  ...overrides,
+});
+
+const openSearchSamples = [0, 1, 2, 3].map((n) => searchSample(n));
+
+const openSearchLowerBoundSamples = [0, 1, 2].map((n) =>
+  searchSample(n, { totalHits: 10_000, totalRelation: "gte", percentComplete: undefined, rowsRead: (n + 1) * 5_000, pages: n + 1, status: "yellow", searchRejected: n === 2 ? 4 : 0 }),
 );
 
 function queryStep(name: string, record: Record<string, unknown>): Test {
@@ -45,7 +65,9 @@ function QueryStepPanel({ node }: { node: Test }) {
   };
   return (
     <TestRunnerProvider value={context}>
-      <TestDetailPanel />
+      <div className="h-[36rem]">
+        <TestDetailPanel />
+      </div>
     </TestRunnerProvider>
   );
 }
@@ -77,6 +99,32 @@ export function QueryStepDemo() {
             connection: { name: "lab", type: "postgres", host: "pg01.example.com", port: "5432", user: "reporter", database: "app" },
             session: { engine: "postgres", sessionId: 4121, server: "pg01" },
             diagnose: postgresSamples,
+          })}
+        />
+      </DemoSection>
+      <DemoSection
+        id="query-step-opensearch"
+        title="OpenSearch walk, exact total"
+        description="A scrolled search past autoDiagnose: a search id badge, the task's runtime, CPU and memory, cluster health, node heap and CPU, the search queue, and a progress bar of rows read against the total hits."
+      >
+        <QueryStepPanel
+          node={queryStep("scan-logs", {
+            connection: { name: "logs", type: "opensearch", host: "search.example.com", port: "9200", database: "logs-2026.11" },
+            session: { engine: "opensearch", queryId: SEARCH_QUERY_ID, server: "search-prod", database: "logs-2026.11" },
+            diagnose: openSearchSamples,
+          })}
+        />
+      </DemoSection>
+      <DemoSection
+        id="query-step-opensearch-lower-bound"
+        title="OpenSearch walk, unknown total"
+        description="The hit count is only a lower bound, so the bar is indeterminate and shows rows read; the cluster is yellow and searches are being rejected."
+      >
+        <QueryStepPanel
+          node={queryStep("scan-logs", {
+            connection: { name: "logs", type: "opensearch", host: "search.example.com", port: "9200", database: "logs-2026.11" },
+            session: { engine: "opensearch", queryId: SEARCH_QUERY_ID, server: "search-prod", database: "logs-2026.11" },
+            diagnose: openSearchLowerBoundSamples,
           })}
         />
       </DemoSection>
