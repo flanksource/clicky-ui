@@ -69,7 +69,8 @@ export function TestTreeNode({ node, selected }: { node: Test; selected: boolean
   const leadingAdapter = runner.adapters.resolveRowLeading(node, runner);
   const dur = node.duration || (hasChildren ? totalDuration(node) : 0);
   const live = !!node.running && !!node.started && !node.duration;
-  const canRerun = !!runner.onRerun && node.framework !== "task";
+  // A running row's trailing slot is its elapsed timer, not a rerun it cannot take yet.
+  const canRerun = !!runner.onRerun && node.framework !== "task" && !node.running;
   const canStop = !!runner.onStop && !!node.can_stop && !!node.task_id;
   const showMessage = status && (MESSAGE_STATUSES.has(status) || (node.framework === "task" && (status === "running" || status === "pending")));
   const message = showMessage ? (node.message ?? "").trim() : "";

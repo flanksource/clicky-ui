@@ -9,7 +9,7 @@ import type { Test } from "./types";
 const ROOT_CAUSE =
   "Please note that Policy Allocations cannot be copied from the configured source allocation. [linked activity 0ed0e177-90af-4399-822c-c2925bad7aac]";
 
-function renderRow(node: Test) {
+function renderRow(node: Test, onRerun?: (node: Test) => void) {
   return render(
     <TestRunnerProvider
       value={{
@@ -23,6 +23,7 @@ function renderRow(node: Test) {
         onSelect: () => {},
         onFiltersChange: () => {},
         onExpandAllChange: () => {},
+        ...(onRerun ? { onRerun } : {}),
       }}
     >
       <TestTreeNode node={node} selected={false} />
@@ -136,6 +137,18 @@ describe("TestTreeNode duration", () => {
       vi.advanceTimersByTime(2000);
     });
     expect(screen.getByText("7.0s")).toBeTruthy();
+  });
+
+  it("shows a running fixture step's timer where its rerun button would be", () => {
+    const onRerun = vi.fn();
+    const { container } = renderRow({ name: "sent", framework: "fixture", running: true, started: "2026-10-15T07:00:02Z" } as Test, onRerun);
+    expect(screen.queryByRole("button", { name: "Rerun" })).toBeNull();
+    expect(container.lastElementChild?.textContent).toBe("3.0s");
+  });
+
+  it("offers rerun once the step finished", () => {
+    renderRow({ name: "sent", framework: "fixture", passed: true, duration: 3e9 } as Test, vi.fn());
+    expect(screen.getByRole("button", { name: "Rerun" })).toBeTruthy();
   });
 
   it("shows a finished node's reported duration, not the time since it started", () => {

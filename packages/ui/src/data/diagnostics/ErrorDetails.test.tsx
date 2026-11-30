@@ -26,6 +26,13 @@ describe("ErrorDetails", () => {
     }
   });
 
+  it("renders a message-only error with Copy but no empty expander", () => {
+    render(<ErrorDetails diagnostics={{ message: diagnostics.message, context: [] }} />);
+    expect(screen.getByText(diagnostics.message).closest("details")).toBeNull();
+    expect(screen.queryByText("More details")).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy error details" })).toBeVisible();
+  });
+
   it("copies the complete diagnostic report without expanding the details", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
