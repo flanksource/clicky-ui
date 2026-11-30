@@ -70,9 +70,13 @@ export function ErrorDetails({
       setCopyState("failed");
     }
   };
+  // A message-only error has nothing to expand, so it renders without the toggle.
+  const expandable = !!(diagnostics.trace || diagnostics.time || diagnostics.stacktrace || diagnostics.context.length > 0 || diagnostics.details?.length);
+  const Root = expandable ? "details" : "div";
+  const Summary = expandable ? "summary" : "div";
   return (
-    <details className={cn("@container/error-details group min-w-0 rounded-md border border-destructive/30 bg-destructive/5", className)}>
-      <summary className="flex cursor-pointer list-none flex-wrap items-start gap-2 p-3">
+    <Root className={cn("@container/error-details group min-w-0 rounded-md border border-destructive/30 bg-destructive/5", className)} data-error-details="">
+      <Summary className={cn("flex list-none flex-wrap items-start gap-2 p-3", expandable && "cursor-pointer")}>
         <Icon icon={UiWarningTriangle} className="mt-0.5 shrink-0 text-destructive" />
         <div className="min-w-0 flex-1" {...(announce ? { role: "alert" } : {})}>
           <div className="break-words text-sm font-semibold text-destructive">{title}</div>
@@ -109,17 +113,19 @@ export function ErrorDetails({
                   : "Copy"}
             </span>
           </button>
-          <span className="inline-flex items-center gap-1 hover:text-foreground">
-            <span className="group-open:hidden">More details</span>
-            <span className="hidden group-open:inline">Less details</span>
-            <Icon
-              icon={UiChevronRight}
-              className="shrink-0 transition-transform group-open:rotate-90"
-            />
-          </span>
+          {expandable && (
+            <span className="inline-flex items-center gap-1 hover:text-foreground">
+              <span className="group-open:hidden">More details</span>
+              <span className="hidden group-open:inline">Less details</span>
+              <Icon
+                icon={UiChevronRight}
+                className="shrink-0 transition-transform group-open:rotate-90"
+              />
+            </span>
+          )}
         </div>
-      </summary>
-      <div className="grid gap-3 border-t border-destructive/20 p-3 pt-2">
+      </Summary>
+      {expandable && <div className="grid gap-3 border-t border-destructive/20 p-3 pt-2">
         {(diagnostics.trace || diagnostics.time) && (
           <div className="flex min-w-0 flex-wrap gap-2">
             {diagnostics.trace && (
@@ -206,8 +212,8 @@ export function ErrorDetails({
             <PrettyStackTrace stacktrace={diagnostics.stacktrace} />
           </div>
         )}
-      </div>
-    </details>
+      </div>}
+    </Root>
   );
 }
 

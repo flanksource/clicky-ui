@@ -94,7 +94,7 @@ describe("answerPrompt", () => {
 });
 
 describe("PromptDialog size", () => {
-  const dialogClass = (size?: "md" | "xl") => {
+  const dialogClass = (size?: "md" | "lg") => {
     const { unmount } = render(
       <PromptDialog prompt={selectPrompt} basePath="/api/todos" open onClose={() => {}} {...(size ? { size } : {})} />,
     );
@@ -103,9 +103,38 @@ describe("PromptDialog size", () => {
     return className;
   };
 
-  it("opens wide enough for a multi-field form by default, and takes a host's size", () => {
-    expect(dialogClass()).toContain("max-w-2xl");
-    expect(dialogClass("xl")).toContain("max-w-4xl");
+  it("opens wide enough for a form with a table by default, and takes a host's size", () => {
+    expect(dialogClass()).toContain("max-w-4xl");
+    expect(dialogClass("lg")).toContain("max-w-2xl");
     expect(dialogClass("md")).toContain("max-w-md");
+  });
+});
+
+describe("PromptDialog renderForm", () => {
+  const BASE_PATH = "/api/todos";
+
+  it("hosts the renderer's form under the prompt's title, and its onResolved closes the dialog", () => {
+    const onClose = vi.fn();
+    const onResolved = vi.fn();
+    const renderForm = vi.fn(({ onResolved: resolve }: { onResolved: () => void }) => (
+      <button type="button" onClick={resolve}>
+        host answer
+      </button>
+    ));
+    render(
+      <PromptDialog prompt={selectPrompt} basePath={BASE_PATH} open onClose={onClose} onResolved={onResolved} renderForm={renderForm} />,
+    );
+
+    expect(renderForm).toHaveBeenCalledWith(expect.objectContaining({ prompt: selectPrompt, basePath: BASE_PATH }));
+    expect(screen.getByRole("dialog").textContent).toContain(selectPrompt.title);
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "host answer" }));
+    expect([onResolved.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it("falls back to PromptForm when the renderer returns null", () => {
+    render(<PromptDialog prompt={selectPrompt} basePath={BASE_PATH} open onClose={() => {}} renderForm={() => null} />);
+    expect(screen.getByRole("button", { name: "Submit" })).toBeTruthy();
   });
 });
