@@ -41,23 +41,67 @@ function schemaFor(types?: string[]): JsonSchemaObject {
 
 const lookupFetcher: LookupFetcher = async () => OPTIONS;
 
-function Harness({ schema, connectionApiBase, onChange }: { schema: JsonSchemaObject; connectionApiBase?: string; onChange: (v: Record<string, unknown>) => void }) {
+function Harness({
+  schema,
+  connectionApiBase,
+  onChange,
+  hostQueryClient = true,
+}: {
+  schema: JsonSchemaObject;
+  connectionApiBase?: string;
+  onChange: (v: Record<string, unknown>) => void;
+  hostQueryClient?: boolean;
+}) {
   const [value, setValue] = useState<Record<string, unknown>>({});
-  return (
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <JsonSchemaForm
-        schema={schema}
-        value={value}
-        onChange={(next) => {
-          setValue(next);
-          onChange(next);
-        }}
-        lookupFetcher={lookupFetcher}
-        showPreferencesMenu={false}
-        {...(connectionApiBase ? { connectionApiBase } : {})}
-      />
-    </QueryClientProvider>
+  const form = (
+    <JsonSchemaForm
+      schema={schema}
+      value={value}
+      onChange={(next) => {
+        setValue(next);
+        onChange(next);
+      }}
+      lookupFetcher={lookupFetcher}
+      showPreferencesMenu={false}
+      {...(connectionApiBase ? { connectionApiBase } : {})}
+    />
   );
+  if (!hostQueryClient) return form;
+  return (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{form}</QueryClientProvider>
+  );
+}
+
+function stubConnectionService(posted: unknown[]) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const key = `${(init?.method ?? "GET").toUpperCase()} ${url}`;
+      const ok = (body: unknown, type = "application/json") =>
+        new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": type } });
+      if (key === `GET ${API_BASE}/connection`) return ok(CREATE_SCHEMA, "application/schema+json");
+      if (key === `POST ${API_BASE}/connection`) {
+        posted.push(JSON.parse(String(init?.body)));
+        return ok({ id: "n1", name: "reports", namespace: "analytics", type: "postgres" });
+      }
+      if (url.startsWith(`${API_BASE}/connections/contexts`)) return ok({ currentContext: "kind-dev", contexts: [] });
+      if (url.startsWith(`${API_BASE}/connections/namespaces`)) return ok(["analytics"]);
+      if (url.startsWith(`${API_BASE}/connections/secrets`)) return ok([]);
+      throw new Error(`unexpected request ${key}`);
+    }),
+  );
+}
+
+async function createReports(onChange: ReturnType<typeof vi.fn>) {
+  fireEvent.focus(screen.getByRole("combobox"));
+  await screen.findByRole("option", { name: /main/ });
+  fireEvent.click(screen.getByRole("button", { name: "New Postgres connection…" }));
+  const dialog = await screen.findByRole("dialog", { name: /New Postgres connection/ });
+  fireEvent.change(await within(dialog).findByLabelText(/^Name\b/), { target: { value: "reports" } });
+  fireEvent.change(within(dialog).getByLabelText(/^URL\b/), { target: { value: "postgres://db:5432/app" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create and select" }));
+  await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ db: "connection://analytics/reports" }));
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -123,5 +167,16 @@ describe("a format: connection lookup field", () => {
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatchObject({ name: "reports", type: "postgres", url: "postgres://db:5432/app" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("creates a connection in a host that provides no react-query QueryClient", async () => {
+    const posted: unknown[] = [];
+    stubConnectionService(posted);
+    const onChange = vi.fn();
+    render(<Harness schema={schemaFor(["postgres"])} connectionApiBase={API_BASE} onChange={onChange} hostQueryClient={false} />);
+
+    await createReports(onChange);
+
+    expect(posted).toHaveLength(1);
   });
 });
