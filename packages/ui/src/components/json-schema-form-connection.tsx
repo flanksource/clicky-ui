@@ -1,5 +1,9 @@
-import { lazy, Suspense, useState } from "react";
+import { QueryClient, QueryClientContext, QueryClientProvider } from "@tanstack/react-query";
+import { lazy, Suspense, useContext, useState, type ReactNode } from "react";
 import { ConnectionPicker, type ConnectionCreateRequest } from "../connections/ConnectionPicker";
+import { ErrorDetails } from "../data/diagnostics/ErrorDetails";
+import { Modal } from "../overlay/Modal";
+import { ErrorWrapper } from "./ErrorWrapper";
 import { useConnectionApiBase } from "./form-connection-context";
 import type { FieldControl, FieldOption } from "./json-schema-form-types";
 import { comboboxAriaProps, toText } from "./json-schema-form-utils";
@@ -71,7 +75,7 @@ export function ConnectionLookupControl({
         {...comboboxAriaProps(field, fieldId)}
       />
       {creating && apiBase ? (
-        <Suspense fallback={null}>
+        <CreateConnectionHost onClose={() => setCreating(undefined)}>
           <LazyCreateConnectionDialog
             apiBase={apiBase}
             existing={options.map((option) => option.value)}
@@ -83,8 +87,29 @@ export function ConnectionLookupControl({
               onSearch("");
             }}
           />
-        </Suspense>
+        </CreateConnectionHost>
       ) : null}
     </>
   );
+}
+
+// CreateConnectionHost gives the create dialog what it needs in any host form:
+// the host's react-query client, or one of its own when the host has none, and
+// a boundary that shows a dialog failure as a closable error instead of
+// unmounting the form around it.
+function CreateConnectionHost({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const hostClient = useContext(QueryClientContext);
+  const [ownClient] = useState(() => (hostClient ? undefined : new QueryClient()));
+  const dialog = (
+    <ErrorWrapper
+      renderFallback={({ diagnostics }) => (
+        <Modal open onClose={onClose} title="New connection failed" size="lg">
+          <ErrorDetails diagnostics={diagnostics} title="The new connection form failed to load" announce />
+        </Modal>
+      )}
+    >
+      <Suspense fallback={null}>{children}</Suspense>
+    </ErrorWrapper>
+  );
+  return ownClient ? <QueryClientProvider client={ownClient}>{dialog}</QueryClientProvider> : dialog;
 }
