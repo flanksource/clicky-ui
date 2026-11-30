@@ -100,13 +100,13 @@ function OperationDetail({
         {request.connection ? ` · ${request.connection}` : ""}
       </SectionLabel>
 
-      {request.query ? <CodeBlock source={request.query} language="sql" /> : null}
+      {request.query ? <CodeBlock source={request.query} language={queryLanguage(request.query)} /> : null}
       {/* Shown only when it differs: for most providers the two are equal, and a
           second identical block reads as a second query. */}
       {request.rendered && request.rendered !== request.query ? (
         <div>
           <SectionLabel>Rendered from the profile</SectionLabel>
-          <CodeBlock source={request.rendered} language="sql" />
+          <CodeBlock source={request.rendered} language={queryLanguage(request.rendered)} />
         </div>
       ) : null}
 
@@ -146,6 +146,12 @@ function OperationDetail({
       ) : null}
     </section>
   );
+}
+
+// Providers issue either SQL or a JSON request body (a search DSL); the
+// diagnostics carry no language, and a JSON body reads best as a tree.
+function queryLanguage(query: string): "json" | "sql" {
+  return /^\s*[[{]/.test(query) ? "json" : "sql";
 }
 
 /**

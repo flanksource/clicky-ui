@@ -173,7 +173,7 @@ function TraceTitle({ trace: { summary }, compact }: { trace: Trace; compact?: b
     <>
       <code>{summary.traceId}</code>
       <CopyButton value={summary.traceId} label="Copy trace ID" />
-      <span>· {summary.services.join(", ")} · {new Date(summary.startedAt).toLocaleString()}</span>
+      <span>· {summary.services.join(", ")}</span>
     </>
   );
   if (compact)

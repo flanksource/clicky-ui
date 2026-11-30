@@ -13,6 +13,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("warns about the columns the service found no sampled value for, and still renders the preview", async () => {
+  const unresolved = ["duration_ms", "owner"];
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+    rows: [{ title: "Mapped" }],
+    unresolvedColumns: unresolved,
+    document: { node: { kind: "table", columns: [{ name: "title", label: "Title" }], rows: [{ cells: { title: { kind: "text", text: "Mapped", plain: "Mapped" } } }] } },
+  }), { status: 200 })));
+  render(<ProfileMappingPreview profile={{ profile: "Draft", columns: [{ name: "title" }] }} rows={[{ title: "Mapped" }]} />);
+  expect(await screen.findByText("Mapped")).toBeInTheDocument();
+  const warning = screen.getByRole("status", { name: "Unresolved columns" });
+  expect(warning).toHaveTextContent(unresolved.join(", "));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 it("previews mapped columns and opens canonical trace details without rerunning the source", async () => {
   const canonical = {
     traceId: "trace",

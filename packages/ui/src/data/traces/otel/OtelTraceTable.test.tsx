@@ -22,6 +22,20 @@ it("shows the selected span and allows returning to the trace list", () => {
   expect(props.onSelectTrace).toHaveBeenCalledWith();
 });
 
+it.each([
+  { state: "loading", openTrace: { spans: [], loading: true } },
+  { state: "failed", openTrace: { spans: [], loading: false, error: "503: unavailable" } },
+  { state: "empty", openTrace: { spans: [], loading: false } },
+])("keeps the placed trace title, and its way back, while the open trace is $state", ({ openTrace }) => {
+  const traceId = traceExample.summary.traceId;
+  render(
+    <OtelTraceTable {...props} selectedTraceId={traceId} openTrace={openTrace}
+      renderTraceTitle={title => <header data-testid="placed-title">{title}</header>} />,
+  );
+  expect(screen.getByTestId("placed-title")).toHaveTextContent(traceId);
+  expect(screen.queryByRole("button", { name: "Back to traces" })).toBeNull();
+});
+
 it("retains server search controls with no rows", () => {
   render(<OtelTraceTable {...props} spans={[]} externalSearch={{ value: "missing", onChange: vi.fn(), placeholder: "Search spans" }} />);
   expect(screen.getByPlaceholderText("Search spans")).toHaveValue("missing");

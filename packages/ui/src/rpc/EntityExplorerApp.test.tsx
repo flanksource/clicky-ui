@@ -117,6 +117,19 @@ describe("EntityExplorerApp", () => {
     expect(screen.queryByRole("heading", { name: "Widgets" })).toBeNull();
   });
 
+  it("starts the breadcrumb with a back button to the surface it was opened from", async () => {
+    const parentHref = "/widgets?filter.kind=blue";
+    renderApp(
+      <ExplorerNavPortal parentHref={parentHref}>
+        <h1>Widget 42</h1>
+      </ExplorerNavPortal>,
+    );
+    const breadcrumb = await screen.findByRole("navigation", { name: "Breadcrumb" });
+    const back = within(breadcrumb).getAllByRole("link")[0]!;
+    expect(back).toHaveAccessibleName("Back to Widgets");
+    expect(back.getAttribute("href")).toBe(parentHref);
+  });
+
   it("keeps the surface title actions beside the title and beside the breadcrumb crumb", async () => {
     const { container, unmount } = renderApp(undefined, undefined, editButton);
     const edit = await screen.findByRole("button", { name: "Edit widgets" });

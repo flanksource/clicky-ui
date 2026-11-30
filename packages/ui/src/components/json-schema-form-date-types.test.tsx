@@ -1,7 +1,67 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { JsonSchemaForm } from "./JsonSchemaForm";
 import type { JsonSchemaObject } from "./json-schema-form-types";
+
+const windowSchema: JsonSchemaObject = {
+  type: "object",
+  properties: {
+    since: { type: "string", title: "Sent since", format: "date-math" },
+  },
+};
+
+function DateMathHarness({ initial, onChange }: { initial: string; onChange: (value: Record<string, unknown>) => void }) {
+  const [value, setValue] = useState<Record<string, unknown>>({ since: initial });
+  return (
+    <JsonSchemaForm
+      schema={windowSchema}
+      value={value}
+      onChange={(next) => {
+        setValue(next);
+        onChange(next);
+      }}
+      showPreferencesMenu={false}
+    />
+  );
+}
+
+describe("JsonSchemaForm date-math", () => {
+  it("offers date-math presets beside the calendar, and a preset sets the expression", () => {
+    const onChange = vi.fn();
+    render(<DateMathHarness initial="" onChange={onChange} />);
+
+    const presets = screen.getByRole("group", { name: "Sent since presets" });
+    expect(within(presets).getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "now-15m",
+      "now-1h",
+      "now-24h",
+      "now-7d",
+      "now-30d",
+      "now",
+    ]);
+    fireEvent.click(within(presets).getByRole("button", { name: "now-24h" }));
+
+    expect(onChange).toHaveBeenLastCalledWith({ since: "now-24h" });
+    expect(screen.getByLabelText("Sent since")).toHaveValue("now-24h");
+    expect(within(presets).getByRole("button", { name: "now-24h" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps a typed expression as text and shows the instant it resolves to", () => {
+    render(<DateMathHarness initial="" onChange={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Sent since"), { target: { value: "now-1h" } });
+
+    expect(screen.getByLabelText("Sent since")).toHaveValue("now-1h");
+    expect(screen.getByTestId("date-math-resolved").textContent).toMatch(/^= /);
+  });
+
+  it("flags text that is neither a date nor date math", () => {
+    render(<DateMathHarness initial="yesterday-ish" onChange={vi.fn()} />);
+
+    expect(screen.getByText("Not a date or date-math expression (e.g. now-24h)")).toBeTruthy();
+  });
+});
 
 const schema: JsonSchemaObject = {
   type: "object",

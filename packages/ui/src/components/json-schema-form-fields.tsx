@@ -3,6 +3,7 @@ import { cn } from "../lib/utils";
 import { formatDateTimeRelative } from "../data/cells/timestamp-format";
 import { Combobox } from "./Combobox";
 import { DateField } from "./DateField";
+import { DateMathControl } from "./json-schema-form-date-math";
 import { ColorSwatch } from "./json-schema-form-color";
 import { InputField } from "./InputField";
 import { Switch } from "./Switch";
@@ -265,13 +266,13 @@ export function DateControl({
       </div>
     );
   }
-  return (
+  const input = (
     <DateField
       clearable={field.nullable === true}
       clearLabel={`Clear ${field.label} to null`}
       onClear={() => field.onChange(null)}
       disabled={readOnly}
-      mode={field.dateFormat === "date-time" ? "datetime" : "date"}
+      mode={field.dateFormat === "date" ? "date" : "datetime"}
       id={fieldId}
       aria-label={field.label}
       data-jsf-input
@@ -283,6 +284,12 @@ export function DateControl({
       prefix={field.prefix}
       suffix={field.suffix}
     />
+  );
+  if (field.dateFormat !== "date-math") return input;
+  return (
+    <DateMathControl label={field.label} value={text} readOnly={readOnly} onChange={(next) => field.onChange(next)}>
+      {input}
+    </DateMathControl>
   );
 }
 

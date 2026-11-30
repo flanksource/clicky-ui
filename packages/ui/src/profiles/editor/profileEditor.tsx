@@ -63,7 +63,7 @@ import {
 import { profileSchema } from "../profileApi";
 import { profileApiPath } from "../profileApi";
 import { sampleRequestProfile, JsonPathSampleRowsContext } from "../query/jsonPathSample";
-import { defaultSpanColumns, obsoleteSpanColumns } from "./spanColumns";
+import { defaultSpanColumns } from "./spanColumns";
 import { ProfileSpansSection } from "./profileSpansSection";
 import { useQuery } from "@tanstack/react-query";
 
@@ -164,8 +164,7 @@ export function ProfileEditor({
   const dirty = JSON.stringify(draft) !== initialSerialized;
   const [normalizedRows, setNormalizedRows] = useState<Record<string, unknown>[]>([]);
   const traces = draft.render === "traces";
-  const obsolete = traces ? obsoleteSpanColumns(draft.columns ?? [], discovered) : [];
-  const validationError = validateProfileEditorDraft(draft) ?? (obsolete.length ? `Columns require normalized sources: ${obsolete.join(", ")}. Reset to default or remove them.` : null);
+  const validationError = validateProfileEditorDraft(draft);
   const saveBlocked = saving || Boolean(validationError) || (section === "raw" && !rawValid);
   const sampleStale = profileSampleSignature(draft) !== lastSampleSignature;
   // The same inspection the Query workspace reads, so the source field pickers

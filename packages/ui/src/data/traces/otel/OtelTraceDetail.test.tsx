@@ -26,6 +26,16 @@ it("renders the trace title through renderTitle instead of inline", () => {
   expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
 });
 
+it.each([
+  { form: "placed", renderTitle: (title: React.ReactNode) => <header data-testid="title">{title}</header> },
+  { form: "inline", renderTitle: undefined },
+])("leaves the start date and time out of the $form trace title", ({ renderTitle }) => {
+  const { container } = render(<OtelTraceDetail trace={traceExample} selectedSpanId="root" onSelectSpan={() => undefined} {...(renderTitle ? { renderTitle } : {})} />);
+  const title = (renderTitle ? screen.getByTestId("title") : container.querySelector("h2")!.parentElement)!;
+  expect(title).toHaveTextContent(traceExample.summary.services.join(", "));
+  expect(title).not.toHaveTextContent(new Date(traceExample.summary.startedAt).toLocaleString());
+});
+
 it("lists span attributes and resource as expandable sections of one properties table", () => {
   const span = traceExample.spans.find(candidate => candidate.spanId === "orders")!;
   const trace = { ...traceExample, spans: traceExample.spans.map(candidate => candidate === span ? { ...span, resource: { "service.name": "orders-api" } } : candidate) };
