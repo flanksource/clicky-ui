@@ -22,9 +22,11 @@ import {
 } from "./stepKindViews";
 import { readStepSource, withoutSource } from "./stepSource";
 import {
+  copyReferences,
   Expectation,
   OutcomeIcon,
   TestOutput,
+  useTestRunner,
   type FixtureContext,
   type Test,
   type TestOutcome,
@@ -94,19 +96,30 @@ function comparisonValue(hasCelGate: boolean, value: unknown): unknown {
   return value;
 }
 
+// The CEL variables a detail tab already shows in full: the step's outputs (the
+// Outputs tab) and its captured streams (the Stdout tab), so the variables grid
+// does not repeat them.
+function varsShownInTabs(node: Test, stepDetail: ReturnType<typeof readStepDetail>): Set<string> {
+  const shown = new Set<string>();
+  if (stepDetail.kind === "step" && stepDetail.step.outputs !== undefined) shown.add("outputs");
+  if (node.log || node.stdout || node.stderr) for (const name of ["stdout", "stderr"]) shown.add(name);
+  return shown;
+}
+
 // CEL detail is rendered only for a failing node: the expression and the
 // values it saw are what explain the verdict.
 export function CelDetails({ node }: { node: Test }) {
   if (node.passed) return null;
   const context = node.context as FixtureContext | undefined;
-  const vars = context?.cel_vars ?? {};
+  const stepDetail = readStepDetail(node.detail);
+  const shown = varsShownInTabs(node, stepDetail);
+  const vars = Object.fromEntries(Object.entries(context?.cel_vars ?? {}).filter(([name]) => !shown.has(name)));
   const expression = readCelTrace(node.detail) || context?.cel_expression;
   const hasCelGate = !!expression;
   const expected = comparisonValue(hasCelGate, context?.expected);
   const actual = comparisonValue(hasCelGate, context?.actual);
   const hasComparison = expected !== undefined || actual !== undefined;
   if (!expression && Object.keys(vars).length === 0 && !hasComparison) return null;
-  const stepDetail = readStepDetail(node.detail);
   const wait = stepDetail.kind === "step" ? stepDetail.step.wait : undefined;
   const checkLabel = wait && wait.outcome !== "satisfied" ? waitDecidedBy(wait) : "expression";
   return (
@@ -128,14 +141,13 @@ function failureTexts(...candidates: (string | undefined)[]): string[] {
 }
 
 function FailureMessage({ node, cause, error }: { node: Test; cause: string | undefined; error: string | undefined }) {
+  const runner = useTestRunner();
   const texts = failureTexts(cause, node.message, error);
   if (texts.length === 0) return null;
   if (!(node.failed || node.timed_out || cause)) return <p className="whitespace-pre-wrap break-words text-sm">{texts.join("\n")}</p>;
-  return (
-    <FailureCallout>
-      {texts.map((text, i) => <div key={i} className={i > 0 ? "mt-1 text-xs opacity-90" : undefined}>{text}</div>)}
-    </FailureCallout>
-  );
+  // The same places on disk the Copy details brief cites, so the copied failure points at its evidence too.
+  const references = copyReferences(runner.adapters.resolveCopy(node, runner));
+  return <FailureCallout title={node.timed_out ? "Step timed out" : "Step failed"} texts={texts} references={references} />;
 }
 
 export type FixtureDetailProps = {
@@ -143,9 +155,11 @@ export type FixtureDetailProps = {
   renderWait?: (wait: WaitDetail) => ReactNode;
   /** The answerable form of a step waiting on a person (`node.waiting`); the host owns the prompt it answers. */
   renderPendingPrompt?: (node: Test) => ReactNode;
+  /** Where the host serves a file the step attached (`detail.files[].path`); required to preview them. */
+  fileUrl?: (path: string) => string;
 };
 
-export function FixtureDetail({ node, renderWait, renderPendingPrompt }: FixtureDetailProps) {
+export function FixtureDetail({ node, renderWait, renderPendingPrompt, fileUrl }: FixtureDetailProps) {
   const context = node.context as FixtureContext | undefined;
   const command = context?.command ?? node.command;
   const cwd = context?.cwd ?? node.work_dir;
@@ -196,7 +210,7 @@ export function FixtureDetail({ node, renderWait, renderPendingPrompt }: Fixture
       <TestOutput node={node} />
       <CelDetails node={node} />
       {(node.failed || node.pending) && <StepSourceSection result={readStepSource(node.detail)} />}
-      {stepDetail.kind === "step" && <StepKindSections step={stepDetail.step} {...(renderWait ? { renderWait } : {})} />}
+      {stepDetail.kind === "step" && <StepKindSections step={stepDetail.step} {...(renderWait ? { renderWait } : {})} {...(fileUrl ? { fileUrl } : {})} />}
       {stepDetail.kind === "invalid" && <MalformedStepDetail error={stepDetail.error} />}
       {rawDetail != null && (
         <details className="text-muted-foreground" data-raw-detail="">
