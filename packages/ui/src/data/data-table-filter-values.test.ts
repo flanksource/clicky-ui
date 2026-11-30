@@ -97,7 +97,7 @@ describe("bounded filter wire format", () => {
     expect(parseBoundsValue("100", ">")).toEqual({ min: "100", minOperator: ">" });
     expect(parseBoundsValue("<=100", ">")).toEqual({ max: "100", maxOperator: "<=" });
     expect(parseBoundsValue("", ">")).toEqual({ minOperator: ">" });
-    expect(parseDurationBoundsValue("1.5s", "ms", ">")).toEqual({ min: "1500", minOperator: ">", minUnit: "ms" });
+    expect(parseDurationBoundsValue("1.5s", "ms", ">")).toEqual({ min: "1.5", minOperator: ">", minUnit: "s" });
   });
   it("preserves strict and inclusive operators independently", () => {
     const value = parseBoundsValue(">100,<=500");
@@ -117,23 +117,30 @@ describe("bounded filter wire format", () => {
     );
   });
 
-  it("normalizes compound Go durations into the declared storage unit", () => {
+  it("normalizes compound Go durations into the declared storage unit and keeps a single-unit bound as written", () => {
     expect(parseDurationBoundsValue(">2m30s,<=3h", "s")).toEqual({
       min: "150",
       minOperator: ">",
       minUnit: "s",
-      max: "10800",
+      max: "3",
       maxOperator: "<=",
-      maxUnit: "s",
+      maxUnit: "h",
     });
   });
 
-  // Jaeger stores span durations in microseconds, OTLP in nanoseconds.
+  // Jaeger stores span durations in microseconds, OTLP in nanoseconds; a bound
+  // the user wrote in another unit still reads back in the unit they chose.
   it.each([
-    ["us", ">=1000000ms", "1000000000"],
-    ["ns", ">=1.5s", "1500000000"],
-  ] as const)("normalizes a bound into a %s storage unit", (unit, raw, min) => {
-    expect(parseDurationBoundsValue(raw, unit)).toEqual({ min, minOperator: ">=", minUnit: unit });
+    ["us", ">=100ms", "100", "ms"],
+    ["ns", ">=1.5s", "1.5", "s"],
+    ["us", ">=250µs", "250", "us"],
+    ["us", ">=100", "100", "us"],
+  ] as const)("keeps the unit a bound was written in over a %s storage unit (%s)", (unit, raw, min, minUnit) => {
+    expect(parseDurationBoundsValue(raw, unit)).toEqual({ min, minOperator: ">=", minUnit });
+  });
+
+  it("round-trips a bound in the unit it was written in", () => {
+    expect(serializeDurationBoundsValue(parseDurationBoundsValue(">=100ms,<2s", "us"), "us")).toBe(">=100ms,<2s");
   });
 
   it("serializes each duration edge with its selected unit", () => {

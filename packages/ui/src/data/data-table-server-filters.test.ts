@@ -154,17 +154,17 @@ describe("serverFiltersToFilterBar", () => {
     });
   });
 
-  it("maps a duration stored in microseconds to a control in that unit", () => {
+  it("keeps the unit a bound was written in on a duration stored in microseconds", () => {
     const { setValues } = capture();
     const config = serverFiltersToFilterBar(
       [{ name: "duration", filterKey: "duration", filter: { kind: "duration", unit: "us" } }],
-      { duration: ">=1s" },
+      { duration: ">=100ms" },
       setValues,
     );
     expect(config.filters[0]).toMatchObject({
       kind: "duration",
       unit: "us",
-      value: { min: "1000000", minOperator: ">=", minUnit: "us" },
+      value: { min: "100", minOperator: ">=", minUnit: "ms" },
     });
   });
 
@@ -190,9 +190,9 @@ describe("serverFiltersToFilterBar", () => {
         min: "150",
         minOperator: ">",
         minUnit: "s",
-        max: "10800",
+        max: "3",
         maxOperator: "<=",
-        maxUnit: "s",
+        maxUnit: "h",
       },
     });
     if (filter.kind !== "duration") throw new Error("expected duration filter");
