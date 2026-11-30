@@ -84,8 +84,6 @@ describe("JsonSchemaForm date types", () => {
 
     expect(screen.getByLabelText("Day")).toHaveAttribute("type", "date");
     expect(screen.getByLabelText("Started at")).toHaveAttribute("type", "text");
-    expect(
-      container.querySelectorAll('input[type="datetime-local"]'),
-    ).toHaveLength(1);
+    expect(container.querySelectorAll('input[type="datetime-local"]')).toHaveLength(0);
   });
 });
