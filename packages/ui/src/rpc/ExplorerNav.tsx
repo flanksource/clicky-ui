@@ -1,7 +1,7 @@
 import { useContext, useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../data/Icon";
-import { UiChevronRight } from "../icons";
+import { UiArrowLeft, UiChevronRight } from "../icons";
 import { useRouter } from "./router";
 import { ExplorerNavContext } from "./explorer-nav-context";
 
@@ -25,6 +25,17 @@ export function ExplorerNavPortal({ parentHref, children }: ExplorerNavPortalPro
   if (!container) return null;
   return createPortal(
     <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-density-2">
+      {renderLink({
+        to: parentHref,
+        title: `Back to ${title}`,
+        className: "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+        children: (
+          <>
+            <Icon icon={UiArrowLeft} className="size-4" />
+            <span className="sr-only">Back to {title}</span>
+          </>
+        ),
+      })}
       {renderLink({
         to: parentHref,
         className: "shrink-0 text-base font-semibold tracking-tight text-muted-foreground hover:text-foreground hover:underline",

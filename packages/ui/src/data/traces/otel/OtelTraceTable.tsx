@@ -140,10 +140,14 @@ export function OtelTraceTable({
         <p role="alert">Cannot render traces: {result.error}</p>
       ) : selectedTraceId ? (
         <>
-          {!renderTraceTitle && (
+          {!renderTraceTitle ? (
             <Button variant="link" className="self-start" onClick={() => onSelectTrace()}>
               Back to traces
             </Button>
+          ) : (
+            // Until the trace's spans give it a title, its ID holds the placed
+            // title — and with it the host's way back — on screen.
+            !selected && renderTraceTitle(<code className="truncate text-sm">{selectedTraceId}</code>)
           )}
           {openError ? (
             <p role="alert">Cannot load trace: {openError}</p>

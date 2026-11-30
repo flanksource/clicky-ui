@@ -494,9 +494,10 @@ export interface FieldControl {
   // that looks like an absolute URL is used as the href.
   href?: string;
 
-  // date — which JSON Schema format produced this control: "date" (date only)
-  // or "date-time" (date + time).
-  dateFormat?: "date" | "date-time";
+  // date — which JSON Schema format produced this control: "date" (date only),
+  // "date-time" (date + time), or "date-math" (a date-time or a relative
+  // expression such as now-24h, kept as typed).
+  dateFormat?: "date" | "date-time" | "date-math";
 
   // markdown — typed MDXEditor plugin/toolbar options, resolved from the
   // schema's `x-md-editor` extension.

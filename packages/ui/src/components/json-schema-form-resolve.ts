@@ -334,8 +334,9 @@ export function resolveControl(args: ResolveControlArgs): FieldControl {
       return resolveControl({ ...args, prop: nativeSchema });
     }
   }
-  // A schema-declared date/date-time string renders as a date control.
-  if (prop.format === "date" || prop.format === "date-time") {
+  // A schema-declared date/date-time string renders as a date control;
+  // date-math adds relative presets and keeps expressions such as now-24h.
+  if (prop.format === "date" || prop.format === "date-time" || prop.format === "date-math") {
     return { ...base, kind: "date", dateFormat: prop.format };
   }
   // A long-form string declares `format: textarea` to render a multi-line box.
