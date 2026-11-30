@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { OtelTraceDetail } from "./OtelTraceDetail";
 import { traceExample } from "./fixtures";
 
@@ -37,6 +37,19 @@ it("lists span attributes and resource as expandable sections of one properties 
   expect(resource.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByText("orders-api")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Attributes" }).closest("dl")).toBe(resource.closest("dl"));
+});
+
+it("gives every resource and attribute value its own copy button", () => {
+  const writeText = vi.fn(() => Promise.resolve());
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const span = traceExample.spans.find(candidate => candidate.spanId === "orders")!;
+  const resource = { "os.type": "linux" };
+  const trace = { ...traceExample, spans: traceExample.spans.map(candidate => candidate === span ? { ...span, resource } : candidate) };
+  render(<OtelTraceDetail trace={trace} selectedSpanId="orders" onSelectSpan={() => undefined} />);
+  fireEvent.click(screen.getByRole("button", { name: "Resource" }));
+  fireEvent.click(screen.getByRole("button", { name: "Copy os.type" }));
+  expect(writeText).toHaveBeenCalledWith(resource["os.type"]);
+  vi.unstubAllGlobals();
 });
 
 it("clips long SQL statements until explicitly expanded", () => {

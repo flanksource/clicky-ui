@@ -133,6 +133,22 @@ it("shows how long the server took for the listing beside the filter bar", () =>
 const traceId = traceExample.summary.traceId;
 const waterfallRowIds = () => Array.from(document.querySelectorAll<HTMLElement>("[data-row-id]")).map(row => row.dataset.rowId);
 
+it("shows how long the server took to load the open trace", () => {
+  render(
+    <OtelTraceTable
+      {...props}
+      spans={[]}
+      selectedTraceId={traceId}
+      openTrace={{
+        spans: traceExample.spans,
+        loading: false,
+        serverTiming: [{ name: "total", duration: 850, counters: {} }],
+      }}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Show server timing" })).toHaveTextContent("850 ms");
+});
+
 it("opens the trace from its own fetch, not from the listing rows the filters left", () => {
   render(<OtelTraceTable {...props} spans={[]} selectedTraceId={traceId} openTrace={{ spans: traceExample.spans, total: traceExample.spans.length, loading: false }} />);
   expect(screen.getByRole("heading", { level: 2, name: /POST \/orders/ })).toBeInTheDocument();

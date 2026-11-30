@@ -4,6 +4,7 @@ import {
   parseServerTiming,
   serverTimingCounterSummary,
   serverTimingMetricLabel,
+  sumServerTiming,
 } from "./server-timing";
 
 describe("server timing", () => {
@@ -78,5 +79,16 @@ describe("server timing", () => {
     expect(parseServerTiming(undefined)).toEqual([]);
     expect(parseServerTiming(null)).toEqual([]);
     expect(parseServerTiming("")).toEqual([]);
+  });
+
+  it("sums the timing of several requests by metric, in first-seen order", () => {
+    const first = parseServerTiming('total;dur=120, provider;dur=100;desc="rows=50"');
+    const second = parseServerTiming('provider;dur=40;desc="rows=20", total;dur=60, format;dur=5');
+    expect(sumServerTiming([first, second])).toEqual([
+      { name: "total", duration: 180, counters: {} },
+      { name: "provider", duration: 140, description: "rows=50", counters: { rows: 70 } },
+      { name: "format", duration: 5, counters: {} },
+    ]);
+    expect(sumServerTiming([])).toEqual([]);
   });
 });

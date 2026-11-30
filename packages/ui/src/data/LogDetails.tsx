@@ -7,7 +7,8 @@ import { normalizeTags, type TagActionsContextValue } from "./cells/tag-utils";
 import { formatPropertyLabel } from "./properties-utils";
 import type { LogsTableRow } from "./logs-normalize";
 import { asRecord } from "./log-utils";
-import { UiChevronDown, UiChevronRight, UiCopy, UiZoomIn, UiZoomOut } from "../icons";
+import { UiChevronDown, UiChevronRight, UiZoomIn, UiZoomOut } from "../icons";
+import { copyPropertyAction } from "./properties-copy";
 
 const TAGS_PATH = "details.tags";
 
@@ -107,13 +108,10 @@ export function LogDetails({
   // Copy sits immediately after the value (suffix), separate from the leading
   // expand/collapse/include/exclude controls.
   const suffixActions: PropertiesAction<unknown>[] = [
-    {
-      id: "copy",
-      icon: UiCopy,
+    copyPropertyAction({
       label: (key) => `Copy ${labelForPath(key)}`,
       visible: (key) => key !== TAGS_PATH,
-      onClick: (_k, value) => copyLogDetailsValue(value),
-    },
+    }),
   ];
 
   const renderLabel = (key: string) => labelForPath(key);
@@ -240,14 +238,6 @@ function stablePrettyString(value: unknown): string {
     return JSON.stringify(value, null, 2);
   } catch {
     return String(value);
-  }
-}
-
-function copyLogDetailsValue(value: unknown) {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    Promise.resolve(navigator.clipboard.writeText(stablePrettyString(value))).catch(
-      () => undefined,
-    );
   }
 }
 

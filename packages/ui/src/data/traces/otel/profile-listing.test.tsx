@@ -52,6 +52,19 @@ describe("profileTraceListing", () => {
     expect(listing.rows).toEqual([{ ...rows[0], _presentation: table.rows![0]!.cells }]);
   });
 
+  // DataTable hoists the server time range into the bar's trailing slot only
+  // for a column it knows is the timestamp; without the kind it stays a chip
+  // wherever the timestamp column falls among the filters.
+  it("keeps the timestamp kind so the table can hoist the server time range", () => {
+    const timed: ClickyNode = {
+      ...table,
+      columns: [{ name: "timestamp", label: "Timestamp", kind: "timestamp", filterKey: "filter.timestamp" }, ...table.columns!],
+    };
+    const [timestamp, operation] = profileTraceListing(rows, timed).columns;
+    expect(timestamp).toMatchObject({ key: "timestamp", kind: "timestamp", filterKey: "filter.timestamp" });
+    expect(operation).not.toHaveProperty("kind");
+  });
+
   it("only gives a column a server filter key when the table declares one", () => {
     const [operation, service] = profileTraceListing(rows, table).columns;
     expect(operation).not.toHaveProperty("filterKey");
