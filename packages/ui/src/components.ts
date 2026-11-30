@@ -97,6 +97,7 @@ export {
   type DateFieldProps,
 } from "./components/DateField";
 export { DatePicker, type DatePickerProps } from "./components/DatePicker";
+export { type DateMathProps } from "./components/date-math";
 export {
   DateTimePicker,
   type DateTimePickerProps,

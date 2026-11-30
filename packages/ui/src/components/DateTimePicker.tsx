@@ -1,7 +1,7 @@
 import { forwardRef, useRef, type InputHTMLAttributes, type ReactNode } from "react";
-import { Icon } from "../data/Icon";
-import { UiCalendar } from "../icons";
 import { cn } from "../lib/utils";
+import { DATE_TIME_PICKER_DATE_MATH_PRESETS, isInvalidDateMath, type DateMathProps } from "./date-math";
+import { DatePickerMenuButton } from "./date-picker-menu";
 import { FieldClearButton, type ClearableFieldProps } from "./field-clear-button";
 
 export type DateTimePickerProps = Omit<
@@ -9,7 +9,7 @@ export type DateTimePickerProps = Omit<
   // `prefix` is a global HTML attribute typed as string; omit it so our
   // ReactNode adornment prop below is not intersected down to `string & ReactNode`.
   "type" | "value" | "onChange" | "prefix"
-> & ClearableFieldProps & {
+> & ClearableFieldProps & DateMathProps & {
   value?: string;
   onChange?: (value: string) => void;
   className?: string;
@@ -36,12 +36,13 @@ export const DateTimePicker = forwardRef<HTMLInputElement, DateTimePickerProps>(
       clearable,
       onClear,
       clearLabel,
+      dateMath = false,
+      dateMathPresets = DATE_TIME_PICKER_DATE_MATH_PRESETS,
       ...props
     },
     ref,
   ) => {
     const visibleRef = useRef<HTMLInputElement | null>(null);
-    const pickerRef = useRef<HTMLInputElement | null>(null);
     const showClear = clearable && value !== "" && !props.disabled && !props.readOnly;
 
     function assignRef(node: HTMLInputElement | null) {
@@ -61,6 +62,7 @@ export const DateTimePicker = forwardRef<HTMLInputElement, DateTimePickerProps>(
           ref={assignRef}
           type="text"
           value={value}
+          {...(dateMath && isInvalidDateMath(value) ? { "aria-invalid": true } : {})}
           className={cn(
             "h-control-h w-full rounded-md border border-input bg-background px-control-px pr-8 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
             prefix && "pl-8",
@@ -70,47 +72,25 @@ export const DateTimePicker = forwardRef<HTMLInputElement, DateTimePickerProps>(
           )}
           onChange={(event) => onChange?.(event.target.value)}
         />
-        <input
-          ref={pickerRef}
-          type="datetime-local"
-          tabIndex={-1}
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-0 h-0 w-0 opacity-0"
-          value={toDateTimeLocalValue(value)}
-          onChange={(event) => onChange?.(event.target.value)}
-        />
         {suffix && (
           <div className={cn("absolute inset-y-0 flex items-center", showClear ? "right-14" : "right-7")}>{suffix}</div>
         )}
         {showClear && <span className="absolute inset-y-0 right-7 flex items-center"><FieldClearButton {...(clearLabel ? { clearLabel } : {})} onClear={() => { if (onClear) onClear(); else onChange?.(""); visibleRef.current?.focus(); }} /></span>}
-        <button
-          type="button"
-          aria-label={openButtonLabel}
+        <DatePickerMenuButton
+          ariaLabel={openButtonLabel}
           disabled={props.disabled || props.readOnly}
           className={cn(
             "absolute inset-y-0 right-1 inline-flex items-center text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
             buttonClassName,
           )}
-          onClick={() => {
-            visibleRef.current?.focus();
-            pickerRef.current?.showPicker?.();
-          }}
-        >
-          <Icon icon={UiCalendar} className="text-sm" />
-        </button>
+          value={value}
+          presets={dateMath ? dateMathPresets : undefined}
+          withTime
+          onSelect={(next) => onChange?.(next)}
+        />
       </div>
     );
   },
 );
 
 DateTimePicker.displayName = "DateTimePicker";
-
-function toDateTimeLocalValue(value: string) {
-  const trimmed = value.trim();
-  if (!trimmed) return "";
-  if (trimmed === "now" || trimmed.startsWith("now")) return "";
-
-  const withTime = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T00:00` : trimmed;
-
-  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(withTime) ? withTime.slice(0, 16) : "";
-}
