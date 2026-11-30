@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-BCiCTKAo.js";function t(e,t){if(!e||e.length===0||e[e.length-1]?.value===null)return null;let n=1/0,r=-1/0,i=0,a=0,o=0;for(let s of e){if(s.value===null)continue;let e=t?t(s.value):s.value;e<n&&(n=e),e>r&&(r=e),i+=e,a=e,o++}return o===0?null:{current:a,min:n,max:r,avg:i/o,count:o}}function n(){return(n=e((()=>{})))()}export{t as n,n as t};
