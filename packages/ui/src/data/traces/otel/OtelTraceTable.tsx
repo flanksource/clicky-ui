@@ -67,6 +67,8 @@ export type OtelOpenTrace = {
   onLoadMore?: () => void;
   /** Spans the active filters select, matched by the source; unset when no filter is active. */
   matchingSpanIds?: ReadonlySet<string>;
+  /** Server time spent loading the trace so far, summed across its requests. */
+  serverTiming?: readonly ServerTimingMetric[];
 };
 
 export function OtelTraceTable({
@@ -223,8 +225,14 @@ function OpenTraceHeader({
           <p className="whitespace-pre-line text-sm">{trace.warning}</p>
         </Callout>
       )}
-      {(filters?.length || search) && (
-        <FilterBar filters={filters ?? []} {...(search ? { search } : {})} />
+      {(filters?.length || search || trace.serverTiming?.length) && (
+        <FilterBar
+          filters={filters ?? []}
+          {...(search ? { search } : {})}
+          {...(trace.serverTiming?.length
+            ? { trailing: <ServerTimingBadge metrics={trace.serverTiming} /> }
+            : {})}
+        />
       )}
       {(progress.length > 0 || trace.loading) && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">

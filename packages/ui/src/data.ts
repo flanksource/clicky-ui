@@ -369,6 +369,7 @@ export {
   parseServerTiming,
   serverTimingCounterSummary,
   serverTimingMetricLabel,
+  sumServerTiming,
   type ServerTimingMetric,
 } from "./data/server-timing";
 export { seriesStats, type SeriesStats } from "./data/gauge-stats";

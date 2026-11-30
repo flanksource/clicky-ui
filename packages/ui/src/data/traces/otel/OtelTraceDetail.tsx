@@ -6,6 +6,7 @@ import { Icon } from "../../Icon";
 import { Callout } from "../../Callout";
 import { Badge } from "../../Badge";
 import { Properties } from "../../Properties";
+import { copyPropertyAction } from "../../properties-copy";
 /**
  * OpenTelemetry waterfall with grouped calls and an adjacent span inspector.
  */
@@ -417,6 +418,8 @@ function SpanDetail({ index, span, host, onSelect }: { index: TraceIndex; span: 
   );
 }
 
+const SPAN_VALUE_ACTIONS = [copyPropertyAction()];
+
 /** One properties table whose section rows (attributes, resource, OTLP metadata) expand in place. */
 function SpanProperties({ span, attributesOpen }: { span: Span; attributesOpen: boolean }) {
   const [open, setOpen] = useState(() => new Set(attributesOpen ? ["Attributes"] : []));
@@ -440,7 +443,7 @@ function SpanProperties({ span, attributesOpen }: { span: Span; attributesOpen: 
           value: `${entries.length} ${entries.length === 1 ? "key" : "keys"}`,
           expandable: entries.length > 0,
           expanded: open.has(title),
-          renderChildren: () => <Properties renderLabel={key => <code className="text-xs">{key}</code>} items={entries.map(([key, value]) => ({ key, value }))} />,
+          renderChildren: () => <Properties renderLabel={key => <code className="text-xs">{key}</code>} suffixActions={SPAN_VALUE_ACTIONS} items={entries.map(([key, value]) => ({ key, value }))} />,
         };
       })}
       renderLabel={(title, _value, item) => (

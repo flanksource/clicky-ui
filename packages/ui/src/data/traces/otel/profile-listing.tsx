@@ -63,6 +63,9 @@ export function profileTraceListing(
         return cell ? <ClickyNodeRenderer node={cell} /> : null;
       },
       sortable: Boolean(column.sortKey),
+      // The timestamp kind is what lets DataTable hoist the server time range
+      // to the end of the filter bar instead of leaving it among the filters.
+      ...(column.kind === "timestamp" ? { kind: "timestamp" as const } : {}),
       ...(column.filterable !== undefined ? { filterable: column.filterable } : {}),
       // The server-filter key is what gives a cell its include/exclude hover
       // actions; the value is the one the server matches, not the display text.

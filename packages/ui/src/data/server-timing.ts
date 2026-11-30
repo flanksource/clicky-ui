@@ -114,6 +114,28 @@ export function parseServerTiming(
   });
 }
 
+/**
+ * The server time several requests took together: durations and counters
+ * summed per metric name, metrics in the order first seen. A view that loads in
+ * pages reports the whole load, not just its last page.
+ */
+export function sumServerTiming(
+  lists: readonly (readonly ServerTimingMetric[])[],
+): ServerTimingMetric[] {
+  const byName = new Map<string, ServerTimingMetric>();
+  for (const metric of lists.flat()) {
+    const sum = byName.get(metric.name);
+    if (!sum) {
+      byName.set(metric.name, { ...metric, counters: { ...metric.counters } });
+      continue;
+    }
+    sum.duration += metric.duration;
+    for (const [counter, value] of Object.entries(metric.counters))
+      sum.counters[counter] = (sum.counters[counter] ?? 0) + value;
+  }
+  return [...byName.values()];
+}
+
 export function formatServerTimingDuration(milliseconds: number): string {
   if (milliseconds >= 1000) return `${(milliseconds / 1000).toFixed(1)} s`;
   if (milliseconds < 10) return `${milliseconds.toFixed(1)} ms`;
