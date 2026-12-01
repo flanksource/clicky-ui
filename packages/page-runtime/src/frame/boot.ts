@@ -1,5 +1,5 @@
 import { randomUUID } from "@flanksource/clicky-ui/utils";
-import type { BridgeEnvelope, FrameConfig, FrameMessage, JsonValue, RuntimeError, RuntimePhase, RuntimeProfile } from "../schema.ts";
+import type { BridgeEnvelope, FrameConfig, FrameMessage, HostMessage, JsonValue, RuntimeError, RuntimePhase, RuntimeProfile } from "../schema.ts";
 import { createFrameBridge, workerRequest } from "./bridge.ts";
 import { waitForReadiness } from "./readiness.ts";
 import { exportHtml } from "./export.ts";
@@ -13,12 +13,22 @@ import { PAGE_AGENT_URL } from "../sw/runtime-module.ts";
 import { createFrameActivity } from "./activity.ts";
 import { mountPage, type PageModule, type PageLayout, type ReactRuntime } from "./mount-page.ts";
 import { frameRenderJobs } from "./render-job.ts";
+import { fetchFrameDocument, frameUrl, reopenedConfig, revisedUrl, switchesInPlace } from "./reopen.ts";
+import { mapRuntimeError, needsSourceMap, unmappedRuntimeError } from "./source-position.ts";
 
 export type PageStyles = Awaited<ReturnType<typeof preparePageStyles>>;
 
 function detail(error: unknown, phase: RuntimePhase, file: string): RuntimeError {
   if (error && typeof error === "object" && "pageRuntime" in error) return error.pageRuntime as RuntimeError;
   return runtimeError({ error, phase, file });
+}
+
+/** The page agent module is shared by every page of a frame: the entry's query selects it, a page switch's revision does not. */
+function agentUrl(entry: string): string {
+  const { searchParams } = new URL(entry, location.href);
+  searchParams.delete("revision");
+  const search = searchParams.toString();
+  return `${PAGE_AGENT_URL}${search ? `?${search}` : ""}`;
 }
 
 export async function ensureController(options: { timeoutMs?: number } = {}): Promise<boolean> {
@@ -53,9 +63,18 @@ export async function bootFrame(): Promise<void> {
   let latestData: JsonValue = null;
   let exportMount: ((module: PageModule, root: HTMLElement) => { mounted: Promise<void>; unmount: () => void }) | undefined;
   let receiveData!: (data: JsonValue) => void;
-  const data = new Promise<JsonValue>((resolve) => { receiveData = resolve; });
+  let data!: Promise<JsonValue>;
+  const awaitData = () => { data = new Promise<JsonValue>((resolve) => { receiveData = resolve; }); };
+  awaitData();
+  // Counts the pages this document has mounted, so an update still running for a page that was replaced cannot report it ready.
+  let epoch = 0;
   const bridge = createFrameBridge({ receive: (envelope) => { void receive(envelope).catch((error: unknown) => report(error, envelope.id)); }, error: (error) => report(error) });
-  const report = (error: unknown, re?: string) => { bridge.send({ type: "error", error: detail(error, phase, config?.page ?? location.pathname) }, re ? { re } : undefined); };
+  const report = (error: unknown, re?: string) => {
+    const found = detail(error, phase, config?.page ?? location.pathname);
+    const send = (value: RuntimeError) => bridge.send({ type: "error", error: value }, re ? { re } : undefined);
+    if (!needsSourceMap(error)) { send(found); return; }
+    void mapRuntimeError({ error, detail: found }).then(send, (failure: unknown) => send(unmappedRuntimeError(found, failure)));
+  };
   const activity = createFrameActivity({ send: (message) => bridge.send(message), error: report });
   let controlled = false; let activitySubscribed = false;
   let renderJobs: ReturnType<typeof frameRenderJobs> | undefined;
@@ -76,7 +95,9 @@ export async function bootFrame(): Promise<void> {
     }
     if (renderJobs) throw new Error("interactive messages are unavailable in a render frame");
     if (m.type === "open") {
-      phase = "resolve"; await workerRequest({ message: m }, 15000);
+      phase = "resolve";
+      if (config && new URL(location.href).searchParams.has("runtime-opened")) { await reopen(m); return; }
+      await workerRequest({ message: m }, 15000);
       const url = new URL(location.href);
       if (url.searchParams.has("runtime-opened")) location.reload();
       else { url.searchParams.set("runtime-opened", "1"); location.replace(url); }
@@ -85,9 +106,11 @@ export async function bootFrame(): Promise<void> {
       if (!config || !updateSources) throw new Error("page is not mounted for source updates");
       ready = false; phase = "compile";
       performance.mark("page-runtime:sources");
+      const mine = epoch;
       await workerRequest({ page: config.page, message: m }, 15000);
       if ("data" in m) latestData = m.data!;
       await updateSources(m.files);
+      if (mine !== epoch) return;
       ready = true;
       bridge.send({ type: "status", state: "ready" }, envelope.id ? { re: envelope.id } : undefined);
     }
@@ -97,7 +120,9 @@ export async function bootFrame(): Promise<void> {
       latestData = m.data; receiveData(m.data);
       if (updateData) {
         ready = false; phase = "render";
+        const mine = epoch;
         await updateData(m.data);
+        if (mine !== epoch) return;
         ready = true;
         bridge.send({ type: "status", state: "ready" }, envelope.id ? { re: envelope.id } : undefined);
       }
@@ -125,32 +150,9 @@ export async function bootFrame(): Promise<void> {
       } });
     }
   }
-  try {
-    const element = document.getElementById("page-runtime-config");
-    if (element) config = JSON.parse(element.textContent!) as FrameConfig;
-    let profile: RuntimeProfile;
-    if (config) profile = validateProfile(config.profile);
-    else {
-      const profileResponse = await withTimeout(fetch("/profile.json", { cache: "no-store" }), 15000, "profile fetch timeout");
-      if (!profileResponse.ok) throw new Error(`profile.json: HTTP ${profileResponse.status}`);
-      profile = validateProfile(await profileResponse.json());
-    }
-    const host = new URLSearchParams(location.hash.slice(1)).get("host");
-    if (!host || !profile.embedders.includes(host)) throw new Error(`host ${host} is not in profile.embedders`);
-    const navigationError = document.getElementById("page-runtime-error");
-    if (navigationError) {
-      const error = JSON.parse(navigationError.textContent!) as RuntimeError;
-      throw Object.assign(new Error(error.message), { pageRuntime: error });
-    }
-    if (!await ensureController({ timeoutMs: profile.readinessTimeoutMs })) { bridge.dispose(); return; }
-    controlled = true;
-    if (new URL(location.href).searchParams.has("render-job")) {
-      if (!profile.renderJobs) throw new Error("render jobs are disabled in this runtime");
-      renderJobs = frameRenderJobs(config);
-      bridge.send({ type: "status", state: "connecting" });
-      return;
-    }
-    if (!config || !new URL(location.href).searchParams.has("runtime-opened")) { bridge.send({ type: "status", state: "connecting" }); return; }
+  /** Boots `config`'s page into the frame: first at document load, and again when the host opens another page in this live frame. */
+  async function mountOpened() {
+    if (!config) throw new Error("frame has no page configuration");
     bridge.send({ type: "status", state: "booting" });
     performance.mark("page-runtime:controlled");
     phase = "link";
@@ -171,7 +173,7 @@ export async function bootFrame(): Promise<void> {
     try { [pageModule, libraryStyles, pageData, agentModule, reactRuntime] = await Promise.race([Promise.all([
       import(config.entry) as Promise<PageModule>, loadPageStyles(config),
       withTimeout(data, config.profile.readinessTimeoutMs, "data bridge timeout"),
-      import(`${PAGE_AGENT_URL}${new URL(config.entry, location.href).search}`) as Promise<typeof import("./page-agent.js")>,
+      import(agentUrl(config.entry)) as Promise<typeof import("./page-agent.js")>,
       Promise.all([import("react"), import("react-dom/client"), import("react-dom")]),
     ]), moduleFailure]); }
     finally { navigator.serviceWorker.removeEventListener("message", workerError); }
@@ -204,7 +206,7 @@ export async function bootFrame(): Promise<void> {
     const mountedPage = mountPage({ module: pageModule, ...(layout ? { layout } : {}), runtime, data: pageData, file: config.page, root: pageRoot, wrap, send });
     updateSources = async (files) => {
       const revision = randomUUID();
-      const revised = (path: string) => { const url = new URL(path, location.href); url.searchParams.set("revision", revision); return url.href; };
+      const revised = (path: string) => revisedUrl(path, revision);
       const paths = Object.keys(files);
       if (paths.length && paths.every(path => path.endsWith(".css"))) {
         for (const path of paths) {
@@ -259,7 +261,54 @@ export async function bootFrame(): Promise<void> {
     performance.mark("page-runtime:ready");
     bridge.send({ type: "status", state: "ready" });
     activity.schedule();
-  } catch (error) { if (controlled) subscribeActivity(); dispose(); announceLock(); report(error); }
+  }
+  const failBoot = (error: unknown) => { if (controlled) subscribeActivity(); dispose(); announceLock(); report(error); };
+  /**
+   * Opens another page in this live frame. The worker stores the page and the frame adopts the document it would serve: when that
+   * document's import map and policy match, the frame unmounts the old page and mounts the new one without reloading the document;
+   * otherwise the frame navigates to the page's own `/frame/` URL.
+   */
+  async function reopen(m: Extract<HostMessage, { type: "open" }>) {
+    const currentMap = document.querySelector('script[type="importmap"]')?.textContent;
+    if (!config || !currentMap) throw new Error("frame has no page configuration to replace");
+    await workerRequest({ message: m, activate: true }, 15000);
+    const next = await fetchFrameDocument(m.page);
+    const url = frameUrl({ page: m.page, location: new URL(location.href) });
+    if (!switchesInPlace({ current: { config, importMap: currentMap }, next })) { location.replace(url); return; }
+    epoch++; dispose(); updateData = undefined; updateSources = undefined;
+    config = reopenedConfig({ next: next.config, revision: randomUUID() });
+    lockAnnounced = false; awaitData();
+    history.replaceState(history.state, "", url);
+    try { await mountOpened(); } catch (error) { failBoot(error); }
+  }
+  try {
+    const element = document.getElementById("page-runtime-config");
+    if (element) config = JSON.parse(element.textContent!) as FrameConfig;
+    let profile: RuntimeProfile;
+    if (config) profile = validateProfile(config.profile);
+    else {
+      const profileResponse = await withTimeout(fetch("/profile.json", { cache: "no-store" }), 15000, "profile fetch timeout");
+      if (!profileResponse.ok) throw new Error(`profile.json: HTTP ${profileResponse.status}`);
+      profile = validateProfile(await profileResponse.json());
+    }
+    const host = new URLSearchParams(location.hash.slice(1)).get("host");
+    if (!host || !profile.embedders.includes(host)) throw new Error(`host ${host} is not in profile.embedders`);
+    const navigationError = document.getElementById("page-runtime-error");
+    if (navigationError) {
+      const error = JSON.parse(navigationError.textContent!) as RuntimeError;
+      throw Object.assign(new Error(error.message), { pageRuntime: error });
+    }
+    if (!await ensureController({ timeoutMs: profile.readinessTimeoutMs })) { bridge.dispose(); return; }
+    controlled = true;
+    if (new URL(location.href).searchParams.has("render-job")) {
+      if (!profile.renderJobs) throw new Error("render jobs are disabled in this runtime");
+      renderJobs = frameRenderJobs(config);
+      bridge.send({ type: "status", state: "connecting" });
+      return;
+    }
+    if (!config || !new URL(location.href).searchParams.has("runtime-opened")) { bridge.send({ type: "status", state: "connecting" }); return; }
+    await mountOpened();
+  } catch (error) { failBoot(error); }
 }
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {

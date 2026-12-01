@@ -9,7 +9,7 @@ import { BASE_PLUGINS } from "../sw/compiler.ts";
  */
 export async function compileExportMdx(options: { path: string; code: string; remark: unknown[] }): Promise<string> {
   const extension = options.path.slice(options.path.lastIndexOf("."));
-  const code = await compileMdx({ path: options.path, extension, code: options.code }, compile, BASE_PLUGINS, options.remark);
+  const { code } = await compileMdx({ path: options.path, extension, code: options.code }, compile, BASE_PLUGINS, options.remark);
   await init();
   const [imports] = parse(code);
   const markdown = imports.map((item) => item.specifier).filter((specifier): specifier is string => typeof specifier === "string" && /^\.{0,2}\//.test(specifier) && /\.mdx?(?:\?|$)/.test(specifier));

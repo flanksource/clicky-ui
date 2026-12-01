@@ -23,7 +23,7 @@ export async function startAgentTestServer() {
     }, transform(code, id) {
       const path = id.endsWith("/callsite.tsx") ? "report.tsx" : id.endsWith("/modal.tsx") ? "modal-report.tsx" : null;
       if (!path) return;
-      return { code: compileScript({ path, extension: ".tsx", code }) };
+      return { code: compileScript({ path, extension: ".tsx", code }).code };
     } }],
     onLog(level, log, handler) { if (log.code === "UNRESOLVED_IMPORT") throw new Error(log.message); handler(level, log); },
     output: { format: "es", codeSplitting: false }, write: false,

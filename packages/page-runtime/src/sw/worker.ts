@@ -55,7 +55,7 @@ scope.addEventListener("message", (event) => {
     const port = event.ports[0];
     if (!port) throw new Error("runtime worker message requires reply port");
     try {
-      const value = event.data as { page?: unknown; message?: unknown };
+      const value = event.data as { page?: unknown; message?: unknown; activate?: unknown };
       if (value?.message === "subscribe-activity") {
         const subscription = event.data as { load: unknown; navigationStart: unknown };
         if (typeof subscription.load !== "string" || subscription.load.length > 256 || typeof subscription.navigationStart !== "number" || !Number.isFinite(subscription.navigationStart) || subscription.navigationStart < 0) throw new Error("invalid activity subscription");
@@ -71,7 +71,9 @@ scope.addEventListener("message", (event) => {
       if (typeof value?.page === "string" && exportMessage?.type === "export-module") await loaded.exportModule(value.page, value.message);
       else if (typeof value?.page === "string") await loaded.update(value.page, value.message);
       else {
-        port.postMessage({ ok: true, result: await loaded.message(value?.message) });
+        const opened = await loaded.message(value?.message);
+        if (value?.activate === true) await pageClients.reassign({ id: event.source!.id, page: opened.page });
+        port.postMessage({ ok: true, result: opened });
         return;
       }
       port.postMessage({ ok: true });

@@ -8,6 +8,7 @@ import { parse, type Import, type StaticImport } from "es-module-lexer";
  * module that defines each name, as a position in `modules`, plus the name to import there when it differs.
  */
 import type { BarrelIndex } from "../schema.ts";
+import { spliceEdits, type Edit } from "./edits.ts";
 export type { BarrelIndex } from "../schema.ts";
 
 export type SpecifierKind = "relative" | "url" | "builtin" | "bare";
@@ -134,7 +135,6 @@ export type ModuleTransformOptions = {
   barrels: BarrelIndex | null;
 };
 
-type Edit = { start: number; end: number; text: string };
 type Target = { url: string | null; canonical: string | null };
 
 function targetOf(specifier: string, options: ModuleTransformOptions): Target {
@@ -206,8 +206,9 @@ function rewriteStatement(
 /**
  * Rewrites a served module's imports: relative imports in package files that name no file become canonical URLs,
  * and named imports from an indexed barrel move to the modules that define them. Everything else stays as written.
+ * `edits` are the replacements that produced `code`, for callers that map the result back onto `code`'s input.
  */
-export function transformModule(code: string, options: ModuleTransformOptions): { code: string; stats: TransformStats } {
+export function transformModule(code: string, options: ModuleTransformOptions): { code: string; stats: TransformStats; edits: Edit[] } {
   const stats = emptyTransformStats();
   const [imports] = parse(code);
   const edits: Edit[] = [];
@@ -227,15 +228,8 @@ export function transformModule(code: string, options: ModuleTransformOptions): 
       stats.canonical += 1;
     }
   }
-  edits.sort((a, b) => b.start - a.start);
-  let rewritten = code;
-  let limit = code.length;
-  for (const edit of edits) {
-    if (edit.end > limit) throw new Error(`${options.url}: overlapping import edits at ${edit.start}`);
-    rewritten = `${rewritten.slice(0, edit.start)}${edit.text}${rewritten.slice(edit.end)}`;
-    limit = edit.start;
-  }
-  return { code: rewritten, stats };
+  try { return { code: spliceEdits(code, edits), stats, edits }; }
+  catch (error) { throw new Error(`${options.url}: import edits conflict: ${error instanceof Error ? error.message : String(error)}`); }
 }
 
 const NODE_ENV = "process.env.NODE_ENV";
@@ -354,11 +348,14 @@ export function nodeEnvReferences(code: string): number[] {
   return found;
 }
 
+/** The replacements that define `process.env.NODE_ENV` as development. */
+export function nodeEnvEdits(code: string): Edit[] {
+  if (!code.includes(NODE_ENV)) return [];
+  return nodeEnvReferences(code).map((start) => ({ start, end: start + NODE_ENV.length, text: JSON.stringify("development") }));
+}
+
 /** Defines `process.env.NODE_ENV` as development in every served package. */
 export function defineNodeEnv(code: string): { code: string; replaced: number } {
-  if (!code.includes(NODE_ENV)) return { code, replaced: 0 };
-  const references = nodeEnvReferences(code);
-  let defined = code;
-  for (const start of [...references].reverse()) defined = `${defined.slice(0, start)}${JSON.stringify("development")}${defined.slice(start + NODE_ENV.length)}`;
-  return { code: defined, replaced: references.length };
+  const edits = nodeEnvEdits(code);
+  return { code: spliceEdits(code, edits), replaced: edits.length };
 }

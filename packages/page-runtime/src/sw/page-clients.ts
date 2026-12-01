@@ -33,6 +33,10 @@ export function createPageClients<C extends Client>(options: { origin: string; c
       const request = url.href === event.request.url ? event.request : new Request(url, { method: event.request.method, headers: event.request.headers, credentials: event.request.credentials, mode: "same-origin" });
       return { request, client, owner };
     },
+    /** Moves a live frame to another page, as when the host opens a page in the frame without reloading its document. */
+    async reassign(options_: { id: string; page: string }): Promise<void> {
+      await remember(options_.id, { page: options_.page, context: null });
+    },
     /** Records the client a frame document or page-spawned worker creates. */
     async served(options_: { event: PageFetchEvent; owner: PageClient | undefined; response: Response }): Promise<void> {
       const { event, owner, response } = options_;

@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 import type { FrameMessage, JsonValue, PageHost } from "../schema.ts";
-import { RuntimeFailure, runtimeError } from "../sw/errors.ts";
+import { RuntimeFailure } from "../sw/errors.ts";
+import { locateRuntimeError } from "./source-position.ts";
 import { validateFrameMessage } from "../host/validation.ts";
 
 export type PageModule = { default: ComponentType<{ data: JsonValue; host: PageHost }>; ready?: (() => Promise<void>) | Promise<void>; meta?: unknown };
@@ -25,7 +26,7 @@ export function mountPage(options: { module: PageModule; layout?: PageLayout; ru
     const page = React.createElement(options.module.default, { data, host });
     const content = options.layout ? React.createElement(options.layout.default, { data, children: page }) : page;
     flushSync(() => renderer.render(options.wrap(React.createElement(Boundary, { revision: ++revision, children: content }))));
-    if (failures.length) throw new RuntimeFailure(runtimeError({ error: failures[0], phase: "render", file: options.file }));
+    if (failures.length) throw new RuntimeFailure(await locateRuntimeError({ error: failures[0], phase: "render", file: options.file }));
   }
   return { mounted: update(options.data), update, replace: async (next: { module: PageModule; layout?: PageLayout; data: JsonValue }) => {
     options.module = next.module;

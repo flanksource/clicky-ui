@@ -27,6 +27,13 @@ it("adds the requesting frame's page and the link context its document was serve
   expect(await query(clients, { url: "/src/q3.tsx?page=other.tsx", clientId: FRAME.id })).toEqual({ page: "other.tsx", "link-context": "context-a" });
 });
 
+it("moves a live frame to the page the host opened in it and drops the link context of the page it left", async () => {
+  const clients = setup();
+  await clients.served({ event: event({ url: "/frame/reports/q3.tsx", clientId: SHELL.id, resultingClientId: FRAME.id }), owner: undefined, response: new Response("", { headers: { [LINK_CONTEXT_HEADER]: "context-a" } }) });
+  await clients.reassign({ id: FRAME.id, page: "reports/q4.tsx" });
+  expect(await query(clients, { url: "/src/q4.tsx?revision=r1", clientId: FRAME.id })).toEqual({ revision: "r1", page: "reports/q4.tsx" });
+});
+
 it("gives a worker the page of the frame that started it and leaves requests without a page client unchanged", async () => {
   const clients = setup();
   const started = await clients.request(event({ url: "/npm/acme@1.0.0/worker.js", clientId: FRAME.id, resultingClientId: WORKER.id, destination: "worker" }));

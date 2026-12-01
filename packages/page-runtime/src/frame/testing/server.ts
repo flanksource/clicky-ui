@@ -47,7 +47,7 @@ export default function Page({data}: {data: string}) {
   return <main data-facet-diagram data-facet-ready="false" data-one-react={React === one && one === two} data-hook={Boolean(window.__REACT_DEVTOOLS_GLOBAL_HOOK__)}><h1>{data}</h1><img src="/image.svg" /><svg data-facet-arrow data-facet-arrow-ready="false" /></main>;
 }`;
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" /></svg>';
-type Case = "ready" | "cascade" | "updates" | "agent" | "review" | "resolve" | "fetch" | "compile" | "link" | "render" | "readiness" | "markdown-export";
+type Case = "ready" | "cascade" | "updates" | "switch" | "agent" | "review" | "resolve" | "fetch" | "compile" | "link" | "render" | "readiness" | "markdown-export";
 async function listen(server: Server): Promise<string> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); if (!address || typeof address === "string") throw new Error("server has no port");
@@ -125,7 +125,13 @@ export async function startRuntimeTestServer(options: { local?: boolean } = {}) 
         ownLock.compiler = { "@acme/redact": { remark: [{ module: "@acme/redact/remark", options: { prefix: "Internal" } }] } };
         open = { type: "open", page: "report.md", layout: "layout.tsx", lock: ownLock, manifest: { dependencies: {} }, files: { "report.md": "# Report\n\nPublic summary.\n\nInternal margin figures.\n", "layout.tsx": 'export default function Layout({children}) { return <section data-report-layout><header>Report frame</header>{children}</section>; }' } };
       }
-      res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ origin: runtimeOrigin, open, name })); return;
+      let next: Extract<HostMessage, { type: "open" }> | undefined;
+      if (name === "switch") {
+        open.files["report.tsx"] = 'window.documentId ??= crypto.randomUUID(); import {text} from "./shared"; export default function Page({data}) { return <main data-document={window.documentId}>First:{text}:{data}</main>; }';
+        open.files["shared.ts"] = 'export const text = "shared-first";';
+        next = { type: "open", page: "second.tsx", lock: { ...structuredClone(ownLock), page: "second.tsx" }, manifest: { dependencies: {} }, files: { "second.tsx": 'import {text} from "./shared"; export default function Page({data}) { return <main data-document={window.documentId}>Second:{text}:{data}</main>; }', "shared.ts": 'export const text = "shared-second";' } };
+      }
+      res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ origin: runtimeOrigin, open, name, ...(next ? { next } : {}) })); return;
     }
     res.setHeader("content-type", "text/html"); res.end('<!doctype html><html><head><title>RUNNING</title></head><body><script type="module" src="/host.js"></script></body></html>');
   }

@@ -2,7 +2,7 @@ import { createBridge } from "../../host/bridge.ts";
 import type { FrameMessage, HostMessage, RuntimeError } from "../../schema.ts";
 import { createRemoteReview } from "../../host/review/index.ts";
 
-type CaseConfig = { origin: string; open: Extract<HostMessage, { type: "open" }>; name: string };
+type CaseConfig = { origin: string; open: Extract<HostMessage, { type: "open" }>; next?: Extract<HostMessage, { type: "open" }>; name: string };
 const config = await (await fetch(`/case.json${location.search}`)).json() as CaseConfig;
 const frame = document.createElement("iframe"); frame.sandbox.add("allow-scripts", "allow-same-origin", "allow-modals"); document.body.append(frame);
 const states: string[] = [];
@@ -16,6 +16,8 @@ const activityOutput = document.createElement("pre"); activityOutput.id = "activ
 const reload = document.createElement("button"); reload.id = "reload"; reload.textContent = "Reload page"; reload.onclick = () => bridge.send({ type: "reload" }); document.body.append(reload);
 let opened = false;
 let updating = false;
+let switched = false;
+let before: unknown;
 const bridge = createBridge({ target: frame.contentWindow!, origin: config.origin, session, direction: "host", onMessage: (envelope) => { void receive(envelope.message as FrameMessage); }, onError: (error) => { result.textContent = JSON.stringify({ failure: error.message }); document.title = "CASE-DONE"; } });
 const review = createRemoteReview({ send: (message) => bridge.send(message), onState: () => undefined, onAction: () => undefined });
 async function receive(message: FrameMessage) {
@@ -43,6 +45,14 @@ async function receive(message: FrameMessage) {
           const helper = await snapshot();
           await bridge.request({ type: "sources", files: { "report.tsx": config.open.files["report.tsx"]!.replace("{text}:{data}", "{text}:{data}:Edited page") } });
           result.textContent = JSON.stringify({ states, errors, before, data, css, helper, snapshot: await snapshot() });
+        } catch (error) { result.textContent = JSON.stringify({ states, errors, failure: String(error) }); }
+        document.title = "CASE-DONE"; return;
+      }
+      if (config.name === "switch") {
+        try {
+          const snapshot = async () => (await bridge.request({ type: "export", format: "html" })).message;
+          if (!switched) { switched = true; before = await snapshot(); bridge.send(config.next!); return; }
+          result.textContent = JSON.stringify({ states, errors, before, snapshot: await snapshot() });
         } catch (error) { result.textContent = JSON.stringify({ states, errors, failure: String(error) }); }
         document.title = "CASE-DONE"; return;
       }

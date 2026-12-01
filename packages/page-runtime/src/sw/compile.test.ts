@@ -41,7 +41,7 @@ describe("compileScript", () => {
   const require = createRequire(import.meta.url);
   function page<P = { children: SourceElement[] }>(code: string, extension = ".tsx") {
     const output: { default?: () => SourceElement<P> } = {};
-    const compiled = compileScript({ path: PATH, extension, code });
+    const compiled = compileScript({ path: PATH, extension, code }).code;
     new Function("require", "exports", transform(compiled, { transforms: ["imports"] }).code)(require, output);
     if (!output.default) throw new Error("fixture has no page export");
     return output.default();
@@ -81,7 +81,7 @@ describe("compileScript", () => {
   });
 
   it("preserves host markers and original component columns after same-line marker insertions", () => {
-    const code = compileScript({ path: PATH, extension: ".tsx", code: 'const Card = () => null; export default () => <main><Card /></main>;' });
+    const { code } = compileScript({ path: PATH, extension: ".tsx", code: 'const Card = () => null; export default () => <main><Card /></main>;' });
     expect(code).toContain('data-source\': "kitchen-sink/Card.tsx:1:47"');
     expect(code).toMatch(/fileName:\s*"kitchen-sink\/Card.tsx",\s*lineNumber:\s*1,\s*columnNumber:\s*53/);
     expect(code).not.toContain("__pageRuntimeSource");
@@ -94,7 +94,7 @@ describe("compileScript", () => {
   });
 
   it("compiles TSX to the development automatic runtime, dropping type-only imports", () => {
-    const code = compileScript({ path: PATH, extension: ".tsx", code: CARD });
+    const { code } = compileScript({ path: PATH, extension: ".tsx", code: CARD });
     expect({ runtime: code.includes('from "react/jsx-dev-runtime"'), typeImport: code.includes("ReactNode"), marker: code.includes("data-source") }).toEqual({
       runtime: true,
       typeImport: false,
@@ -103,7 +103,7 @@ describe("compileScript", () => {
   });
 
   it("writes each host tag's position into the development output", () => {
-    const code = compileScript({ path: PATH, extension: ".tsx", code: CARD });
+    const { code } = compileScript({ path: PATH, extension: ".tsx", code: CARD });
     const markers = [...code.matchAll(/'data-source': "([^"]+)"/g)].map((match) => match[1]);
     expect(markers).toEqual([`${PATH}:4:10`, `${PATH}:5:5`]);
   });
@@ -125,7 +125,7 @@ describe("compileMdx", () => {
   it("compiles Markdown front matter, fences and images with original source positions", async () => {
     const path = "reports/revenue.md";
     const source = ['---', 'title: Revenue', '---', '', '# Revenue', '', '```ts', 'const total = 3;', '```', '', '![Revenue chart](/src/pages/chart.svg)'].join("\n");
-    const code = await compileSource({ path, extension: ".md", code: source }, { compile, plugins: PLUGINS });
+    const { code } = await compileSource({ path, extension: ".md", code: source }, { compile, plugins: PLUGINS });
     const output: { default?: () => ReactElement } = {};
     const require = createRequire(import.meta.url);
     new Function("require", "exports", transform(code.replaceAll(DEV_SHIM_URL, "react/jsx-dev-runtime"), { transforms: ["imports"] }).code)(require, output);
@@ -137,7 +137,7 @@ describe("compileMdx", () => {
   });
 
   it("routes the development output's jsxDEV calls through the marker shim, with columns", async () => {
-    const code = await compileMdx({ path: "kitchen-sink/Report.mdx", extension: ".mdx", code: MDX }, compile, PLUGINS);
+    const { code } = await compileMdx({ path: "kitchen-sink/Report.mdx", extension: ".mdx", code: MDX }, compile, PLUGINS);
     expect({ shim: code.includes(`"${DEV_SHIM_URL}"`), columns: code.includes("columnNumber: 1"), runtime: code.includes('"react/jsx-dev-runtime"') }).toEqual({
       shim: true,
       columns: true,
@@ -146,7 +146,7 @@ describe("compileMdx", () => {
   });
 
   it("renders GFM tables with facet's plugins", async () => {
-    const code = await compileMdx({ path: "kitchen-sink/Report.mdx", extension: ".mdx", code: MDX }, compile, PLUGINS);
+    const { code } = await compileMdx({ path: "kitchen-sink/Report.mdx", extension: ".mdx", code: MDX }, compile, PLUGINS);
     expect(code.includes("_components.table")).toBe(true);
   });
 });

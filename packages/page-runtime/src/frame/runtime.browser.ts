@@ -15,7 +15,7 @@ async function run(name: string) {
   await browser("open", `${server.hostOrigin}/?case=${name}`);
   launched = true;
   await browser("wait", "--fn", 'document.title === "CASE-DONE"');
-  return JSON.parse(await browser("get", "text", "#result")) as { states: string[]; errors: Array<{ phase: string; message: string; file: string }>; elapsed?: number; snapshot?: { html: string }; before?: { html: string }; data?: { html: string }; css?: { html: string }; helper?: { html: string }; failure?: string };
+  return JSON.parse(await browser("get", "text", "#result")) as { states: string[]; errors: Array<{ phase: string; message: string; file: string; line?: number; column?: number }>; elapsed?: number; snapshot?: { html: string }; before?: { html: string }; data?: { html: string }; css?: { html: string }; helper?: { html: string }; failure?: string };
 }
 beforeAll(async () => { server = await startRuntimeTestServer(); });
 afterAll(async () => { try { if (launched) await browser("close"); } finally { await server?.close(); } });
@@ -37,6 +37,15 @@ describe("worker + frame + boot in real Chromium", () => {
     expect(attribute(result.snapshot?.html, "data-document")).toBe(attribute(result.before?.html, "data-document"));
     expect(attribute(result.snapshot?.html, "data-layout")).toBe(attribute(result.helper?.html, "data-layout"));
     expect(result.snapshot?.html).toContain("Updated helper:Source data:Edited page");
+  });
+  it("renders another opened page in the same document and re-evaluates the source modules the two pages share", async () => {
+    const result = await run("switch");
+    expect({ failure: result.failure, errors: result.errors, connecting: result.states.filter(state => state === "connecting").length, booting: result.states.filter(state => state === "booting").length, ready: result.states.at(-1) }).toEqual({ failure: undefined, errors: [], connecting: 1, booting: 2, ready: "ready" });
+    const attribute = (html: string | undefined, name: string) => html?.match(new RegExp(`${name}="([^"]+)"`))?.[1];
+    expect(attribute(result.snapshot?.html, "data-document")).toBe(attribute(result.before?.html, "data-document"));
+    expect(result.before?.html).toContain("First:shared-first:Report");
+    expect(result.snapshot?.html).toContain("Second:shared-second:Report");
+    expect(result.snapshot?.html).not.toContain("First:");
   });
   it("uses one React, installs the hook first, and waits for every readiness state", async () => {
     const result = await run("ready");
@@ -67,6 +76,8 @@ describe("worker + frame + boot in real Chromium", () => {
     expect(result.errors[0]).toMatchObject({ phase });
     expect(result.errors[0]?.file).toBeTruthy();
     expect(result.states).not.toContain("ready");
+    // The render case's page is one line, so a position past its end can only be in compiled output, not in the author's source.
+    if (phase === "render") expect({ file: result.errors[0]?.file, line: result.errors[0]?.line, column: result.errors[0]?.column }).toEqual({ file: "report.tsx", line: 1, column: expect.toSatisfy((column: number) => column >= 1 && column <= 'export default function Page() { throw new Error("render failure"); }'.length) });
     if (phase === "link") expect(result.errors[0]?.message).toMatch(/report.tsx:\d+:.*forbidden-package.*allowed packages:.*react/);
   });
   // WORKAROUND(agent-browser-oopif): agent-browser 0.38.1 cannot click or read CSS inside a cross-origin frame

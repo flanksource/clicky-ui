@@ -1,8 +1,9 @@
 import { init, parse as lex } from "es-module-lexer";
 import { transform, type Transform } from "sucrase";
-import { defineNodeEnv } from "./module-transform.ts";
+import { nodeEnvEdits } from "./module-transform.ts";
 import { insertSourceMarkers } from "./markers.ts";
-import { completeCompositeSources } from "./compiler-columns.ts";
+import { compositeSourceEdits } from "./compiler-columns.ts";
+import { compiled, edited, MdxSourceMapGenerator, original, type Mapped, type SourceMap } from "./source-map.ts";
 import { sourceHash } from "./source-hash.ts";
 import type { CommonJsSource } from "../link/types.ts";
 
@@ -11,7 +12,7 @@ import type { CommonJsSource } from "../link/types.ts";
 
 /** Where page modules import the development JSX runtime from: a shim that marks host elements. */
 export const DEV_SHIM_URL = "/__runtime/jsx-dev-runtime.js";
-export const COMPILER_REVISION = "editable-boundaries-live-v2";
+export const COMPILER_REVISION = "editable-boundaries-live-v3-source-maps";
 
 /**
  * Adds `data-source` to host elements from jsxDEV's source argument. MDX's development output passes a full
@@ -41,7 +42,7 @@ export function mdxOptions(plugins: MdxPlugins, remark: unknown[] = []): { remar
   };
 }
 
-export type MdxCompile = (file: { value: string; path: string }, options: Record<string, unknown>) => Promise<{ toString(): string }>;
+export type MdxCompile = (file: { value: string; path: string }, options: Record<string, unknown>) => Promise<{ toString(): string; map?: { sources: string[]; names: string[]; mappings: string } | null | undefined }>;
 
 export type PageSourceInput = { path: string; extension: string; code: string; sourcePath?: string; commonjs?: CommonJsSource };
 
@@ -52,40 +53,45 @@ export function compileCommonJsSource(options: { path: string; code: string; con
 }
 
 /** Compiles one TS, TSX or JSX module with source markers and React's development runtime. */
-export function compileScript({ path, extension, code, sourcePath = path }: PageSourceInput): string {
+export function compileScript({ path, extension, code, sourcePath = path }: PageSourceInput): Mapped {
   const typescript = extension === ".ts" || extension === ".tsx";
   const jsx = extension !== ".ts";
   const marked = jsx ? insertSourceMarkers(code, sourcePath, typescript) : undefined;
+  const source = original({ code, file: sourcePath });
+  const withMarkers = edited({ from: source, edits: marked?.edits ?? [] });
   const transforms: Transform[] = [...(typescript ? (["typescript"] as const) : []), ...(jsx ? (["jsx"] as const) : [])];
-  const { code: compiled } = transform(marked?.code ?? code, {
+  const { code: transpiled, sourceMap } = transform(withMarkers.code, {
     transforms,
     jsxRuntime: "automatic",
     filePath: sourcePath,
     disableESTransforms: true,
+    sourceMapOptions: { compiledFilename: sourcePath },
   });
-  return defineNodeEnv(marked ? completeCompositeSources({ code: compiled, sourceProperty: marked.sourceProperty }) : compiled).code;
+  if (!sourceMap) throw new Error(`${sourcePath}: Sucrase returned no source map`);
+  const sucrase = compiled({ from: withMarkers, code: transpiled, map: sourceMap as SourceMap });
+  const composite = marked ? edited({ from: sucrase, edits: compositeSourceEdits({ code: transpiled, sourceProperty: marked.sourceProperty }) }) : sucrase;
+  return edited({ from: composite, edits: nodeEnvEdits(composite.code) });
 }
 
 /** Points a module's `react/jsx-dev-runtime` imports at the marker shim. */
-export async function useDevShim(code: string): Promise<string> {
+export async function useDevShim(source: Mapped): Promise<Mapped> {
   await init();
-  const [imports] = lex(code);
-  let rewritten = code;
-  for (const item of [...imports].reverse()) {
-    if (item.specifier === "react/jsx-dev-runtime") rewritten = `${rewritten.slice(0, item.start)}${DEV_SHIM_URL}${rewritten.slice(item.end)}`;
-  }
-  return rewritten;
+  const [imports] = lex(source.code);
+  return edited({ from: source, edits: imports.filter((item) => item.specifier === "react/jsx-dev-runtime").map((item) => ({ start: item.start, end: item.end, text: DEV_SHIM_URL })) });
 }
 
 /** Compiles an MDX page with the base plugins (plus `remark`, for exports) and routes jsxDEV calls through the marker shim. */
-export async function compileMdx({ path, code, sourcePath = path }: PageSourceInput, compile: MdxCompile, plugins: MdxPlugins, remark: unknown[] = []): Promise<string> {
-  const output = await compile({ value: code, path: sourcePath }, { ...mdxOptions(plugins, remark), development: true });
-  return useDevShim(defineNodeEnv(String(output)).code);
+export async function compileMdx({ path, code, sourcePath = path }: PageSourceInput, compile: MdxCompile, plugins: MdxPlugins, remark: unknown[] = []): Promise<Mapped> {
+  const output = await compile({ value: code, path: sourcePath }, { ...mdxOptions(plugins, remark), development: true, SourceMapGenerator: MdxSourceMapGenerator });
+  if (!output.map) throw new Error(`${sourcePath}: the MDX compiler returned no source map`);
+  const { sources, names, mappings } = output.map;
+  const mdx = compiled({ from: original({ code, file: sourcePath }), code: String(output), map: { version: 3, sources, names, mappings } });
+  return useDevShim(edited({ from: mdx, edits: nodeEnvEdits(mdx.code) }));
 }
 
 /** The compiler's entry: TS, TSX, JSX and MDX page sources to ESM. */
-export async function compileSource(input: PageSourceInput, mdx: { compile: MdxCompile; plugins: MdxPlugins }): Promise<string> {
-  if (input.commonjs) return compileCommonJsSource({ path: input.path, code: input.code, conversion: input.commonjs });
+export async function compileSource(input: PageSourceInput, mdx: { compile: MdxCompile; plugins: MdxPlugins }): Promise<Mapped> {
+  if (input.commonjs) return original({ code: compileCommonJsSource({ path: input.path, code: input.code, conversion: input.commonjs }), file: input.sourcePath ?? input.path });
   if (input.extension === ".mdx" || input.extension === ".md") return compileMdx(input, mdx.compile, mdx.plugins);
   if ([".ts", ".tsx", ".jsx"].includes(input.extension)) return useDevShim(compileScript(input));
   throw new Error(`${input.path}: the compiler takes .ts, .tsx, .jsx, .md and .mdx sources, not ${input.extension}`);
