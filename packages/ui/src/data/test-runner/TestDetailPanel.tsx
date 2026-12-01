@@ -3,7 +3,7 @@ import { Icon } from "../Icon";
 import { Button } from "../../components/button";
 import { Select } from "../../components/select";
 import { SplitButton } from "../../components/SplitButton";
-import { useCopyFlash, type CopyFlashState } from "../../components/clipboard";
+import { useCopyFlash, type CopyFlashPayload, type CopyFlashState } from "../../components/clipboard";
 import type { DropdownMenuItem } from "../../overlay/DropdownMenu";
 import { cn } from "../../lib/utils";
 import { JsonView } from "../JsonView";
@@ -24,7 +24,7 @@ import {
 import type { Test } from "./types";
 import { useTestRunner } from "./context";
 import { DetailTabSelectProvider } from "./detailTabContext";
-import { buildNodeBrief, buildNodeJson, type CopyItem } from "./copy";
+import { buildNodeBrief, buildNodeJson, primaryCopyItem, type CopyItem } from "./copy";
 import { formatTestDuration, outcomeFor, sum } from "./status";
 import { toolKeyFor } from "./marks";
 import { OutcomeIcon, ToolIcon } from "./MarkIcons";
@@ -70,12 +70,19 @@ function DefaultDetailBody({ node }: { node: Test }) {
   );
 }
 
-function copyMenuItem(item: CopyItem, copy: (text: string) => void): DropdownMenuItem {
+type CopyableItem = Extract<CopyItem, { value: unknown }>;
+
+// A loaded value goes through `{ plain }` so the clipboard write stays inside the click's user activation.
+function copyPayload(item: CopyableItem): CopyFlashPayload {
+  return typeof item.value === "string" ? item.value : { plain: item.value() };
+}
+
+function copyMenuItem(item: CopyItem, copy: (payload: CopyFlashPayload) => void): DropdownMenuItem {
   const icon = item.icon ? { icon: item.icon } : {};
   if ("reason" in item) {
     return { label: item.label, ...icon, disabled: true, title: item.reason, onSelect: () => {} };
   }
-  return { label: item.label, ...icon, onSelect: () => copy(item.value) };
+  return { label: item.label, ...icon, onSelect: () => copy(copyPayload(item)) };
 }
 
 const COPY_LABEL = {
@@ -92,28 +99,36 @@ const COPY_ICON = {
 } as const satisfies Record<CopyFlashState, unknown>;
 
 /**
- * "Copy details" split button: the primary action copies a Markdown brief of
- * the generic sections plus every matching adapter's `copy` sections; the menu
- * offers the node as JSON and the adapters' items, disabled with a reason when
- * they have nothing to copy. The label flips to "Copied" or "Copy failed".
+ * "Copy details" split button: the primary action copies a summarized Markdown
+ * brief of the generic sections plus every matching adapter's `copy` sections,
+ * each cut to a few lines with a pointer to the file on disk that has the rest;
+ * the menu offers the whole brief, the node as JSON and the adapters' items,
+ * disabled with a reason when they have nothing to copy. An adapter item marked
+ * `primary` (e.g. an AI prompt for a failing node) takes over the primary
+ * action and label, and the brief moves into the menu as "Copy details". The
+ * label flips to "Copied" or "Copy failed".
  */
 function CopyDetailsButton({ node }: { node: Test }) {
   const runner = useTestRunner();
   const { state, copy } = useCopyFlash();
   const sections = useMemo(() => runner.adapters.resolveCopy(node, runner), [node, runner]);
+  const primary = primaryCopyItem(sections.items);
+  const copyBrief = () => copy(buildNodeBrief(node, sections));
   const items: DropdownMenuItem[] = [
+    ...(primary ? [{ label: "Copy details", icon: UiCopy, onSelect: copyBrief }] : []),
+    { label: "Copy full details", icon: UiCopy, onSelect: () => copy(buildNodeBrief(node, sections, { full: true })) },
     { label: "Copy as JSON", icon: UiJson, onSelect: () => copy(buildNodeJson(node)) },
-    ...sections.items.map((item) => copyMenuItem(item, copy)),
+    ...sections.items.filter((item) => item !== primary).map((item) => copyMenuItem(item, copy)),
   ];
   return (
     <SplitButton
-      label={COPY_LABEL[state]}
-      icon={COPY_ICON[state]}
+      label={state === "idle" && primary ? primary.label : COPY_LABEL[state]}
+      icon={state === "idle" && primary?.icon ? primary.icon : COPY_ICON[state]}
       variant="outline"
       size="sm"
       align="right"
       title="More copy options"
-      onClick={() => copy(buildNodeBrief(node, sections))}
+      onClick={primary ? () => copy(copyPayload(primary)) : copyBrief}
       items={items}
     />
   );

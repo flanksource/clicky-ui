@@ -74,6 +74,9 @@ export type StepForm = {
   answeredAt?: string;
 };
 
+/** A file a step attached (gavel fixtures.StepFile): an absolute `path` the host serves, with its mime type. */
+export type StepFile = { path: string; name: string; mime: string; title?: string };
+
 export type StepDetail = {
   step: StepRef;
   outputs?: unknown;
@@ -81,6 +84,8 @@ export type StepDetail = {
   view?: ClickyDocument;
   /** The form a `form` step (or a fixture's `params:`) showed, and how it was answered. */
   form?: StepForm;
+  /** Files the step attached (a facet report's html/pdf/png), previewed through the host's `fileUrl`. */
+  files?: StepFile[];
   exports: StepExport[];
   wait?: WaitDetail;
   attempts: StepAttempt[];
@@ -96,7 +101,7 @@ export type StepDetailResult =
   | { kind: "step"; step: StepDetail }
   | { kind: "invalid"; error: string };
 
-const STEP_KEYS = new Set(["step", "outputs", "view", "form", "exports", "wait", "attempts", "events", "background"]);
+const STEP_KEYS = new Set(["step", "outputs", "view", "form", "files", "exports", "wait", "attempts", "events", "background"]);
 
 class StepDetailError extends Error {}
 
@@ -161,6 +166,20 @@ function readForm(value: unknown): StepForm {
     ...optional(form, "answeredBy", (v) => str(v, "detail.form.answeredBy")),
     ...optional(form, "answeredAt", (v) => str(v, "detail.form.answeredAt")),
   };
+}
+
+/** A step's `files`: what it attached through StepContext.AttachFile. */
+function readFiles(value: unknown): StepFile[] {
+  return list(value, "detail.files").map((raw, index) => {
+    const path = `detail.files[${index}]`;
+    const file = record(raw, path);
+    return {
+      path: str(file.path, `${path}.path`),
+      name: str(file.name, `${path}.name`),
+      mime: str(file.mime, `${path}.mime`),
+      ...optional(file, "title", (v) => str(v, `${path}.title`)),
+    };
+  });
 }
 
 /** Durations arrive as Go-style strings ("15s"); a bare number is nanoseconds like every other duration on the wire. */
@@ -278,6 +297,7 @@ function readStep(detail: Rec): StepDetail {
     ...(detail.outputs === undefined ? {} : { outputs: detail.outputs }),
     ...optional(detail, "view", readView),
     ...optional(detail, "form", readForm),
+    ...optional(detail, "files", readFiles),
     exports: detail.exports == null ? [] : readExports(detail.exports),
     ...optional(detail, "wait", readWait),
     attempts: readAttempts(detail.attempts ?? []),
@@ -444,10 +464,14 @@ export type StepQuery = {
   diagnoseError?: string;
 };
 
-/** commons-db query.ServerSession. `engine` is postgres, sqlserver, mysql or clickhouse; `sessionId` is 0 for clickhouse, which uses `queryId`. */
+/**
+ * commons-db query.ServerSession. `engine` is postgres, sqlserver, mysql, clickhouse or
+ * opensearch; `sessionId` is 0 or absent for the engines that identify the session by `queryId`
+ * (clickhouse, opensearch, where `server` is the cluster and `database` the index).
+ */
 export type StepQuerySession = {
   engine: string;
-  sessionId: number;
+  sessionId?: number;
   queryId?: string;
   server?: string;
   database?: string;
@@ -456,14 +480,17 @@ export type StepQuerySession = {
 };
 
 /**
- * commons-db sqlactivity.Sample as JSON. A zero metric means the engine does not
- * report it; `blockedBy` 0 means not blocked; `transactionStartedAt` may be the
- * zero time ("0001-01-01T00:00:00Z").
+ * commons-db sqlactivity.Sample or searchactivity.Sample as JSON. For SQL a zero
+ * metric means the engine does not report it; `blockedBy` 0 means not blocked;
+ * `transactionStartedAt` may be the zero time ("0001-01-01T00:00:00Z"). An
+ * opensearch sample (`engine` "opensearch") has no `sessionId`; its task fields
+ * (`taskId` to `memoryBytes`) are absent while the walk is between pages, and
+ * `cpuMs` / `memoryBytes` only on OpenSearch 2.9 and later.
  */
 export type StepQuerySample = {
   sampledAt: string;
   engine: string;
-  sessionId: number;
+  sessionId?: number;
   database?: string;
   requestId?: number;
   blockedBy?: number;
@@ -488,6 +515,34 @@ export type StepQuerySample = {
   openTransactions?: number;
   queryId?: string;
   sql?: string;
+  /** SQL Server: percent_complete of long commands (backup, rebuild, ...); 0 for the rest. */
+  percentComplete?: number;
+  /** SQL Server: the server's estimate of the time left, in ms. */
+  estimatedRemainingMs?: number;
+  taskId?: string;
+  node?: string;
+  action?: string;
+  description?: string;
+  cancellable?: boolean;
+  cancelled?: boolean;
+  cluster?: string;
+  /** Cluster health: "green", "yellow" or "red". */
+  status?: string;
+  activeShardsPercent?: number;
+  unassignedShards?: number;
+  relocatingShards?: number;
+  pendingTasks?: number;
+  /** Heap and CPU of the node running the task (else the worst data node). */
+  heapPercent?: number;
+  cpuPercent?: number;
+  searchActive?: number;
+  searchQueue?: number;
+  searchRejected?: number;
+  /** Walk progress: pages fetched, rows read, the total hit count and whether it is exact ("eq") or a lower bound ("gte"). */
+  pages?: number;
+  rowsRead?: number;
+  totalHits?: number;
+  totalRelation?: string;
 };
 
 export type StepQueryConnection = {
@@ -530,7 +585,7 @@ function readQuerySession(value: unknown): StepQuerySession {
   const s = record(value, path);
   return {
     engine: str(s.engine, `${path}.engine`),
-    sessionId: num(s.sessionId, `${path}.sessionId`),
+    ...optional(s, "sessionId", (v) => num(v, `${path}.sessionId`)),
     ...optional(s, "queryId", (v) => str(v, `${path}.queryId`)),
     ...optional(s, "server", (v) => str(v, `${path}.server`)),
     ...optional(s, "database", (v) => str(v, `${path}.database`)),
@@ -542,11 +597,16 @@ function readQuerySession(value: unknown): StepQuerySession {
 const SAMPLE_STRINGS = [
   "database", "user", "application", "clientHost", "state", "command", "waitType", "waitResource",
   "startedAt", "transactionStartedAt", "queryId", "sql",
+  "taskId", "node", "action", "description", "cluster", "status", "totalRelation",
 ] as const;
 const SAMPLE_NUMBERS = [
-  "requestId", "blockedBy", "waitMs", "elapsedMs", "transactionMs", "cpuMs", "logicalReads", "reads", "writes",
-  "memoryBytes", "openTransactions",
+  "sessionId", "requestId", "blockedBy", "waitMs", "elapsedMs", "transactionMs", "cpuMs", "logicalReads", "reads", "writes",
+  "memoryBytes", "openTransactions", "percentComplete", "estimatedRemainingMs",
+  "activeShardsPercent", "unassignedShards", "relocatingShards", "pendingTasks",
+  "heapPercent", "cpuPercent", "searchActive", "searchQueue", "searchRejected",
+  "pages", "rowsRead", "totalHits",
 ] as const;
+const SAMPLE_BOOLEANS = ["blocked", "cancellable", "cancelled"] as const;
 
 function readQuerySample(value: unknown, index: number): StepQuerySample {
   const path = `detail.query.diagnose[${index}]`;
@@ -554,11 +614,10 @@ function readQuerySample(value: unknown, index: number): StepQuerySample {
   const sample: StepQuerySample = {
     sampledAt: str(s.sampledAt, `${path}.sampledAt`),
     engine: str(s.engine, `${path}.engine`),
-    sessionId: num(s.sessionId, `${path}.sessionId`),
-    ...optional(s, "blocked", (v) => bool(v, `${path}.blocked`)),
   };
   for (const key of SAMPLE_STRINGS) Object.assign(sample, optional(s, key, (v) => str(v, `${path}.${key}`)));
   for (const key of SAMPLE_NUMBERS) Object.assign(sample, optional(s, key, (v) => num(v, `${path}.${key}`)));
+  for (const key of SAMPLE_BOOLEANS) Object.assign(sample, optional(s, key, (v) => bool(v, `${path}.${key}`)));
   return sample;
 }
 
@@ -611,7 +670,7 @@ export function stepQueryCopy(query: StepQuery): BriefSection[] {
   const connection = query.connection;
   return [
     ...(connection ? [{ title: "Connection", body: connectionCopy(connection) }] : []),
-    { title: query.queryFile ? `Template (${query.queryFile})` : "Template", lang: "sql", body: query.template },
+    { title: query.queryFile ? `Template (${query.queryFile})` : "Template", lang: "sql", body: query.template, ...(query.queryFile ? { source: query.queryFile } : {}) },
     ...(query.sql ? [{ title: "SQL", lang: "sql", body: query.sql }] : []),
     ...(params.length > 0 ? [{ title: "Params", body: params.map(([name, value]) => `${name}=${formatExportValue(value)}`).join("\n") }] : []),
     ...(query.arguments && query.arguments.length > 0

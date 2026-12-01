@@ -6,7 +6,8 @@
 
 import type { ReactNode } from "react";
 import { ChecklistDetail, FixtureDetail } from "./adapterViews";
-import { StepOutputs, StepRowBadge, StepSourceSection } from "./stepKindViews";
+import { StepOutputs, StepPdfFiles, StepRowBadge, StepSourceSection } from "./stepKindViews";
+import { isPdfFile } from "./StepFilesView";
 import { verifyNodeTest } from "./verifyReportTests";
 import { UiTerminal } from "../../icons";
 import { hasStepDetail, readQuery, readStepDetail, stepFormState, stepKindCopy, stepQueryCopy, type WaitDetail } from "./stepKind";
@@ -221,6 +222,8 @@ export type VerificationAdapterOptions = {
    * pending prompt belongs to the node and answers it (e.g. with PromptForm).
    */
   renderPendingPrompt?: (node: Test) => ReactNode;
+  /** Where the host serves a file a step attached (`detail.files[].path`), e.g. `/api/step-files?path=…`. */
+  fileUrl?: (path: string) => string;
 };
 
 // The attempt a step is waiting in: it carries the step's name and task id (the
@@ -264,6 +267,10 @@ export function verificationAdapters(options: VerificationAdapterOptions = {}): 
       const detail = readStepDetail(node.detail);
       if (detail.kind === "step" && detail.step.outputs !== undefined) {
         tabs.push({ id: "outputs", label: "Outputs", render: () => <StepOutputs outputs={detail.step.outputs} /> });
+      }
+      const pdfs = detail.kind === "step" ? (detail.step.files ?? []).filter(isPdfFile) : [];
+      if (pdfs.length > 0) {
+        tabs.push({ id: "pdf", label: "PDF", render: () => <StepPdfFiles files={pdfs} {...(options.fileUrl ? { fileUrl: options.fileUrl } : {})} /> });
       }
       const source = readStepSource(node.detail);
       if (source.kind !== "none") {

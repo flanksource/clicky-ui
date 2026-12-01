@@ -4,7 +4,7 @@
 // from adapters.test.tsx, which covers the rendered detail bodies.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   buildNodeBrief,
   createTestRunnerRegistry,
@@ -330,12 +330,30 @@ describe("TestDetailPanel: Copy details", () => {
   afterEach(() => {
     writeText.mockReset();
     Reflect.deleteProperty(navigator, "clipboard");
+    vi.unstubAllGlobals();
   });
+
+  // jsdom has no clipboard: text written through a pending ClipboardItem (a
+  // loaded copy item) is read back and recorded as a writeText call too.
+  class StubClipboardItem {
+    constructor(readonly blobs: Record<string, Promise<Blob>>) {}
+  }
+
+  // jsdom's Blob has no text(); FileReader is the jsdom-supported way to read one.
+  const blobText = (blob: Blob) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
 
   function stubClipboard(accepts: boolean) {
     if (accepts) writeText.mockResolvedValue(undefined);
     else writeText.mockRejectedValue(new Error("denied"));
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    vi.stubGlobal("ClipboardItem", StubClipboardItem);
+    const write = async ([item]: StubClipboardItem[]) => writeText(await blobText(await item!.blobs["text/plain"]!));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText, write }, configurable: true });
   }
 
   const buttonByText = (text: string) =>
@@ -377,7 +395,17 @@ describe("TestDetailPanel: Copy details", () => {
     expect(buttonByText("Copied")).toBeUndefined();
   });
 
-  it("lists Copy as JSON then the adapters' items, an item without a value disabled with its reason", () => {
+  it("copies the whole brief, uncut, from Copy full details", async () => {
+    stubClipboard(true);
+    const noisy: Test = { ...migrateExec, stdout: Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n") };
+    renderDetail(noisy);
+    fireEvent.click(screen.getByLabelText("More copy options"));
+    await act(async () => { fireEvent.click(buttonByText("Copy full details")!); });
+    expect(writeText.mock.calls[0]![0]).toContain("line 1\n");
+    expect(writeText.mock.calls[0]![0]).not.toContain("omitted");
+  });
+
+  it("lists Copy full details, Copy as JSON, then the adapters' items, an item without a value disabled with its reason", () => {
     const registry = createTestRunnerRegistry([
       ...verificationAdapters().adapters,
       {
@@ -396,9 +424,48 @@ describe("TestDetailPanel: Copy details", () => {
       title: b.getAttribute("title"),
     }));
     expect(menuItems).toEqual([
+      { label: "Copy full details", disabled: false, title: null },
       { label: "Copy as JSON", disabled: false, title: null },
       { label: "Copy command", disabled: false, title: null },
       { label: "Copy recording path", disabled: true, title: "stored in a stream" },
     ]);
+  });
+
+  describe("an adapter item marked primary", () => {
+    const PROMPT = "Use this report as context.\n\n```md\n# migrations apply cleanly\n```";
+    const withPrompt = (primary: boolean) =>
+      createTestRunnerRegistry([
+        ...verificationAdapters().adapters,
+        {
+          id: "ai-prompt",
+          match: () => true,
+          copy: () => ({ items: [{ label: "Copy AI prompt", value: () => Promise.resolve(PROMPT), primary }] }),
+        },
+      ]);
+    const menuLabels = () => [...document.querySelectorAll('[role="menu"] button')].map((b) => b.textContent);
+
+    it("becomes the button's default, copying its loaded text, with the brief moved into the menu as Copy details", async () => {
+      stubClipboard(true);
+      renderDetail(migrateExec, withPrompt(true));
+
+      await act(async () => { fireEvent.click(buttonByText("Copy AI prompt")!); });
+      await waitFor(() => expect(writeText.mock.calls).toEqual([[PROMPT]]));
+
+      fireEvent.click(screen.getByLabelText("More copy options"));
+      expect(menuLabels()).toEqual(["Copy details", "Copy full details", "Copy as JSON", "Copy command"]);
+      await act(async () => { fireEvent.click(buttonByText("Copy details")!); });
+      expect(writeText.mock.calls[1]).toEqual([briefFor(migrateExec)]);
+    });
+
+    it("stays a menu item, and the brief the default, when the adapter does not mark it primary", async () => {
+      stubClipboard(true);
+      renderDetail(migrateExec, withPrompt(false));
+
+      expect(buttonByText("Copy details")).toBeDefined();
+      fireEvent.click(screen.getByLabelText("More copy options"));
+      expect(menuLabels()).toEqual(["Copy full details", "Copy as JSON", "Copy command", "Copy AI prompt"]);
+      await act(async () => { fireEvent.click(buttonByText("Copy AI prompt")!); });
+      await waitFor(() => expect(writeText.mock.calls).toEqual([[PROMPT]]));
+    });
   });
 });

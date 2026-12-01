@@ -6,7 +6,7 @@ import { UiQuestion } from "../icons";
 import { cn } from "../lib/utils";
 import { usePrompts, type PromptFilter, type PromptSnapshot } from "../hooks/use-prompts";
 import type { LookupFetcher } from "../components/json-schema-form-runtime-types";
-import { PromptDialog } from "./PromptDialog";
+import { PromptDialog, type PromptFormRenderer } from "./PromptDialog";
 import { PromptList } from "./PromptList";
 import { orderPrompts, summarizePrompts } from "./PromptBanner.model";
 import { TEST_OUTCOMES } from "./test-runner/marks";
@@ -27,6 +27,8 @@ export interface PromptIndicatorProps extends PromptFilter {
    * reopening it.
    */
   autoOpen?: boolean | undefined;
+  /** Passed to the answer dialog: the host's own form for a prompt, or null for PromptForm. */
+  renderForm?: PromptFormRenderer | undefined;
 }
 
 // PromptIndicator is the compact form of PromptBanner for a header: "N pending"
@@ -40,6 +42,7 @@ export function PromptIndicator({
   lookupFetcher,
   connectionApiBase,
   autoOpen = false,
+  renderForm,
   state: _ignoredState,
   ...filter
 }: PromptIndicatorProps) {
@@ -116,6 +119,7 @@ export function PromptIndicator({
           onClose={() => closePrompt(active.id)}
           lookupFetcher={lookupFetcher}
           connectionApiBase={connectionApiBase}
+          renderForm={renderForm}
         />
       ) : null}
     </>

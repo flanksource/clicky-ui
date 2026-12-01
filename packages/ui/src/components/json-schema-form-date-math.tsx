@@ -22,8 +22,6 @@ export function DateMathControl({
   onChange: (next: string) => void;
   children: ReactNode;
 }) {
-  const resolved = value ? resolveDateMath(value) : null;
-  const relative = resolved !== null && parseTimestamp(value) === null;
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {children}
@@ -44,14 +42,25 @@ export function DateMathControl({
           ))}
         </div>
       )}
-      {relative ? (
-        <span data-testid="date-math-resolved" className="text-xs text-muted-foreground">
-          = {resolved.toLocaleString()}
-        </span>
-      ) : null}
-      {value && resolved === null ? (
-        <span className="text-xs text-destructive">Not a date or date-math expression (e.g. now-24h)</span>
-      ) : null}
+      <DateMathStatus value={value} />
     </div>
   );
+}
+
+// DateMathStatus names the instant a relative expression resolves to now, or
+// that the text is neither a date nor date math. Absolute dates and an empty
+// value render nothing.
+export function DateMathStatus({ value }: { value: string }) {
+  const resolved = value ? resolveDateMath(value) : null;
+  if (resolved !== null && parseTimestamp(value) === null) {
+    return (
+      <span data-testid="date-math-resolved" className="text-xs text-muted-foreground">
+        = {resolved.toISOString()}
+      </span>
+    );
+  }
+  if (value && resolved === null) {
+    return <span className="text-xs text-destructive">Not a date or date-math expression (e.g. now-24h)</span>;
+  }
+  return null;
 }

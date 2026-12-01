@@ -142,12 +142,13 @@ describe("TestNodeAdapterRegistry.resolveCopy", () => {
         { label: "Copy command", value: "todos --help" },
         { label: "Copy recording path", reason: "stored in a recordstore stream" },
       ],
+      references: [],
     });
   });
 
-  it("returns empty facts, brief and items when no adapter contributes copy", () => {
+  it("returns empty facts, brief, items and references when no adapter contributes copy", () => {
     const reg = createTestRunnerRegistry([adapter("a", { renderDetail: () => "d" })]);
-    expect(reg.resolveCopy(node("x"), runner)).toEqual({ facts: [], brief: [], items: [] });
+    expect(reg.resolveCopy(node("x"), runner)).toEqual({ facts: [], brief: [], items: [], references: [] });
   });
 });
 

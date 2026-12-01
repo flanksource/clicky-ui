@@ -11,6 +11,7 @@ export {
 } from "./verify-report";
 export { verifyNodeTest, verifyReportCounts, verifyReportTests } from "./verifyReportTests";
 export { StepKindSections, StepOutputs, StepWait } from "./stepKindViews";
+export { StepFilesView, type StepFilesViewProps } from "./StepFilesView";
 export {
   clockTime,
   formatDelay,
@@ -31,6 +32,7 @@ export {
   type StepDetail,
   type StepDetailResult,
   type StepExport,
+  type StepFile,
   type WaitDetail,
   type WaitOutcome,
   type WaitPolicy,

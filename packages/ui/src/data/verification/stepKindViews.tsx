@@ -8,6 +8,7 @@ import { cn } from "../../lib/utils";
 import { Button } from "../../components/button";
 import { SegmentedControl, type SegmentedOption } from "../../components/SegmentedControl";
 import { Badge, type BadgeSize, type BadgeTone } from "../Badge";
+import { ProgressBar } from "../ProgressBar";
 import { UiDatabase, UiHourglass, UiWarningTriangle } from "../../icons";
 import { formatBytes, formatShort } from "../../lib/format";
 import { MetricTile } from "../diagnostics/MetricTile";
@@ -15,9 +16,11 @@ import { Sparkline } from "../charts/Sparkline";
 import type { GaugeTone } from "../Gauge";
 import { CodeBlock } from "../CodeBlock";
 import { JsonView } from "../JsonView";
+import { ErrorDetails } from "../diagnostics/ErrorDetails";
 import { JsonSchemaForm } from "../../components/JsonSchemaForm";
 import type { StepSourceResult } from "./stepSource";
-import { formatTestDuration, useSelectDetailTab, type Test } from "../test-runner";
+import { isPdfFile, StepFilesView } from "./StepFilesView";
+import { formatTestDuration, useSelectDetailTab, type BriefFact, type Test } from "../test-runner";
 import {
   clockTime,
   stepFormState,
@@ -30,6 +33,7 @@ import {
   type StepForm,
   type StepFormState,
   type StepExport,
+  type StepFile,
   type StepQuery,
   type StepQueryBatch,
   type StepQueryConnection,
@@ -180,13 +184,20 @@ export function StepQuerySection({ query }: { query: StepQuery }) {
   );
 }
 
-/** `spid 57` (SQL Server), `pid 4121` (Postgres), `conn 88` (MySQL), `query <id>` (ClickHouse); undefined when the id is unknown. */
+const OPENSEARCH_QUERY_PREFIX = "commons-db-query-";
+const OPENSEARCH_ID_LENGTH = 8;
+
+/** `spid 57` (SQL Server), `pid 4121` (Postgres), `conn 88` (MySQL), `query <id>` (ClickHouse), `search <id>` (OpenSearch, uuid shortened); undefined when the id is unknown. */
 function sessionLabel({ engine, sessionId, queryId }: StepQuerySession): string | undefined {
+  switch (engine) {
+    case "clickhouse": return queryId ? `query ${queryId}` : undefined;
+    case "opensearch": return queryId ? `search ${queryId.replace(OPENSEARCH_QUERY_PREFIX, "").slice(0, OPENSEARCH_ID_LENGTH)}` : undefined;
+  }
+  if (sessionId === undefined) return undefined;
   switch (engine) {
     case "sqlserver": return `spid ${sessionId}`;
     case "postgres": return `pid ${sessionId}`;
     case "mysql": return `conn ${sessionId}`;
-    case "clickhouse": return queryId ? `query ${queryId}` : undefined;
     default: return `${engine} ${sessionId}`;
   }
 }
@@ -202,7 +213,7 @@ function QueryConnection({ connection, session }: { connection: StepQueryConnect
       {connection && <span className="font-medium">{connection.name}</span>}
       {connection && <span className="text-muted-foreground">{connection.type}</span>}
       {sessionText && (
-        <span className="inline-flex min-w-0" data-query-session="">
+        <span className="inline-flex min-w-0" data-query-session="" title={session?.queryId}>
           <Badge size="xs" tone="info" maxWidth={40}>{sessionText}</Badge>
         </span>
       )}
@@ -262,21 +273,92 @@ const DIAGNOSE_METRICS: DiagnoseMetric[] = [
   { label: "Blocked by", value: (s) => String(s.blockedBy), tone: () => "danger", when: (s) => (s.blockedBy ?? 0) > 0 },
 ];
 
-const DIAGNOSE_SPARKS: { key: "cpu" | "logicalReads"; label: string; hiddenFor: readonly string[]; read: (s: StepQuerySample) => number }[] = [
+const NOT_REPORTED = "–";
+const CLUSTER_TONE: Record<string, GaugeTone> = { green: "success", yellow: "warning", red: "danger" };
+const reported = (value: number | undefined, format: (value: number) => string) => (value === undefined ? NOT_REPORTED : format(value));
+const percent = (value: number | undefined) => reported(value, (v) => `${v}%`);
+
+const OPENSEARCH_METRICS: DiagnoseMetric[] = [
+  { label: "State", value: (s) => s.state || "unknown" },
+  { label: "Elapsed", value: (s) => reported(s.elapsedMs, formatDelay) },
+  { label: "CPU", value: (s) => reported(s.cpuMs, formatDelay) },
+  { label: "Memory", value: (s) => reported(s.memoryBytes, formatBytes) },
+  { label: "Cluster", value: (s) => s.status ?? "unknown", tone: (s) => CLUSTER_TONE[s.status ?? ""] ?? "neutral" },
+  { label: "Heap %", value: (s) => percent(s.heapPercent) },
+  { label: "Node CPU %", value: (s) => percent(s.cpuPercent) },
+  { label: "Search queue", value: (s) => reported(s.searchQueue, formatShort) },
+  { label: "Rejected", value: (s) => formatShort(s.searchRejected ?? 0), tone: () => "danger", when: (s) => (s.searchRejected ?? 0) > 0 },
+];
+
+type DiagnoseSpark = { key: string; label: string; hiddenFor?: readonly string[]; read: (s: StepQuerySample) => number };
+
+const SQL_SPARKS: DiagnoseSpark[] = [
   { key: "cpu", label: "CPU", hiddenFor: NO_CPU_OR_IO, read: (s) => s.cpuMs ?? 0 },
   { key: "logicalReads", label: "Logical reads", hiddenFor: NO_CPU_OR_IO, read: (s) => s.logicalReads ?? 0 },
 ];
 
+const OPENSEARCH_SPARKS: DiagnoseSpark[] = [
+  { key: "heapPercent", label: "Heap %", read: (s) => s.heapPercent ?? 0 },
+  { key: "searchQueue", label: "Search queue", read: (s) => s.searchQueue ?? 0 },
+];
+
+type QueryProgress = { label: string; percent?: number };
+
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/**
+ * What the latest sample says about how far the statement has got. An OpenSearch
+ * walk shows rows read of the total hits (indeterminate while the total is only a
+ * lower bound or unknown); SQL Server shows percent complete and the server's
+ * estimate of the time left. Undefined when the engine reports no progress.
+ */
+function queryProgress(sample: StepQuerySample): QueryProgress | undefined {
+  if (sample.engine === "opensearch") {
+    const { rowsRead, totalHits, pages } = sample;
+    if (rowsRead === undefined) return undefined;
+    const pageText = pages === undefined ? "" : ` · ${plural(pages, "page")}`;
+    if (sample.totalRelation === "gte" || !totalHits) return { label: `${formatShort(rowsRead)} rows${pageText}` };
+    return { label: `${formatShort(rowsRead)} / ${formatShort(totalHits)}${pageText}`, percent: sample.percentComplete ?? Math.min(100, (rowsRead / totalHits) * 100) };
+  }
+  if (!sample.percentComplete) return undefined;
+  const remaining = sample.estimatedRemainingMs ? ` · ${formatDelay(sample.estimatedRemainingMs)} remaining` : "";
+  return { label: `${sample.percentComplete}%${remaining}`, percent: sample.percentComplete };
+}
+
+function QueryProgressBar({ progress }: { progress: QueryProgress }) {
+  return (
+    <div className="space-y-0.5" data-query-progress="">
+      <div className="text-[11px] tabular-nums text-muted-foreground">{progress.label}</div>
+      {progress.percent === undefined ? (
+        <div role="progressbar" aria-label="Query progress" className="h-2 w-full overflow-hidden rounded-full bg-muted">
+          <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
+        </div>
+      ) : (
+        <ProgressBar
+          label="Query progress"
+          total={100}
+          segments={[{ count: progress.percent, color: "bg-primary", label: "complete" }]}
+          formatValue={(v) => `${v}%`}
+        />
+      )}
+    </div>
+  );
+}
+
 /**
  * AutoDiagnose output for a slow statement: the latest sample of its server
- * session as metric tiles (those its engine reports), the sample count, and CPU
- * and logical-reads trends across the samples. A diagnose error — the sampler
- * could not read the server's activity views — shows as a warning; the query is
- * unaffected.
+ * session as metric tiles (those its engine reports), the sample count, a
+ * progress bar where the engine reports progress, and trends across the samples
+ * (CPU and logical reads for SQL; heap and search queue for OpenSearch). A
+ * diagnose error — the sampler could not read the server's activity views —
+ * shows as a warning; the query is unaffected.
  */
 function QueryDiagnose({ samples, dropped, error, engine }: { samples: StepQuerySample[]; dropped: number | undefined; error: string | undefined; engine: string | undefined }) {
   const latest = samples[samples.length - 1];
   const sampleEngine = latest?.engine ?? engine;
+  const metrics = sampleEngine === "opensearch" ? OPENSEARCH_METRICS : DIAGNOSE_METRICS;
+  const sparks = sampleEngine === "opensearch" ? OPENSEARCH_SPARKS : SQL_SPARKS;
+  const progress = latest && queryProgress(latest);
   const visible = (metric: { hiddenFor?: readonly string[] | undefined }) => !(sampleEngine && metric.hiddenFor?.includes(sampleEngine));
   const count = `${samples.length} sample${samples.length === 1 ? "" : "s"}${dropped ? ` · ${dropped} older dropped` : ""}`;
   return (
@@ -291,16 +373,17 @@ function QueryDiagnose({ samples, dropped, error, engine }: { samples: StepQuery
         <>
           <div className="text-[10px] uppercase tracking-wide text-muted-foreground" data-query-diagnose-count="">{count}</div>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-1">
-            {DIAGNOSE_METRICS.filter((m) => visible(m) && (m.when?.(latest) ?? true)).map((m) => (
+            {metrics.filter((m) => visible(m) && (m.when?.(latest) ?? true)).map((m) => (
               <MetricTile key={m.label} label={m.label} value={m.value(latest)} tone={m.tone?.(latest) ?? "neutral"} />
             ))}
           </div>
+          {progress && <QueryProgressBar progress={progress} />}
           {latest.waitResource && (
             <div className="break-all font-mono text-[11px] text-muted-foreground" data-query-diagnose-wait-resource="">{latest.waitResource}</div>
           )}
           {samples.length > 1 && (
             <div className="flex flex-wrap gap-3">
-              {DIAGNOSE_SPARKS.filter(visible).map((spark) => (
+              {sparks.filter(visible).map((spark) => (
                 <div key={spark.key} className="flex items-center gap-1.5 text-[10px] text-muted-foreground" data-query-spark={spark.key}>
                   <span>{spark.label}</span>
                   <Sparkline values={samples.map(spark.read)} width={96} height={22} />
@@ -418,11 +501,16 @@ export function ExecutionHeaderView({ header, stepKind }: { header: ExecutionHea
   );
 }
 
-/** A failure message as a red bordered block that keeps the line breaks of multi-line causes. */
-export function FailureCallout({ children }: { children: ReactNode }) {
+/**
+ * A step's failure as error details with a Copy button. The first text is the cause; later ones (the deciding
+ * condition) follow it on their own lines, and line breaks of multi-line causes are kept.
+ */
+export function FailureCallout({ title, texts, references = [] }: { title: string; texts: string[]; references?: BriefFact[] }) {
+  // References are where the evidence lives on disk (the run's results file, a
+  // record store's database): shown under More details and part of the copy.
   return (
-    <div className={cn("whitespace-pre-wrap break-words rounded border px-2 py-1.5 text-sm", ALERT_ROW)} data-failure-callout="">
-      {children}
+    <div data-failure-callout="">
+      <ErrorDetails title={title} diagnostics={{ message: texts.join("\n"), context: references.map(({ label, value }) => [label, value]) }} />
     </div>
   );
 }
@@ -510,11 +598,17 @@ function EventRow({ event }: { event: WatcherEvent }) {
 // ── Whole step ──────────────────────────────────────────────────────────────
 
 /** Execution sections for a typed fixture step; final outputs render separately. */
-export function StepKindSections({ step, renderWait }: { step: StepDetail; renderWait?: (wait: WaitDetail) => ReactNode }) {
+export function StepKindSections({ step, renderWait, fileUrl }: { step: StepDetail; renderWait?: (wait: WaitDetail) => ReactNode; fileUrl?: (path: string) => string }) {
   const selectTab = useSelectDetailTab();
   const viewOutputs = selectTab && step.outputs !== undefined ? () => selectTab("outputs") : undefined;
+  const files = (step.files ?? []).filter((file) => !isPdfFile(file));
   return (
     <>
+      {files.length > 0 && (
+        <Section name="files" title="Files">
+          <StepFiles files={files} fileUrl={fileUrl} />
+        </Section>
+      )}
       {step.wait && (renderWait ? renderWait(step.wait) : <StepWait wait={step.wait} {...(viewOutputs ? { onViewOutputs: viewOutputs } : {})} />)}
       {step.events.length > 0 && (
         <Section name="events" title="Events">
@@ -531,6 +625,19 @@ export function StepKindSections({ step, renderWait }: { step: StepDetail; rende
         </Section>
       )}
     </>
+  );
+}
+
+function StepFiles({ files, fileUrl }: { files: StepFile[]; fileUrl: ((path: string) => string) | undefined }) {
+  return fileUrl ? <StepFilesView files={files} fileUrl={fileUrl} /> : <MalformedNotice>The step attached files but the host passed no fileUrl to serve them.</MalformedNotice>;
+}
+
+/** The step's attached PDFs, shown in their own detail tab. */
+export function StepPdfFiles({ files, fileUrl }: { files: StepFile[]; fileUrl?: (path: string) => string }) {
+  return (
+    <div className="min-w-0 p-density-4" data-step-section="pdf">
+      <StepFiles files={files} fileUrl={fileUrl} />
+    </div>
   );
 }
 
