@@ -78,7 +78,9 @@ export function ConnectionPicker({
       .flatMap((group) => grouped.filter((entry) => entry.group === group))
       .map(({ option, group }) => {
         const { group: _listed, ...row } = fieldOptionToComboboxOption(option);
-        return group ? { ...row, group } : row;
+        // The endpoint is the long part of a row; it gets its own line under the name.
+        const stacked = row.description ? { ...row, descriptionLayout: "stacked" as const } : row;
+        return group ? { ...stacked, group } : stacked;
       });
   }, [options, type, typeIcons, typeLabels]);
   const unlisted = value !== "" && !options.some((option) => option.value === value);

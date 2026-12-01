@@ -88,6 +88,15 @@ describe("ConnectionPicker", () => {
     expect(within(row).getByText("svc")).toBeInTheDocument();
   });
 
+  it("puts the endpoint on its own line under the connection name", () => {
+    render(<ConnectionPicker options={[MAIN]} value="" onChange={vi.fn()} types={["postgres"]} />);
+    open();
+
+    const text = screen.getByRole("option", { name: /main/ }).querySelector<HTMLElement>("[data-slot=combobox-option-text]")!;
+    expect(text.classList.contains("flex")).toBe(false);
+    expect(within(text).getByText("db.internal:5432 · app").classList.contains("block")).toBe(true);
+  });
+
   it("has no create footer without onCreate", () => {
     render(<ConnectionPicker options={OPTIONS} value="" onChange={vi.fn()} />);
     open();

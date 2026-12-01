@@ -155,16 +155,21 @@ export function sizedIcon(icon: LabelIconSpec | undefined, px: number): LabelIco
   });
 }
 
-// comboboxLabelProps maps a filter to the Combobox `label`/`ariaLabel`: when the
+// useComboboxLabelProps maps a filter to the Combobox `label`/`ariaLabel` (no
+// visible label when the surrounding panel already titles the field): when the
 // filter carries an `icon`, the icon replaces the inline text label (with the
 // field name kept as tooltip + accessible name); otherwise the text label shows.
 // clicky-ui owns the size (10px default) — the consumer supplies only the icon
 // and its colour.
-export function comboboxLabelProps(filter: { icon?: LabelIconSpec; label: string }): {
-  label: ReactNode;
+export function useComboboxLabelProps(filter: { icon?: LabelIconSpec; label: string }): {
+  label?: ReactNode;
   ariaLabel?: string;
+  menuPlacement?: "inline";
 } {
-  if (filter.icon == null) return { label: filter.label };
+  const { hideLabels, inlineMenus } = useContext(FilterBarContext);
+  const placement = inlineMenus ? { menuPlacement: "inline" as const } : {};
+  if (hideLabels) return { ariaLabel: filter.label, ...placement };
+  if (filter.icon == null) return { label: filter.label, ...placement };
   return {
     label: (
       <span title={filter.label} className="inline-flex items-center text-[10px]">
@@ -172,6 +177,7 @@ export function comboboxLabelProps(filter: { icon?: LabelIconSpec; label: string
       </span>
     ),
     ariaLabel: filter.label,
+    ...placement,
   };
 }
 

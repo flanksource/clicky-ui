@@ -11,19 +11,9 @@ import {
   type RefObject,
 } from "react";
 import {
-  autoUpdate,
-  flip,
   FloatingFocusManager,
   FloatingPortal,
-  offset,
-  shift,
-  useClick,
-  useDismiss,
-  useFloating,
-  useInteractions,
   useMergeRefs,
-  useRole,
-  type Placement,
 } from "@floating-ui/react";
 import { FilterPill } from "../data/FilterPill";
 import {
@@ -31,7 +21,7 @@ import {
   FilterBarContext,
 } from "./filter-bar-context";
 import {
-  comboboxLabelProps,
+  useComboboxLabelProps,
   lookupFieldWidthClass,
   multiSelectOptionText,
   nextFilterMode,
@@ -41,6 +31,8 @@ import {
   useDebouncedMultiDraft,
   type FilterBarMultiFilterMode,
 } from "./filter-bar-field-utils";
+import { FilterBarMenu } from "./filter-bar-menu";
+import { useAnchoredPopup } from "./filter-bar-popup";
 import {
   MultiFilterField,
   MultiFilterPanel,
@@ -78,7 +70,6 @@ import { useMediaQuery } from "../hooks/use-media-query";
 import { BREAKPOINTS, belowBreakpoint } from "../lib/breakpoints";
 import { useContainerWiderThan } from "../hooks/use-container-width";
 import { Modal } from "../overlay/Modal";
-import { useEscapeLayer, useFloatingZIndex } from "../overlay/modalStack";
 import { Button } from "./button";
 import { Combobox, type ComboboxOption } from "./Combobox";
 import { DateTimePicker } from "./DateTimePicker";
@@ -170,6 +161,13 @@ export type FilterBarLookupFilter = {
    */
   allowCustomValue?: boolean;
   placeholder?: string;
+  /**
+   * Optional remote typeahead, as on `lookup-multi`: invoked (debounced) with the typed query; the
+   * consumer fetches matches and feeds them back through `options`.
+   */
+  onSearch?: (query: string) => void;
+  /** Shows a loading indicator while a search is in flight. */
+  loading?: boolean;
   /** Native input type for the lookup field. */
   inputType?: FilterBarLookupInputType;
   disabled?: boolean;
@@ -507,6 +505,13 @@ export type FilterBarProps = {
    */
   overflowMode?: "responsive" | "wrap";
   /**
+   * `inline` (default) lays the filters out in the bar. `menu` collapses every
+   * filter into one "Filter" dropdown: the left column lists the filters and
+   * picking one opens its value editor in the right column. `overflowMode` has
+   * no effect on `menu`, which never overflows.
+   */
+  variant?: "inline" | "menu";
+  /**
    * Content that takes the bar's place while it is present — a bulk-action bar
    * that owns the row while rows are selected, say.
    *
@@ -531,8 +536,10 @@ export function FilterBar({
   applyLabel = "Apply",
   isPending = false,
   overflowMode = "responsive",
+  variant = "inline",
   overlay,
 }: FilterBarProps) {
+  const menuVariant = variant === "menu";
   const hasRangeControls = Boolean(timeRange || dateRange);
   const showApply = !autoSubmit && !!onApply;
   const allFilters = useMemo(() => {
@@ -567,6 +574,7 @@ export function FilterBar({
   const mobileCollapse =
     overflowMode === "responsive" ? mobileFilterOverflow : mobilePageOverflow;
   const responsiveOverflow =
+    !menuVariant &&
     allFilters.length > 0 &&
     (overflowMode === "responsive" || mobileCollapse || hasForcedOverflow);
   const filterListRef = useRef<HTMLDivElement>(null);
@@ -745,7 +753,16 @@ export function FilterBar({
 
         {children}
 
-        {allFilters.length > 0 && (
+        {menuVariant && allFilters.length > 0 && (
+          <StagedFilterBarMenu
+            filters={allFilters}
+            applyLabel={applyLabel}
+            isPending={isPending}
+            {...(onApply ? { onApply } : {})}
+          />
+        )}
+
+        {!menuVariant && allFilters.length > 0 && (
           <div
             ref={filterListRef}
             data-filter-bar-list
@@ -838,20 +855,77 @@ export function FilterBar({
   );
 }
 
+// The `menu` variant edits a copy of the filter values: an edit lands on the real
+// filters only on Apply, and closing the menu any other way drops it.
+function StagedFilterBarMenu({
+  filters,
+  applyLabel,
+  isPending,
+  onApply,
+}: {
+  filters: FilterBarFilter[];
+  applyLabel: string;
+  isPending: boolean;
+  onApply?: () => void;
+}) {
+  const [stagedValues, setStagedValues] = useState<
+    Record<string, FilterBarValue>
+  >({});
+  const stagedFilters = filters.map((filter) =>
+    filterWithStagedValue(
+      filter,
+      Object.hasOwn(stagedValues, filter.key)
+        ? stagedValues[filter.key]
+        : filterBarFilterValue(filter),
+      (next) =>
+        setStagedValues((current) => ({ ...current, [filter.key]: next })),
+    ),
+  );
+
+  return (
+    <FilterBarMenu
+      filters={stagedFilters}
+      activeCount={filters.filter(isFilterBarFilterActive).length}
+      applyLabel={applyLabel}
+      isPending={isPending}
+      onOpenChange={() => setStagedValues({})}
+      onApply={() => {
+        applyStagedFilterValues(filters, stagedValues);
+        onApply?.();
+      }}
+      renderPanel={(filter) => (
+        <FilterBarFilterPanel
+          filter={filter}
+          chrome="embedded"
+          autoSubmit={false}
+          hideLabel
+          inlineMenus
+        />
+      )}
+    />
+  );
+}
+
 type FilterBarFilterPanelChrome = "full" | "embedded";
 
 export function FilterBarFilterPanel({
   filter,
   chrome = "full",
   autoSubmit = true,
+  hideLabel = false,
+  inlineMenus = false,
 }: {
   filter: FilterBarFilter;
   chrome?: FilterBarFilterPanelChrome;
   autoSubmit?: boolean;
+  /** Drop the in-field label when the host surface already titles the field. */
+  hideLabel?: boolean;
+  /** Render combobox option lists in flow below the input instead of a floating card. */
+  inlineMenus?: boolean;
 }) {
   const contextValue = useMemo(
-    () => ({ autoSubmit, compact: false }),
-    [autoSubmit],
+    () => ({ autoSubmit, compact: false, hideLabels: hideLabel, inlineMenus }),
+    [autoSubmit, hideLabel, inlineMenus],
   );
 
   return (
@@ -1573,12 +1647,14 @@ export function FilterBarRangePanel({
   emptyLabel,
   disabled,
 }: FilterBarRangeProps & { kind: "date" | "time"; label: string }) {
+  const { inlineMenus } = useContext(FilterBarContext);
   return (
-    <div className="w-72 p-3 text-popover-foreground">
+    <div className={inlineMenus ? "text-popover-foreground" : "w-72 p-3 text-popover-foreground"}>
       <TimeRange
         kind={kind}
         label={label}
         align="left"
+        inline={inlineMenus === true}
         from={from}
         to={to}
         onApply={onApply}
@@ -1606,7 +1682,7 @@ function EnumFilterField({
 }) {
   return (
     <Combobox
-      {...comboboxLabelProps(filter)}
+      {...useComboboxLabelProps(filter)}
       options={enumOptionsToCombobox(filter.options)}
       value={filter.value}
       onChange={filter.onChange}
@@ -1729,7 +1805,7 @@ function TextFilterField({
         filter.className,
       )}
     >
-      <FilterFieldLabel icon={filter.icon} label={filter.label} />
+      <InputFieldLabel icon={filter.icon} label={filter.label} />
       <input
         type="text"
         aria-label={filter.label}
@@ -1762,6 +1838,13 @@ function FilterFieldLabel({
   );
 }
 
+// InputFieldLabel is FilterFieldLabel for input shells; it disappears when the
+// surrounding panel (menu variant) already titles the field.
+function InputFieldLabel(props: { icon?: LabelIconSpec; label: string }) {
+  if (useContext(FilterBarContext).hideLabels) return null;
+  return <FilterFieldLabel {...props} />;
+}
+
 function LookupFilterField({
   filter,
   grow,
@@ -1769,6 +1852,7 @@ function LookupFilterField({
   filter: FilterBarLookupFilter;
   grow: boolean;
 }) {
+  const labelProps = useComboboxLabelProps(filter);
   const [draft, setDraft] = useDebouncedTextDraft(
     filter.value,
     filter.onChange,
@@ -1793,7 +1877,7 @@ function LookupFilterField({
           filter.className,
         )}
       >
-        <FilterFieldLabel icon={filter.icon} label={filter.label} />
+        <InputFieldLabel icon={filter.icon} label={filter.label} />
         {filter.inputType === "date" ? (
           <DateTimePicker
             aria-label={filter.label}
@@ -1822,7 +1906,7 @@ function LookupFilterField({
 
   return (
     <Combobox
-      {...comboboxLabelProps(filter)}
+      {...labelProps}
       options={lookupOptionsToCombobox(filter.options)}
       value={filter.value}
       onChange={(text) => filter.onChange(resolveLookupText(filter, text))}
@@ -1832,6 +1916,8 @@ function LookupFilterField({
       {...(filter.placeholder !== undefined
         ? { placeholder: filter.placeholder }
         : {})}
+      {...(filter.onSearch !== undefined ? { onSearch: filter.onSearch } : {})}
+      {...(filter.loading !== undefined ? { loading: filter.loading } : {})}
       {...(filter.disabled !== undefined ? { disabled: filter.disabled } : {})}
     />
   );
@@ -1847,7 +1933,7 @@ function LookupMultiFilterField({
   return (
     <Combobox
       multiple
-      {...comboboxLabelProps(filter)}
+      {...useComboboxLabelProps(filter)}
       options={lookupOptionsToCombobox(filter.options)}
       value={filter.value}
       onChange={filter.onChange}
@@ -2880,42 +2966,6 @@ function RangeControlButton({
       {...(className ? { className } : {})}
     />
   );
-}
-
-// Anchored popup wired through floating-ui's portal so it escapes `overflow`
-// clipping from scroll-container ancestors (e.g. AppLayout's `<main>`), matching
-// Combobox/DropdownMenu. `flip`/`shift` keep it on-screen at viewport edges.
-function useAnchoredPopup(
-  open: boolean,
-  onOpenChange: (open: boolean) => void,
-  placement: Placement = "bottom-start",
-) {
-  const floatingZ = useFloatingZIndex();
-  const { refs, floatingStyles, context } = useFloating({
-    open,
-    onOpenChange,
-    placement,
-    whileElementsMounted: autoUpdate,
-    middleware: [offset(6), flip({ padding: 8 }), shift({ padding: 8 })],
-  });
-  const { getReferenceProps, getFloatingProps } = useInteractions([
-    useClick(context),
-    useDismiss(context, { escapeKey: false }),
-    useRole(context, { role: "dialog" }),
-  ]);
-  useEscapeLayer(open, () => {
-    onOpenChange(false);
-    if (refs.domReference.current instanceof HTMLElement)
-      refs.domReference.current.focus();
-  });
-  return {
-    refs,
-    floatingStyles,
-    context,
-    floatingZ,
-    getReferenceProps,
-    getFloatingProps,
-  };
 }
 
 function useDebouncedTextDraft(

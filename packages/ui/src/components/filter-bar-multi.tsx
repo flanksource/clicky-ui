@@ -6,12 +6,12 @@ import { cn } from "../lib/utils";
 import { Combobox, type ComboboxOption } from "./Combobox";
 import { FilterBarContext } from "./filter-bar-context";
 import {
-  comboboxLabelProps,
   lookupFieldWidthClass,
   mergeMultiSelectOptions,
   multiSelectOptionText,
   nextFilterMode,
   updateMultiFilterValue,
+  useComboboxLabelProps,
   useDebouncedMultiDraft,
   type FilterBarMultiFilterMode,
 } from "./filter-bar-field-utils";
@@ -143,7 +143,7 @@ export function MultiFilterField({
     <Combobox
       multiple
       tristate
-      {...comboboxLabelProps(filter)}
+      {...useComboboxLabelProps(filter)}
       options={toComboboxOptions(visibleOptions)}
       value={draft}
       onChange={setDraft}

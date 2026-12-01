@@ -41,7 +41,8 @@ export function ComboboxMenu({
   listId: string | undefined;
   listRef: RefObject<HTMLDivElement | null>;
   loading: boolean | undefined;
-  menuPos: ComboboxMenuPosition;
+  /** Floating position; omit to render the list inline in the normal flow below the control. */
+  menuPos?: ComboboxMenuPosition | null;
   modes: Record<string, ComboboxTriStateMode>;
   multiple: boolean;
   onHighlight: (index: number) => void;
@@ -49,7 +50,10 @@ export function ComboboxMenu({
   onSetMode: (value: string, mode: string) => void;
   tristate: boolean;
 }) {
-  const mobile = menuPos.strategy === "mobile";
+  const inline = menuPos == null;
+  const mobile = menuPos?.strategy === "mobile";
+  const isEmpty =
+    filtered.length === 0 && !customEntry && !loading && !hasOptions && footer == null && !header;
   const listbox = (
     <div
       id={header ? undefined : listId}
@@ -57,21 +61,28 @@ export function ComboboxMenu({
       role={header ? undefined : "listbox"}
       aria-label={header ? undefined : ariaLabel}
       aria-multiselectable={!header && multiple ? true : undefined}
-      style={{
-        position: mobile ? "absolute" : "fixed",
-        ...(menuPos.top != null
-          ? { top: menuPos.top }
-          : { bottom: menuPos.bottom }),
-        left: menuPos.left,
-        ...(mobile ? { width: menuPos.width } : { minWidth: menuPos.width }),
-        maxWidth: menuPos.maxWidth,
-        maxHeight: menuPos.maxHeight,
-        zIndex: mobile ? undefined : floatingZ,
-        pointerEvents: mobile ? "auto" : undefined,
-      }}
+      {...(menuPos != null
+        ? {
+            style: {
+              position: mobile ? "absolute" : "fixed",
+              ...(menuPos.top != null
+                ? { top: menuPos.top }
+                : { bottom: menuPos.bottom }),
+              left: menuPos.left,
+              ...(mobile ? { width: menuPos.width } : { minWidth: menuPos.width }),
+              maxWidth: menuPos.maxWidth,
+              maxHeight: menuPos.maxHeight,
+              zIndex: mobile ? undefined : floatingZ,
+              pointerEvents: mobile ? "auto" : undefined,
+            } as const,
+          }
+        : {})}
       className={cn(
-        "overflow-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg shadow-black/5",
-        !mobile && "w-max",
+        "overflow-auto rounded-md border border-border p-1 text-popover-foreground",
+        inline
+          ? "mt-1 max-h-64 w-full bg-background"
+          : "bg-popover shadow-lg shadow-black/5",
+        !inline && !mobile && "w-max",
       )}
     >
       {header}
@@ -239,6 +250,7 @@ export function ComboboxMenu({
       </div>
     </div>
   );
+  if (inline) return isEmpty ? null : listbox;
   return createPortal(
     mobile ? (
       <div

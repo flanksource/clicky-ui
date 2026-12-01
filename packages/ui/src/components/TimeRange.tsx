@@ -17,7 +17,10 @@ import { UiArrowRight, UiCalendar, UiClose, UiWatch } from "../icons";
 import { cn } from "../lib/utils";
 import { useEscapeLayer, useFloatingZIndex } from "../overlay/modalStack";
 import { Button } from "./button";
+import { CalendarGrid } from "./calendar-grid";
 import { Select } from "./select";
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type TimeRangeKind = "time" | "date";
 
@@ -101,6 +104,13 @@ export type TimeRangeProps = {
    * accessible name and the tooltip instead of visible text.
    */
   compact?: boolean;
+  /**
+   * Renders the picker panel in the normal flow instead of behind a trigger button + floating popup,
+   * for hosts that are already a panel (e.g. `FilterBar variant="menu"`). The calendar button on each
+   * input then expands a month calendar inline below it rather than opening the browser's native
+   * date popup. The host owns the title and dismissal, so the header and Cancel are omitted.
+   */
+  inline?: boolean;
 };
 
 const defaultTimeChipRows: TimeRangeChipRow[] = [
@@ -253,8 +263,10 @@ export function TimeRange({
   triggerClassName,
   panelClassName,
   compact = false,
+  inline = false,
 }: TimeRangeProps) {
   const [open, setOpen] = useState(false);
+  const isOpen = inline || open;
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);
   // Zones only matter once time fields are on; a control without them never reads `timeZone`.
@@ -293,12 +305,12 @@ export function TimeRange({
   });
 
   useEffect(() => {
-    if (open) {
+    if (isOpen) {
       setDraftFrom(from);
       setDraftTo(to);
       setSelectedTimeZone(resolvedDefaultTimeZone);
     }
-  }, [from, open, resolvedDefaultTimeZone, to]);
+  }, [from, isOpen, resolvedDefaultTimeZone, to]);
 
   // A start-only control has no end to show: a set start always runs to now.
   const shownTo = startOnly ? (from.trim() ? "now" : "") : to;
@@ -335,6 +347,138 @@ export function TimeRange({
     setDraftTo("");
     onApply("", "");
     setOpen(false);
+  }
+
+  const panel = (
+    <>
+          {!inline && (
+            <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-2.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {label}
+              </span>
+              <span className="font-mono text-[10px] text-muted-foreground">
+                {timeEnabled ? selectedTimeZone : "Relative"}
+              </span>
+            </div>
+          )}
+
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {activeChipRows.length > 0 && (
+              <ChipRowList rows={activeChipRows} activeToken={activeToken} onApply={applyRange} />
+            )}
+            {activePresets.length > 0 && (
+              <div className={activeChipRows.length > 0 ? "px-3.5 pb-3" : "px-3.5 pt-3"}>
+                <PresetList presets={activePresets} onApply={applyRange} />
+              </div>
+            )}
+
+            <div className="border-t border-border/60 bg-muted/30 px-3.5 py-2.5">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Custom
+                </div>
+                {timeEnabled && (
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      TZ
+                    </span>
+                    <Select
+                      aria-label={`${label} timezone`}
+                      value={selectedTimeZone}
+                      options={activeTimeZones.map((zone) => ({
+                        value: zone,
+                        label: zone,
+                      }))}
+                      onChange={(event) => setSelectedTimeZone(checkZone(event.target.value, "the selected time zone"))}
+                      className="h-7 w-40 truncate px-2 pr-7 font-mono text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+              <div className={cn("grid gap-1.5", !startOnly && !inline && "md:grid-cols-[1fr_auto_1fr] md:items-center")}>
+                <DraftRangeInput
+                  aria-label={`${label} from`}
+                  placeholder={
+                    fromPlaceholder ?? (kind === "date" ? "YYYY-MM-DD or now-1d" : "now-24h")
+                  }
+                  value={draftFrom}
+                  onChange={setDraftFrom}
+                  onClear={() => setDraftFrom("")}
+                  pickerKind={kind}
+                  inlineCalendar={inline}
+                  timeEnabled={timeEnabled}
+                  timeZone={selectedTimeZone}
+                />
+                {!startOnly && (
+                  <>
+                    {!inline && (
+                      <Icon
+                        icon={UiArrowRight}
+                        className="hidden text-muted-foreground text-[12px] md:block"
+                      />
+                    )}
+                    <DraftRangeInput
+                      aria-label={`${label} to`}
+                      placeholder={toPlaceholder ?? (kind === "date" ? "YYYY-MM-DD or now" : "now")}
+                      value={draftTo}
+                      onChange={setDraftTo}
+                      onClear={() => setDraftTo("")}
+                      pickerKind={kind}
+                      inlineCalendar={inline}
+                      timeEnabled={timeEnabled}
+                      timeZone={selectedTimeZone}
+                    />
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className={cn("flex items-center border-t border-border/60 px-3 py-2", inline ? "justify-end" : "justify-between")}>
+            {!inline && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2.5 text-xs"
+                disabled={startOnly ? !from : !from && !to}
+                onClick={clearRange}
+              >
+                Clear
+              </Button>
+            )}
+            <div className="flex gap-1.5">
+              {!inline && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => setOpen(false)}
+                >
+                  Cancel
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                className="h-7 px-3.5 text-xs"
+                onClick={() => applyRange(draftFrom, draftTo)}
+              >
+                Apply
+              </Button>
+            </div>
+          </div>
+    </>
+  );
+
+  if (inline) {
+    return (
+      <div role="group" aria-label={label} className={cn("flex min-w-0 flex-col", className)}>
+        {panel}
+      </div>
+    );
   }
 
   return (
@@ -375,115 +519,7 @@ export function TimeRange({
               )}
               {...getFloatingProps()}
             >
-          <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-2.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {label}
-            </span>
-            <span className="font-mono text-[10px] text-muted-foreground">
-              {timeEnabled ? selectedTimeZone : "Relative"}
-            </span>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {activeChipRows.length > 0 && (
-              <ChipRowList rows={activeChipRows} activeToken={activeToken} onApply={applyRange} />
-            )}
-            {activePresets.length > 0 && (
-              <div className={activeChipRows.length > 0 ? "px-3.5 pb-3" : "px-3.5 pt-3"}>
-                <PresetList presets={activePresets} onApply={applyRange} />
-              </div>
-            )}
-
-            <div className="border-t border-border/60 bg-muted/30 px-3.5 py-2.5">
-              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Custom
-                </div>
-                {timeEnabled && (
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      TZ
-                    </span>
-                    <Select
-                      aria-label={`${label} timezone`}
-                      value={selectedTimeZone}
-                      options={activeTimeZones.map((zone) => ({
-                        value: zone,
-                        label: zone,
-                      }))}
-                      onChange={(event) => setSelectedTimeZone(checkZone(event.target.value, "the selected time zone"))}
-                      className="h-7 w-40 truncate px-2 pr-7 font-mono text-xs"
-                    />
-                  </div>
-                )}
-              </div>
-              <div className={cn("grid gap-1.5", !startOnly && "md:grid-cols-[1fr_auto_1fr] md:items-center")}>
-                <DraftRangeInput
-                  aria-label={`${label} from`}
-                  placeholder={
-                    fromPlaceholder ?? (kind === "date" ? "YYYY-MM-DD or now-1d" : "now-24h")
-                  }
-                  value={draftFrom}
-                  onChange={setDraftFrom}
-                  onClear={() => setDraftFrom("")}
-                  pickerKind={kind}
-                  timeEnabled={timeEnabled}
-                  timeZone={selectedTimeZone}
-                />
-                {!startOnly && (
-                  <>
-                    <Icon
-                      icon={UiArrowRight}
-                      className="hidden text-muted-foreground text-[12px] md:block"
-                    />
-                    <DraftRangeInput
-                      aria-label={`${label} to`}
-                      placeholder={toPlaceholder ?? (kind === "date" ? "YYYY-MM-DD or now" : "now")}
-                      value={draftTo}
-                      onChange={setDraftTo}
-                      onClear={() => setDraftTo("")}
-                      pickerKind={kind}
-                      timeEnabled={timeEnabled}
-                      timeZone={selectedTimeZone}
-                    />
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between border-t border-border/60 px-3 py-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2.5 text-xs"
-              disabled={startOnly ? !from : !from && !to}
-              onClick={clearRange}
-            >
-              Clear
-            </Button>
-            <div className="flex gap-1.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 px-2.5 text-xs"
-                onClick={() => setOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                className="h-7 px-3.5 text-xs"
-                onClick={() => applyRange(draftFrom, draftTo)}
-              >
-                Apply
-              </Button>
-            </div>
-          </div>
+              {panel}
             </div>
           </FloatingFocusManager>
         </FloatingPortal>
@@ -498,6 +534,7 @@ function DraftRangeInput({
   onClear,
   placeholder,
   pickerKind,
+  inlineCalendar,
   timeEnabled,
   timeZone,
   ...rest
@@ -507,6 +544,8 @@ function DraftRangeInput({
   onClear: () => void;
   placeholder: string | undefined;
   pickerKind?: TimeRangeKind;
+  /** Expands a month calendar below the input instead of opening the native date popup. */
+  inlineCalendar: boolean;
   timeEnabled: boolean;
   /** Zone the date and time fields are shown and edited in. */
   timeZone: string;
@@ -516,6 +555,7 @@ function DraftRangeInput({
   const showCalendar = pickerKind !== undefined;
   const showTimeInput = pickerKind === "time" && timeEnabled;
   const { date: datePart, time: timePart } = splitDateTime(value, showTimeInput ? timeZone : undefined);
+  const [calendarOpen, setCalendarOpen] = useState(false);
 
   function setDatePart(nextDate: string) {
     if (!showTimeInput) {
@@ -546,7 +586,18 @@ function DraftRangeInput({
         onChange={showTimeInput ? setDatePart : onChange}
         onClear={onClear}
         showCalendar={showCalendar}
+        {...(inlineCalendar
+          ? { inlineCalendar: { expanded: calendarOpen, onToggle: () => setCalendarOpen((open) => !open) } }
+          : {})}
       />
+      {inlineCalendar && showCalendar && calendarOpen && (
+        <div className="rounded-md border border-border bg-background p-2">
+          <CalendarGrid
+            value={ISO_DATE.test(datePart.trim()) ? datePart.trim() : ""}
+            onSelect={setDatePart}
+          />
+        </div>
+      )}
       {showTimeInput && (
         <DraftTimeInput ariaLabel={`${ariaLabel} time`} value={timePart} onChange={setTimePart} />
       )}
@@ -608,6 +659,7 @@ function DraftTextInput({
   onClear,
   placeholder,
   showCalendar,
+  inlineCalendar,
 }: {
   ariaLabel: string;
   value: string;
@@ -615,6 +667,8 @@ function DraftTextInput({
   onClear: () => void;
   placeholder: string | undefined;
   showCalendar: boolean;
+  /** When set, the calendar button toggles a host-rendered inline calendar instead of the native popup. */
+  inlineCalendar?: { expanded: boolean; onToggle: () => void };
 }) {
   const pickerRef = useRef<HTMLInputElement | null>(null);
   const hasValue = value.length > 0;
@@ -648,19 +702,22 @@ function DraftTextInput({
       )}
       {showCalendar && (
         <>
-          <input
-            ref={pickerRef}
-            type="date"
-            tabIndex={-1}
-            aria-hidden="true"
-            value={/^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? value.trim() : ""}
-            onChange={(event) => onChange(event.target.value)}
-            className="pointer-events-none absolute left-0 top-0 h-0 w-0 opacity-0"
-          />
+          {!inlineCalendar && (
+            <input
+              ref={pickerRef}
+              type="date"
+              tabIndex={-1}
+              aria-hidden="true"
+              value={ISO_DATE.test(value.trim()) ? value.trim() : ""}
+              onChange={(event) => onChange(event.target.value)}
+              className="pointer-events-none absolute left-0 top-0 h-0 w-0 opacity-0"
+            />
+          )}
           <button
             type="button"
             aria-label={`Pick ${ariaLabel}`}
-            onClick={() => pickerRef.current?.showPicker?.()}
+            {...(inlineCalendar ? { "aria-expanded": inlineCalendar.expanded } : {})}
+            onClick={() => (inlineCalendar ? inlineCalendar.onToggle() : pickerRef.current?.showPicker?.())}
             className="absolute inset-y-0 right-1 inline-flex w-5 items-center justify-center text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Icon icon={UiCalendar} className="text-[12px]" />

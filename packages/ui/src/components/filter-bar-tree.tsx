@@ -4,10 +4,10 @@ import { Icon } from "../data/Icon";
 import { UiChevronDown } from "../icons";
 import { cn } from "../lib/utils";
 import {
-  comboboxLabelProps,
   lookupFieldWidthClass,
   nextFilterMode,
   updateMultiFilterValue,
+  useComboboxLabelProps,
   useDebouncedMultiDraft,
 } from "./filter-bar-field-utils";
 import {
@@ -41,7 +41,7 @@ export function TreeFilterField({
     () => treeSelectionSummary(filter.nodes, draft),
     [filter.nodes, draft],
   );
-  const { label, ariaLabel } = comboboxLabelProps(filter);
+  const { label, ariaLabel } = useComboboxLabelProps(filter);
   const setMode = (key: string, mode: FilterMode) =>
     setDraft(updateMultiFilterValue(draft, key, mode));
 
