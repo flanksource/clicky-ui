@@ -320,6 +320,8 @@ export type FileReviewProps = {
   blame?: readonly BlameRange[] | undefined;
   /** Line to reveal and focus, e.g. from the host's URL. Controlled with `onLineChange`. */
   line?: number | undefined;
+  /** 1-based column on `line` where the source editor places its cursor. */
+  column?: number | undefined;
   /** Called with a finding's line when the reader picks it. */
   onLineChange?: ((line: number) => void) | undefined;
   /**
@@ -381,6 +383,7 @@ export function FileReview({
   onSourceChange,
   blame,
   line,
+  column,
   onLineChange,
   getFindingActions,
   tabs = NO_TABS,
@@ -1283,6 +1286,7 @@ export function FileReview({
                 source={raw}
                 findings={findings}
                 line={editorLine}
+                column={editorLine === line ? column : undefined}
                 onLineChange={setEditorLine}
                 onChange={onSourceChange}
                 inlineFindings

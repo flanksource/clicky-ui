@@ -33,6 +33,8 @@ export type AnnotatedCodeProps = {
   findings: readonly FileFinding[];
   /** Line to reveal and, when a finding starts on it, to focus. Controlled by the host. */
   line?: number | undefined;
+  /** 1-based column on `line`: the editor puts its cursor there and takes focus. */
+  column?: number | undefined;
   /** Called with a finding's first line when the reader clicks a line it covers. */
   onLineChange?: ((line: number) => void) | undefined;
   /** Extra controls under each finding's thread, e.g. an ignore action. */
@@ -141,6 +143,7 @@ function CodeBody({
   source,
   findings,
   line,
+  column,
   onLineChange,
   getFindingActions,
   onChange,
@@ -249,9 +252,13 @@ function CodeBody({
   useLayoutEffect(() => {
     if (!mounted || line === undefined) return;
     mounted.editor.revealLineInCenter(line);
+    if (column !== undefined) {
+      mounted.editor.setPosition({ lineNumber: line, column });
+      mounted.editor.focus();
+    }
     if (commentMeta[lineAnchor(line)]) focusAnchor(lineAnchor(line));
     // commentMeta changes identity with the comments; the reveal is per line.
-  }, [mounted, line, focusAnchor]);
+  }, [mounted, line, column, focusAnchor]);
 
   return (
     <div className={cn("flex h-full min-h-0", className)} data-annotated-code="">

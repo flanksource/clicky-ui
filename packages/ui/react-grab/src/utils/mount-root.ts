@@ -94,7 +94,8 @@ export const mountRoot = (cssText?: string): MountRootResult => {
   const styleElement = document.createElement("style");
   const nonce = detectCspNonce();
   if (nonce) styleElement.nonce = nonce;
-  styleElement.textContent = `${FONT_IMPORT}\n${cssText ?? ""}`;
+  // The picker overlay is screen chrome; it must never reach a printed page.
+  styleElement.textContent = `${FONT_IMPORT}\n${cssText ?? ""}\n@media print{:host{display:none!important}}`;
   shadowRoot.appendChild(styleElement);
 
   const root = document.createElement("div");
