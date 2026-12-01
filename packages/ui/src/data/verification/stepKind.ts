@@ -77,6 +77,22 @@ export type StepForm = {
 /** A file a step attached (gavel fixtures.StepFile): an absolute `path` the host serves, with its mime type. */
 export type StepFile = { path: string; name: string; mime: string; title?: string };
 
+export type FilePreview = "html" | "pdf" | "image" | "none";
+
+/** How a step file is previewed, decided by its mime type. */
+export function previewKind(mime: string): FilePreview {
+  const type = mime.split(";", 1)[0]!.trim().toLowerCase();
+  if (type === "text/html") return "html";
+  if (type === "application/pdf") return "pdf";
+  if (type.startsWith("image/")) return "image";
+  return "none";
+}
+
+/** PDFs get their own detail tab; every other attached file previews in the step's detail. */
+export function isPdfFile(file: StepFile): boolean {
+  return previewKind(file.mime) === "pdf";
+}
+
 export type StepDetail = {
   step: StepRef;
   outputs?: unknown;
