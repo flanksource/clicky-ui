@@ -8,8 +8,9 @@ import type { SearchValues, SearchResult, Source } from "./api";
 
 /** The search's page size when the request names none, as the trace search service defaults it. */
 const DEFAULT_LIMIT = 100;
+const NO_RUNS: string[] = [];
 
-export function OtelTraceSearch({ value, result, sources, runs = [], loading = false, error, onChange, onOpen, href, onCancel, onRetry, allowRecords = true, pinned }: {
+export function OtelTraceSearch({ value, result, sources, runs = NO_RUNS, loading = false, error, onChange, onOpen, href, onCancel, onRetry, allowRecords = true, pinned }: {
   value: SearchValues; result?: SearchResult; sources: Source[]; runs?: string[];
   loading?: boolean; error?: string; onChange: (value: Partial<SearchValues>) => void;
   onOpen: (id: string) => void; href: (id: string) => string; onCancel: () => void; onRetry: () => void;
@@ -48,13 +49,7 @@ export function OtelTraceSearch({ value, result, sources, runs = [], loading = f
         <span role="status" className="flex items-center gap-1.5 whitespace-nowrap px-2 tabular-nums text-muted-foreground"><UiLoader className="size-3.5 animate-spin" aria-hidden />Searching… {(elapsed / 1000).toFixed(1)} s</span>
         <Button size="sm" variant="ghost" className="h-full rounded-l-none border-l border-input px-2 text-xs" onClick={() => { setCancelled(true); onCancel(); }}>Cancel</Button>
       </span>} />
-    {notice && <p role="alert">{notice}</p>}
-    {cancelled && !loading && <p role="status">Search cancelled. Any results shown are from the previous search. <Button size="sm" variant="outline" onClick={onRetry}>Search again</Button></p>}
-    {error && result && <p role="status">Showing results from the previous search.</p>}
-    {error && <div role="alert">{error} <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button></div>}
-    {result?.truncated && <Callout variant="warning" label="Truncated">
-      <p>Results truncated at {result.truncated.spanLimit.toLocaleString()} spans: the attribute filters checked the newest {result.truncated.checkedTraces.toLocaleString()} of {result.truncated.candidateTraces.toLocaleString()} traces. Narrow the time range or add filters to check the rest.</p>
-    </Callout>}
+    <SearchMessages notice={notice} cancelled={cancelled && !loading} error={error} result={result} onRetry={onRetry} />
     {result && <div aria-busy={loading} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <ResultTable traces={result.traces} href={href} onOpen={onOpen} now={Date.now()}
         attributeFilter={{ attributes: value.attributes ?? {}, onChange: attributes => onChange({ attributes, offset: undefined }) }} tableProps={{
@@ -66,4 +61,18 @@ export function OtelTraceSearch({ value, result, sources, runs = [], loading = f
       }} />
     </div>}
   </section>;
+}
+
+function SearchMessages({ notice, cancelled, error, result, onRetry }: {
+  notice: string | undefined; cancelled: boolean; error: string | undefined; result: SearchResult | undefined; onRetry: () => void;
+}) {
+  return <>
+    {notice && <p role="alert">{notice}</p>}
+    {cancelled && <p role="status">Search cancelled. Any results shown are from the previous search. <Button size="sm" variant="outline" onClick={onRetry}>Search again</Button></p>}
+    {error && result && <p role="status">Showing results from the previous search.</p>}
+    {error && <div role="alert">{error} <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button></div>}
+    {result?.truncated && <Callout variant="warning" label="Truncated">
+      <p>Results truncated at {result.truncated.spanLimit.toLocaleString()} spans: the attribute filters checked the newest {result.truncated.checkedTraces.toLocaleString()} of {result.truncated.candidateTraces.toLocaleString()} traces. Narrow the time range or add filters to check the rest.</p>
+    </Callout>}
+  </>;
 }

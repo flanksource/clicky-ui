@@ -113,15 +113,16 @@ export function createCheckoutBarrels(options: {
         return (target && await locate(link, target, forward.name, active, false)) || here;
       }
       if (name === "default" || lexed.stars.length === 0) return null;
-      const found = new Map<string, BarrelLocation>();
-      let unresolved = false;
-      for (const star of lexed.stars) {
+      const locations = await Promise.all(lexed.stars.map(async star => {
+        const branch = new Set(active);
         const target = await resolve(link, path, star);
-        if (!target || !(await sourceOf(link, target))) { unresolved = true; continue; }
-        const location = await locate(link, target, name, active, true);
-        if (location) found.set(`${location.path}#${location.name}`, location);
-      }
-      if (unresolved || found.size > 1) return here;
+        if (!target || !(await sourceOf(link, target))) return undefined;
+        return locate(link, target, name, branch, true);
+      }));
+      if (locations.includes(undefined)) return here;
+      const found = new Map<string, BarrelLocation>();
+      for (const location of locations) if (location) found.set(`${location.path}#${location.name}`, location);
+      if (found.size > 1) return here;
       const [only] = found.values();
       if (!only) return null;
       return skippable(link, path, lexed) ? only : here;

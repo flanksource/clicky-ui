@@ -63,7 +63,7 @@ export function PageFrame({ runtimeOrigin, origin = "cross-origin", open, theme,
     state.debug = registerPageRuntimeDebug({ session: state.session, page: open.page, origin: runtimeOrigin });
     state.page = open.page; state.ready = false;
     bridge.current.send({ type: "open", ...latest.current.open });
-  }, [open.page]);
+  }, [open.page, runtimeOrigin]);
   useLayoutEffect(() => { bridge.current?.send({ type: "theme", ...theme }); }, [theme]);
   useLayoutEffect(() => { if (dataUpdates) bridge.current?.send({ type: "data", data }); }, [data, dataUpdates]);
   return <iframe {...props} ref={frame} title={props.title ?? open.page} sandbox="allow-scripts allow-same-origin allow-modals" />;

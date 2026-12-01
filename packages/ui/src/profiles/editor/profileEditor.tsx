@@ -415,7 +415,7 @@ export function ProfileEditor({
     </div>
   );
 
-  const panes = useMemo<WorkspacePaneSpec[]>(() => {
+  const panes: WorkspacePaneSpec[] = (() => {
     const rail: WorkspacePaneSpec = {
       id: "sections",
       label: "Profile",
@@ -534,25 +534,7 @@ export function ProfileEditor({
       });
     }
     return result;
-  }, [
-    activeParameter,
-    activeProcessor,
-    draft,
-    fields,
-    resetState,
-    sampleId,
-    previewStatus,
-    runSample,
-    mappingRows,
-    sampleStale,
-    section,
-    sectionContent,
-    pipelineCatalog,
-    processors,
-    setProcessors,
-    traces,
-    acceptNormalized,
-  ]);
+  })();
 
   const leave = () => (dirty ? setConfirmDiscard(true) : onClose());
 
@@ -747,5 +729,7 @@ export function ProfileEditor({
 }
 
 function sectionLabel(section: ProfileEditorSection): string {
-  return profileEditorSections.find((entry) => entry.id === section)!.label;
+  const entry = profileEditorSections.find((entry) => entry.id === section);
+  if (!entry) throw new Error(`Unknown profile editor section: ${section}`);
+  return entry.label;
 }

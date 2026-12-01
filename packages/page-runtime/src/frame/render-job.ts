@@ -73,10 +73,10 @@ async function renderDocument(options: { config: FrameConfig; runtime: Promise<R
     const exportConfig = { ...config, entry };
     const layoutUrl = config.layout ? revised(config.layout) : undefined;
     const page = exportPageModule<PageModule>({ config: exportConfig, request: message => workerRequest(message, 15000) })
-      .then(module => module ?? import(entry) as Promise<PageModule>);
+      .then(module => module ?? import(/* @vite-ignore */ entry) as Promise<PageModule>);
     const [module, layout, runtime] = await Promise.all([
       page,
-      layoutUrl ? import(layoutUrl) as Promise<PageLayout> : undefined,
+      layoutUrl ? import(/* @vite-ignore */ layoutUrl) as Promise<PageLayout> : undefined,
       options.runtime,
     ]);
     const modulesMs = performance.now() - started;

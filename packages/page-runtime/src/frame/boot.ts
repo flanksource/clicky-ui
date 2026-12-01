@@ -171,13 +171,13 @@ export async function bootFrame(): Promise<void> {
     let agentModule: typeof import("./page-agent.js");
     let reactRuntime: ReactRuntime;
     try { [pageModule, libraryStyles, pageData, agentModule, reactRuntime] = await Promise.race([Promise.all([
-      import(config.entry) as Promise<PageModule>, loadPageStyles(config),
+      import(/* @vite-ignore */ config.entry) as Promise<PageModule>, loadPageStyles(config),
       withTimeout(data, config.profile.readinessTimeoutMs, "data bridge timeout"),
-      import(agentUrl(config.entry)) as Promise<typeof import("./page-agent.js")>,
+      import(/* @vite-ignore */ agentUrl(config.entry)) as Promise<typeof import("./page-agent.js")>,
       Promise.all([import("react"), import("react-dom/client"), import("react-dom")]),
     ]), moduleFailure]); }
     finally { navigator.serviceWorker.removeEventListener("message", workerError); }
-    let layout = config.layout ? await import(config.layout) as PageLayout : undefined;
+    let layout = config.layout ? await import(/* @vite-ignore */ config.layout) as PageLayout : undefined;
     for (const module of [pageModule, layout]) if (module?.meta !== undefined && (module.meta === null || typeof module.meta !== "object" || Array.isArray(module.meta))) throw new Error(`${config.page}: meta must be an object`);
     performance.mark("page-runtime:module");
     performance.mark("page-runtime:libraries");
@@ -209,18 +209,22 @@ export async function bootFrame(): Promise<void> {
       const revised = (path: string) => revisedUrl(path, revision);
       const paths = Object.keys(files);
       if (paths.length && paths.every(path => path.endsWith(".css"))) {
-        for (const path of paths) {
+        await Promise.all(paths.map(async path => {
           const url = new URL(`/src/${path.split("/").map(encodeURIComponent).join("/")}`, location.href);
           const links = [...document.querySelectorAll<HTMLLinkElement>("link[data-page-runtime-stylesheet]")].filter(link => link.dataset.pageRuntimeStylesheet === url.pathname);
           if (files[path] === null) { for (const link of links) link.remove(); }
-          else if (links.length) { url.searchParams.set("module", ""); const module = await import(revised(url.href)) as { default: Promise<CSSStyleSheet> }; await module.default; }
-        }
+          else if (links.length) {
+            url.searchParams.set("module", "");
+            const module = await import(/* @vite-ignore */ revised(url.href)) as { default: Promise<CSSStyleSheet> };
+            await module.default;
+          }
+        }));
         if (!updateData) throw new Error("page is not mounted for CSS updates");
         await updateData(latestData); return;
       }
       const entry = revised(config!.entry);
-      const nextModule = await import(entry) as PageModule;
-      const nextLayout = config!.layout && Object.keys(files).some(path => path !== config!.page) ? await import(revised(config!.layout)) as PageLayout : layout;
+      const nextModule = await import(/* @vite-ignore */ entry) as PageModule;
+      const nextLayout = config!.layout && Object.keys(files).some(path => path !== config!.page) ? await import(/* @vite-ignore */ revised(config!.layout)) as PageLayout : layout;
       for (const module of [nextModule, nextLayout]) if (module?.meta !== undefined && (module.meta === null || typeof module.meta !== "object" || Array.isArray(module.meta))) throw new Error(`${config!.page}: meta must be an object`);
       if (typeof nextModule.default !== "function" && typeof nextModule.default !== "object") throw new Error(`${config!.page}: missing default React component`);
       const nextStyled = { meta: { ...nextLayout?.meta as object, ...nextModule.meta as object } };

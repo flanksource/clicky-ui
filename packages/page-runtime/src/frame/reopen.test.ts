@@ -41,11 +41,18 @@ it("reads the config, import map and link context from the document the worker s
 
 it("throws the runtime error a frame document carries instead of adopting a page that failed to resolve", async () => {
   const error = { phase: "link", file: "b.tsx", message: "b.tsx: forbidden-package is outside the library set" };
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(`<!doctype html><script type="application/json" id="page-runtime-error">${JSON.stringify(error)}</script>`, { status: 500 })));
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(`<!doctype html><script type="application/json" id="page-runtime-error">${JSON.stringify(error)}</script>`, { status: 500, headers: { "x-page-runtime-error": error.phase } })));
   await expect(fetchFrameDocument("b.tsx")).rejects.toMatchObject({ message: error.message, pageRuntime: error });
 });
 
 it("fails when a served frame document has no page config", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response("<!doctype html><html><body></body></html>")));
   await expect(fetchFrameDocument("b.tsx")).rejects.toThrow(/frame document for b\.tsx: HTTP 200 without a page config and import map/);
+});
+
+it("rejects ordinary HTTP errors before reading their bodies", async () => {
+  const response = new Response("Unavailable", { status: 503 });
+  vi.stubGlobal("fetch", vi.fn(async () => response));
+  await expect(fetchFrameDocument("b.tsx")).rejects.toThrow(/frame document for b\.tsx: HTTP 503/);
+  expect(response.bodyUsed).toBe(false);
 });

@@ -79,8 +79,7 @@ export function LatencyBar({ latency }: { latency: Latency }) {
  * when both the rate and the error codes are empty.
  */
 export function RedLine({ metrics }: { metrics: RedMetrics }) {
-  const { requests, per = "/min", errorRate, errorBreach = false, duration, direction, label, errorCodes = [], labelled = false } = metrics;
-  if (!Number.isFinite(errorRate) || errorRate < 0) throw new Error(`RedLine errorRate must be a percentage >= 0, got ${errorRate}`);
+  const { requests, per = "/min", duration, direction, label, labelled = false } = metrics;
   const RequestsIcon = direction ? DIRECTION_ICON[direction] : UiPulse;
   const requestsLabel = direction ? `${label ?? direction} rate` : "requests";
   return (
@@ -92,19 +91,26 @@ export function RedLine({ metrics }: { metrics: RedMetrics }) {
           {labelled && <MetricLabel>req</MetricLabel>}
           {requests.toLocaleString("en-US")}{per}
         </span>
-        {(errorRate !== 0 || errorCodes.length > 0) && (
-          <span className={cn("inline-flex items-center gap-0.5", errorBreach && "text-destructive")} title="error rate" data-red="errors" data-breach={errorBreach || undefined}>
-            <UiWarningCircle className={cn(ICON_CLASS, errorBreach ? "text-destructive" : "text-muted-foreground")} aria-label="error rate" />
-            {labelled && <MetricLabel>errors</MetricLabel>}
-            {errorRate !== 0 && `${errorRate.toFixed(1)}%`}
-            {errorCodes.map(({ status, count }) => (
-              <span key={status} className="font-mono" title={`${count} × ${status}`} data-red-error-code={status}>{status}<span className="text-muted-foreground">×{count}</span></span>
-            ))}
-          </span>
-        )}
+        <RedErrors metrics={metrics} />
         {duration && <LatencyBar latency={duration} />}
       </span>
     </div>
+  );
+}
+
+function RedErrors({ metrics }: { metrics: RedMetrics }) {
+  const { errorRate, errorBreach = false, errorCodes = [], labelled = false } = metrics;
+  if (!Number.isFinite(errorRate) || errorRate < 0) throw new Error(`RedLine errorRate must be a percentage >= 0, got ${errorRate}`);
+  if (errorRate === 0 && errorCodes.length === 0) return null;
+  return (
+    <span className={cn("inline-flex items-center gap-0.5", errorBreach && "text-destructive")} title="error rate" data-red="errors" data-breach={errorBreach || undefined}>
+      <UiWarningCircle className={cn(ICON_CLASS, errorBreach ? "text-destructive" : "text-muted-foreground")} aria-label="error rate" />
+      {labelled && <MetricLabel>errors</MetricLabel>}
+      {errorRate !== 0 && `${errorRate.toFixed(1)}%`}
+      {errorCodes.map(({ status, count }) => (
+        <span key={status} className="font-mono" title={`${count} × ${status}`} data-red-error-code={status}>{status}<span className="text-muted-foreground">×{count}</span></span>
+      ))}
+    </span>
   );
 }
 

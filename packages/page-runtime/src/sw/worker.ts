@@ -60,7 +60,14 @@ scope.addEventListener("message", (event) => {
         const subscription = event.data as { load: unknown; navigationStart: unknown };
         if (typeof subscription.load !== "string" || subscription.load.length > 256 || typeof subscription.navigationStart !== "number" || !Number.isFinite(subscription.navigationStart) || subscription.navigationStart < 0) throw new Error("invalid activity subscription");
         const id = event.source!.id;
-        for (const previous of new Set([...earlyActivity.keys(), ...activityClients.keys()])) if (previous !== id && !await scope.clients.get(previous)) { earlyActivity.delete(previous); activityClients.delete(previous); }
+        const previousClients = new Set([...earlyActivity.keys(), ...activityClients.keys()]);
+        previousClients.delete(id);
+        await Promise.all([...previousClients].map(async previous => {
+          if (!await scope.clients.get(previous)) {
+            earlyActivity.delete(previous);
+            activityClients.delete(previous);
+          }
+        }));
         activityClients.set(id, { load: subscription.load, navigationStart: subscription.navigationStart });
         const records = earlyActivity.get(id) ?? []; earlyActivity.delete(id);
         await Promise.all(records.map((record) => activity.push({ client: id, record })));

@@ -1,6 +1,7 @@
 import {
   Fragment,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   useRef,
@@ -84,14 +85,16 @@ export function ProfileMappingPreview({
   onStatusChange?: (status: ProfileMappingPreviewStatus) => void;
 }) {
   const normalizedCallback = useRef(onNormalized);
-  normalizedCallback.current = onNormalized;
   const expiredCallback = useRef(onSampleExpired);
-  expiredCallback.current = onSampleExpired;
   const statusCallback = useRef(onStatusChange);
-  statusCallback.current = onStatusChange;
   const [result, setResult] = useState<MappingResult>();
   const filtersRef = useRef(filters);
-  filtersRef.current = filters;
+  useLayoutEffect(() => {
+    normalizedCallback.current = onNormalized;
+    expiredCallback.current = onSampleExpired;
+    statusCallback.current = onStatusChange;
+    filtersRef.current = filters;
+  }, [onNormalized, onSampleExpired, onStatusChange, filters]);
   const filterConfig = useMemo(
     () =>
       filters && result?.resultColumns
