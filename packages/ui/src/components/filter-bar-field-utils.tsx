@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import type { FilterMode } from "../data/FilterPill";
-import { LabelIcon, type LabelIconSpec } from "../data/Icon";
+import { Icon, LabelIcon, type IconProps, type LabelIconSpec } from "../data/Icon";
 import { FILTER_INPUT_DEBOUNCE_MS, FilterBarContext } from "./filter-bar-context";
 import type { MultiSelectOption } from "./MultiSelect";
 
@@ -147,8 +147,14 @@ export function nextFilterMode(mode: FilterMode): FilterMode {
 // depends on a Tailwind arbitrary class being generated in the consumer's build.
 // A string (runtime/iconify) icon is returned as-is and sized by the wrapper's
 // font-size. An existing inline size on the node wins (consumer override).
+// <Icon> is sized through its width/height props: its `style` prop selects the
+// plain/badge presentation, so an inline style object would turn it into a chip.
 export function sizedIcon(icon: LabelIconSpec | undefined, px: number): LabelIconSpec | undefined {
   if (!isValidElement(icon)) return icon;
+  if (icon.type === Icon) {
+    const props = (icon as ReactElement<IconProps>).props;
+    return cloneElement(icon as ReactElement<IconProps>, { width: props.width ?? props.height ?? px });
+  }
   const el = icon as ReactElement<{ style?: CSSProperties }>;
   return cloneElement(el, {
     style: { width: `${px}px`, height: `${px}px`, ...el.props.style },
