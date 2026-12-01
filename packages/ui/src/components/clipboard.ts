@@ -64,6 +64,9 @@ export async function copyPendingText(text: Promise<string>): Promise<void> {
 }
 
 async function writeClipboardItem(what: string, blobs: Record<string, Promise<Blob>>): Promise<void> {
+  // The browser may never read these promises. Observe their rejections even
+  // when the clipboard API is unavailable or the write fails first.
+  for (const blob of Object.values(blobs)) blob.catch(() => undefined);
   if (typeof ClipboardItem === "undefined") {
     throw new Error(`${what} is unsupported: this browser has no ClipboardItem`);
   }
@@ -72,9 +75,6 @@ async function writeClipboardItem(what: string, blobs: Record<string, Promise<Bl
       `${what} is unsupported: navigator.clipboard.write is unavailable (insecure origin or blocked by the host)`,
     );
   }
-  // The browser may stop reading the item after the first rejected blob; the
-  // rejection still reaches the caller through the Promise.all below.
-  for (const blob of Object.values(blobs)) blob.catch(() => undefined);
   await navigator.clipboard.write([new ClipboardItem(blobs)]);
   await Promise.all(Object.values(blobs));
 }

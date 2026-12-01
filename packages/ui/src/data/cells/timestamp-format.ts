@@ -104,7 +104,7 @@ const ANCHORED_PATTERN = /^now\/([wMqy])(?:\s*([+-])\s*(\d+)\s*([wMqy]))?$/;
  *   - any value parseable by `parseTimestamp` (ISO, epoch ms/s, Date)
  * The rounding forms start the period in UTC (weeks start on Monday 00:00 UTC), not in the viewer's
  * or a selected time zone. "now/d" is not supported (no day anchor): it is unparseable, so it
- * returns null. Returns null for unparseable input.
+ * returns null. Returns null for unparseable or out-of-range input.
  */
 export function resolveDateMath(value: unknown, now: Date = new Date()): Date | null {
   if (value == null) return null;
@@ -113,7 +113,7 @@ export function resolveDateMath(value: unknown, now: Date = new Date()): Date | 
     const trimmed = value.trim();
     if (!trimmed) return null;
 
-    if (trimmed.toLowerCase() === "now") return new Date(now.getTime());
+    if (trimmed.toLowerCase() === "now") return validDate(now.getTime());
 
     const anchoredMatch = trimmed.match(ANCHORED_PATTERN);
     if (anchoredMatch) {
@@ -122,7 +122,7 @@ export function resolveDateMath(value: unknown, now: Date = new Date()): Date | 
       if (sign && amount && unit) {
         anchored = addPeriod(anchored, unit, Number(amount) * (sign === "-" ? -1 : 1));
       }
-      return anchored;
+      return parseTimestamp(anchored);
     }
 
     const match = trimmed.match(RELATIVE_PATTERN);
@@ -130,12 +130,12 @@ export function resolveDateMath(value: unknown, now: Date = new Date()): Date | 
       const [, sign, amount, unit] = match;
       const calendarUnit = unit!;
       if (isCalendarUnit(calendarUnit)) {
-        return addPeriod(now, calendarUnit, Number(amount) * (sign === "-" ? -1 : 1));
+        return parseTimestamp(addPeriod(now, calendarUnit, Number(amount) * (sign === "-" ? -1 : 1)));
       }
       const unitMs = UNIT_MS[calendarUnit.toLowerCase()];
       if (!unitMs) return null;
       const delta = Number(amount) * unitMs * (sign === "-" ? -1 : 1);
-      return new Date(now.getTime() + delta);
+      return validDate(now.getTime() + delta);
     }
   }
 

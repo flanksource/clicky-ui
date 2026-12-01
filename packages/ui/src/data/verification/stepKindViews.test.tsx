@@ -201,8 +201,14 @@ describe("an opensearch query step's diagnose block", () => {
     expect(progress()).not.toHaveTextContent("/");
   });
 
-  it("shows an indeterminate bar when the total hits are unknown", () => {
-    rendered({ rowsRead: 800, totalHits: undefined, totalRelation: undefined, percentComplete: undefined, pages: 2 });
+  it.each([
+    { totalHits: undefined, totalRelation: undefined },
+    { totalHits: 10_000, totalRelation: undefined },
+    { totalHits: 10_000, totalRelation: "unknown" },
+    { totalHits: 0, totalRelation: "eq" },
+    { totalHits: -1, totalRelation: "eq" },
+  ])("keeps progress indeterminate for $totalHits hits with relation $totalRelation", ({ totalHits, totalRelation }) => {
+    rendered({ rowsRead: 800, totalHits, totalRelation, percentComplete: 8, pages: 2 });
     expect(progressBar()).not.toHaveAttribute("aria-valuenow");
     expect(progress()).toHaveTextContent("800 rows · 2 pages");
   });
