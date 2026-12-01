@@ -1,13 +1,25 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Icon } from "../data/Icon";
 import { matchesTreeSelection } from "../lib/path-tree";
-import { UiCloud, UiDatabase, UiNamespace, UiServer, UiTag } from "../icons";
+import {
+  UiCalendar,
+  UiCloud,
+  UiDatabase,
+  UiNamespace,
+  UiPulse,
+  UiRefresh,
+  UiServer,
+  UiTag,
+  UiTimer,
+  UiUser,
+} from "../icons";
 import {
   FilterBar,
   type FilterBarDurationValue,
   type FilterBarFilter,
+  type FilterBarLookupOption,
   type FilterBarNumberValue,
   type FilterBarProps,
   type FilterTreeNode,
@@ -19,7 +31,7 @@ import {
 
 type FilterBarShowcaseProps = Pick<
   FilterBarProps,
-  "autoSubmit" | "applyLabel" | "overflowMode" | "isPending"
+  "autoSubmit" | "applyLabel" | "overflowMode" | "isPending" | "variant"
 >;
 
 function FilterBarShowcase(overrides: FilterBarShowcaseProps = {}) {
@@ -67,6 +79,7 @@ function FilterBarShowcase(overrides: FilterBarShowcaseProps = {}) {
       value: owner,
       onChange: setOwner,
       placeholder: "platform",
+      description: "Team that owns the resource",
     },
     {
       key: "namespace",
@@ -242,6 +255,13 @@ const meta = {
         "`responsive` moves hidden filters into an anchored popover on desktop and a full-page filter view on mobile; `wrap` lets them wrap to the next line.",
       table: { category: "Layout", defaultValue: { summary: "responsive" } },
     },
+    variant: {
+      control: "inline-radio",
+      options: ["inline", "menu"],
+      description:
+        "`inline` lays the filters out in the bar. `menu` collapses them into one Filter dropdown: filters are listed on the left and the picked filter's value editor opens on the right.",
+      table: { category: "Layout", defaultValue: { summary: "inline" } },
+    },
     applyLabel: {
       control: "text",
       description:
@@ -297,6 +317,174 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+
+const SERVICE_CATALOG = [
+  "api-gateway",
+  "auth",
+  "billing",
+  "checkout",
+  "orders",
+  "payments",
+  "search",
+  "web",
+  "worker",
+];
+const REMOTE_SEARCH_DELAY_MS = 400;
+
+// Stands in for a server round trip: the debounced query resolves to matches
+// after a delay, and the consumer feeds them back through `options`.
+function useRemoteServiceSearch() {
+  const [options, setOptions] = useState<FilterBarLookupOption[]>([]);
+  const [loading, setLoading] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const onSearch = (query: string) => {
+    clearTimeout(timer.current);
+    setLoading(true);
+    timer.current = setTimeout(() => {
+      setOptions(
+        SERVICE_CATALOG.filter((name) => name.includes(query.toLowerCase())).map(
+          (name) => ({ value: name, label: name }),
+        ),
+      );
+      setLoading(false);
+    }, REMOTE_SEARCH_DELAY_MS);
+  };
+  return { options, loading, onSearch };
+}
+
+function MenuVariantShowcase() {
+  const [status, setStatus] = useState<Record<string, "include" | "exclude">>({});
+  const [owner, setOwner] = useState("");
+  const [namespace, setNamespace] = useState("");
+  const [service, setService] = useState<string[]>([]);
+  const [dependency, setDependency] = useState("");
+  const [created, setCreated] = useState({ from: "", to: "" });
+  const [restarts, setRestarts] = useState<FilterBarNumberValue>({});
+  const [latency, setLatency] = useState<FilterBarDurationValue>({
+    min: "500",
+    minOperator: ">",
+    minUnit: "ms",
+  });
+  const services = useRemoteServiceSearch();
+  const dependencies = useRemoteServiceSearch();
+
+  const filters: FilterBarFilter[] = [
+    {
+      key: "status",
+      kind: "multi",
+      label: "Status",
+      icon: <Icon icon={UiPulse} />,
+      value: status,
+      onChange: setStatus,
+      options: [
+        { value: "healthy", label: "Healthy" },
+        { value: "degraded", label: "Degraded" },
+        { value: "pending", label: "Pending" },
+      ],
+    },
+    {
+      key: "owner",
+      kind: "text",
+      label: "Owner",
+      icon: <Icon icon={UiUser} />,
+      description: "Team that owns the resource",
+      value: owner,
+      onChange: setOwner,
+      placeholder: "platform",
+    },
+    {
+      key: "namespace",
+      kind: "lookup",
+      label: "Namespace",
+      icon: <Icon icon={UiNamespace} />,
+      value: namespace,
+      onChange: setNamespace,
+      options: NAMESPACE_OPTIONS,
+      placeholder: "Pick a namespace",
+    },
+    {
+      key: "service",
+      kind: "lookup-multi",
+      label: "Services",
+      icon: <Icon icon={UiServer} />,
+      description: "Type to search every service on the server",
+      value: service,
+      onChange: setService,
+      options: services.options,
+      onSearch: services.onSearch,
+      loading: services.loading,
+      placeholder: "Search services…",
+    },
+    {
+      key: "dependency",
+      kind: "lookup",
+      label: "Depends on",
+      icon: <Icon icon={UiDatabase} />,
+      description: "Single value, searched on the server as you type",
+      value: dependency,
+      onChange: setDependency,
+      options: dependencies.options,
+      onSearch: dependencies.onSearch,
+      loading: dependencies.loading,
+      placeholder: "Search services…",
+    },
+    {
+      key: "created",
+      kind: "date-range",
+      label: "Created",
+      icon: <Icon icon={UiCalendar} />,
+      from: created.from,
+      to: created.to,
+      onApply: (from, to) => setCreated({ from, to }),
+    },
+    {
+      key: "restarts",
+      kind: "number",
+      label: "Restarts",
+      icon: <Icon icon={UiRefresh} />,
+      value: restarts,
+      domainMin: 0,
+      domainMax: 6,
+      step: 1,
+      onChange: setRestarts,
+    },
+    {
+      key: "latency",
+      kind: "duration",
+      label: "Latency",
+      icon: <Icon icon={UiTimer} />,
+      value: latency,
+      unit: "ms",
+      onChange: setLatency,
+    },
+  ];
+
+  return <FilterBar variant="menu" filters={filters} />;
+}
+
+/**
+ * `variant="menu"`: every filter lives behind one Filter dropdown. Pick a filter on the left; its value editor opens on the right.
+ * Lookups show their option list as the right column itself. Edits are staged until Apply; closing the menu discards them.
+ * Each filter carries an icon, and the kinds on show include a static lookup, two lookups with remote typeahead
+ * (`onSearch` + `loading`), a date range and a duration.
+ */
+export const MenuVariant: Story = {
+  render: () => <MenuVariantShowcase />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Filter" }));
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole("tab", { name: /Owner/ }));
+    await expect(
+      within(body.getByRole("tabpanel")).getByLabelText("Owner"),
+    ).toBeInTheDocument();
+    await userEvent.click(body.getByRole("tab", { name: /Services/ }));
+    const search = within(body.getByRole("tabpanel")).getByRole("combobox");
+    await userEvent.type(search, "pay");
+    await expect(await body.findByText("payments")).toBeInTheDocument();
+  },
+};
 
 // Icons keyed by filter name. A FilterExtension stamps these onto each lookup so
 // FilterBar itself stays domain-agnostic — the consumer owns the icon mapping.

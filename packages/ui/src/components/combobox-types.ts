@@ -107,6 +107,11 @@ type ComboboxBaseProps = ClearableFieldProps & {
   className?: string;
   /** Preferred popup width in pixels, constrained to the viewport. The control keeps its own width. */
   menuWidth?: number;
+  /**
+   * `"floating"` (default) portals the option list to the body as a popover card. `"inline"` renders
+   * it in the normal flow directly below the control, for hosts that are already a popover/panel.
+   */
+  menuPlacement?: "floating" | "inline";
   /** Shows a loading indicator when options are being fetched. */
   loading?: boolean;
   /**

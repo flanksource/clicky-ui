@@ -91,7 +91,11 @@ export function Combobox(props: ComboboxProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
-  const [open, setOpen] = useState(false);
+  // An inline list is the host panel's content, not a popup: it is always showing,
+  // so there is nothing to open, dismiss or toggle.
+  const inlineMenu = props.menuPlacement === "inline";
+  const [popupOpen, setOpen] = useState(false);
+  const open = inlineMenu || popupOpen;
   const floatingZ = useFloatingZIndex();
   const menuPos = useComboboxMenuPosition({
     open,
@@ -201,7 +205,7 @@ export function Combobox(props: ComboboxProps) {
   }, [highlighted, navOptions.length]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inlineMenu) return;
     // Dismiss when the pointer goes down, OR focus moves, anywhere outside the
     // control and its portaled listbox — so clicking elsewhere in a dialog (the
     // backdrop never intercepts a document-level listener) or tabbing to another
@@ -462,7 +466,7 @@ export function Combobox(props: ComboboxProps) {
       commitAndClose();
       onKeyDownProp?.(e);
     } else if (e.key === "Escape") {
-      if (open) {
+      if (open && !inlineMenu) {
         e.preventDefault();
         if (menuSearch) e.stopPropagation();
         setQuery("");
@@ -552,7 +556,7 @@ export function Combobox(props: ComboboxProps) {
           options={options}
           placeholder={placeholder}
           inputPlaceholder={inputPlaceholder}
-          showToggle={showToggle}
+          showToggle={showToggle && !inlineMenu}
           showClear={showClear}
           size={size}
           suffix={suffix}
@@ -562,7 +566,7 @@ export function Combobox(props: ComboboxProps) {
           tags={tags}
         />
       )}
-      {menuOpen && menuPos && typeof document !== "undefined" && (
+      {menuOpen && (inlineMenu || (menuPos && typeof document !== "undefined")) && (
         <ComboboxMenu
           customEntry={customEntry}
           filtered={filtered}
@@ -593,7 +597,7 @@ export function Combobox(props: ComboboxProps) {
           listId={listId}
           listRef={listRef}
           loading={loading}
-          menuPos={menuPos}
+          menuPos={inlineMenu ? null : menuPos}
           modes={modes}
           multiple={multiple}
           onHighlight={setHighlighted}
