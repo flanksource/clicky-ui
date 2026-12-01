@@ -251,19 +251,8 @@ function DetailHeader(props: DetailHeaderProps) {
  */
 export function TestDetailPanel({ header = "full", tabVariant = "pill" }: { header?: "full" | "actions"; tabVariant?: TabButtonVariant } = {}) {
   const runner = useTestRunner();
-  const selected = runner.selected;
-  const [attemptSelection, setAttemptSelection] = useState<{ key: string; id: number } | null>(null);
-  // Tab state is controlled when the host supplies activeTab (e.g. to mirror it
-  // into the URL); otherwise the panel owns it. The render below tolerates an
-  // unknown id by falling back to the built-in "detail" tab.
-  const controlled = runner.activeTab !== undefined;
-  const [internalTab, setInternalTab] = useState<string>("detail");
-  const activeTab = controlled ? runner.activeTab! : internalTab;
-  const setActiveTab = (id: string) => {
-    if (controlled) runner.onTabChange?.(id);
-    else setInternalTab(id);
-  };
-
+  const { activeTab, setActiveTab } = useActiveDetailTab();
+  const { selected } = runner;
   if (!selected) {
     return (
       <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
@@ -274,32 +263,85 @@ export function TestDetailPanel({ header = "full", tabVariant = "pill" }: { head
       </div>
     );
   }
+  return <SelectedTestDetail selected={selected} header={header} tabVariant={tabVariant} activeTab={activeTab} setActiveTab={setActiveTab} />;
+}
 
+// Tab state is controlled when the host supplies activeTab (e.g. to mirror it
+// into the URL); otherwise the panel owns it. The render tolerates an
+// unknown id by falling back to the built-in "detail" tab.
+function useActiveDetailTab() {
+  const runner = useTestRunner();
+  const [internalTab, setInternalTab] = useState<string>("detail");
+  const controlled = runner.activeTab !== undefined;
+  const setActiveTab = (id: string) => {
+    if (controlled) runner.onTabChange?.(id);
+    else setInternalTab(id);
+  };
+  return { activeTab: runner.activeTab ?? internalTab, setActiveTab };
+}
+
+function attemptLabel(a: { id: number; status: string; durationMs?: number | undefined }, total: number) {
+  const duration = a.durationMs !== undefined ? ` · ${formatTestDuration(a.durationMs * 1e6)}` : "";
+  return `Attempt ${a.id}/${total} · ${a.status}${duration}`;
+}
+
+function useAttemptSelection(selected: Test) {
+  const runner = useTestRunner();
+  const [attemptSelection, setAttemptSelection] = useState<{ key: string; id: number } | null>(null);
   const attempts = runner.adapters.resolveAttempts(selected, runner);
   const key = selected.task_id ?? selected.name;
   const attemptId = runner.activeAttempt ?? (attemptSelection?.key === key ? attemptSelection.id : undefined);
   const attempt = attempts.find((a) => a.id === attemptId) ?? attempts.at(-1);
-  const node = attempts.length > 1 && attempt ? attempt.node : selected;
-  const attemptChooser = attempts.length > 1 && attempt ? (
+  const multiple = attempts.length > 1 && !!attempt;
+  const onChange = (id: number) => {
+    if (runner.onAttemptChange) runner.onAttemptChange(id);
+    else setAttemptSelection({ key, id });
+  };
+  const chooser = multiple && attempt ? (
     <div className="w-44 shrink-0">
-      <Select aria-label="Attempt" value={String(attempt.id)} className="h-7 text-xs" onChange={(event) => {
-        const id = Number(event.target.value);
-        if (runner.onAttemptChange) runner.onAttemptChange(id);
-        else setAttemptSelection({ key, id });
-      }} options={attempts.map((a) => ({ value: String(a.id), label: `Attempt ${a.id}/${attempts.length} · ${a.status}${a.durationMs !== undefined ? ` · ${formatTestDuration(a.durationMs * 1e6)}` : ""}` }))} />
+      <Select
+        aria-label="Attempt"
+        value={String(attempt.id)}
+        className="h-7 text-xs"
+        onChange={(event) => onChange(Number(event.target.value))}
+        options={attempts.map((a) => ({ value: String(a.id), label: attemptLabel(a, attempts.length) }))}
+      />
     </div>
   ) : null;
+  return { node: multiple && attempt ? attempt.node : selected, attemptChooser: chooser };
+}
 
+type DetailTab = { id: string; label: string; render: () => ReactNode };
+
+function resolveDetailTabs(node: Test, tabs: DetailTab[]): DetailTab[] {
+  const hasOutput = !!(node.log || node.stdout || node.stderr);
+  if (!hasOutput || tabs.some((tab) => tab.id === "stdout")) return tabs;
+  const stdout: DetailTab = {
+    id: "stdout",
+    label: "Stdout",
+    render: () => <div className="p-density-4"><TestOutput node={node} view="full" /></div>,
+  };
+  return [stdout, ...tabs];
+}
+
+function SelectedTestDetail({
+  selected,
+  header,
+  tabVariant,
+  activeTab,
+  setActiveTab,
+}: {
+  selected: Test;
+  header: "full" | "actions";
+  tabVariant: TabButtonVariant;
+  activeTab: string;
+  setActiveTab: (id: string) => void;
+}) {
+  const runner = useTestRunner();
+  const { node, attemptChooser } = useAttemptSelection(selected);
   const detailAdapter = runner.adapters.resolveDetail(node, runner);
   const actionAdapter = runner.adapters.resolveActions(selected, runner);
-  const tabs = runner.adapters.resolveTabs(node, runner);
-  if ((node.log || node.stdout || node.stderr) && !tabs.some((tab) => tab.id === "stdout")) {
-    tabs.unshift({
-      id: "stdout",
-      label: "Stdout",
-      render: () => <div className="p-density-4"><TestOutput node={node} view="full" /></div>,
-    });
-  }
+  const tabs = resolveDetailTabs(node, runner.adapters.resolveTabs(node, runner));
   const ownsScroll = runner.adapters.ownsScroll(node, runner);
 
   const body = (
@@ -340,19 +382,37 @@ export function TestDetailPanel({ header = "full", tabVariant = "pill" }: { head
   return (
     <div className="flex h-full min-h-0 flex-col">
       {fullHeader && <DetailHeader {...headerProps} />}
-      <div className={cn("flex shrink-0 items-center gap-1 border-b border-border px-density-2", tabVariant === "underline" ? "items-stretch" : "py-density-1")}>
-        {allTabs.map((t) => (
-          <TabButton
-            key={t.id}
-            active={active.id === t.id}
-            onClick={() => setActiveTab(t.id)}
-            label={t.label}
-            variant={tabVariant}
-          />
-        ))}
-        {!fullHeader && <DetailActions {...headerProps} />}
-      </div>
+      <DetailTabStrip
+        tabs={allTabs}
+        activeId={active.id}
+        onSelect={setActiveTab}
+        variant={tabVariant}
+        trailing={fullHeader ? null : <DetailActions {...headerProps} />}
+      />
       <div className={detailRegion}>{active.render()}</div>
+    </div>
+  );
+}
+
+function DetailTabStrip({
+  tabs,
+  activeId,
+  onSelect,
+  variant,
+  trailing,
+}: {
+  tabs: DetailTab[];
+  activeId: string;
+  onSelect: (id: string) => void;
+  variant: TabButtonVariant;
+  trailing: ReactNode;
+}) {
+  return (
+    <div className={cn("flex shrink-0 items-center gap-1 border-b border-border px-density-2", variant === "underline" ? "items-stretch" : "py-density-1")}>
+      {tabs.map((t) => (
+        <TabButton key={t.id} active={activeId === t.id} onClick={() => onSelect(t.id)} label={t.label} variant={variant} />
+      ))}
+      {trailing}
     </div>
   );
 }
