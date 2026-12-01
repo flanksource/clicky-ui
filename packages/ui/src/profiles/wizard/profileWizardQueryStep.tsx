@@ -39,6 +39,8 @@ import {
  *  from, so the editor can preview the configured columns against real data. */
 export type ProfileSample = {
   mappingInputRows?: Record<string, unknown>[];
+  /** The id the service retained mappingInputRows under, for the mapping preview. */
+  sampleId?: string;
   columns: ProfileColumn[];
   rows: Record<string, unknown>[];
   sourceDraft: ProfileWizardDraft;
@@ -285,6 +287,7 @@ export function ProfileWizardQueryStep({
           filterColumns.current = profileSampleFilterColumns(result);
           onSample({
             mappingInputRows: result.mappingInputRows,
+            sampleId: result.sampleId,
             columns: result.columns ?? [],
             rows: result.rows ?? [],
             sourceDraft: nextDraft,

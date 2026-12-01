@@ -29,6 +29,8 @@ import {
   type ProfileEditorSection,
 } from "./profileEditorModel";
 import { ProfileEditorPreview } from "./profileEditorPreview";
+import type { ProfileMappingPreviewStatus } from "./profileMappingPreview";
+import { parseSampleError } from "./sampleError";
 import { ProfileEditorRail } from "./profileEditorRail";
 import { ProfileSaveAsDialog } from "./profileSaveAsDialog";
 import {
@@ -74,15 +76,13 @@ const ProfileEditorRaw = lazy(() =>
 );
 
 /** The server answers a failed sample with a JSON diagnostics envelope; its `error` is the message, anything else is shown as sent. */
-function sampleErrorMessage(body: string): string {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    if (typeof parsed === "object" && parsed !== null && "error" in parsed && typeof parsed.error === "string") return parsed.error;
-  } catch {
-    // Not JSON: the body is the message.
-  }
-  return body;
-}
+/** The Preview pane header's word on the preview, so it never claims "updates as you edit" while the preview is failing. */
+const PREVIEW_STATUS_NOTES: Record<ProfileMappingPreviewStatus, string> = {
+  idle: "not previewed",
+  updating: "updating…",
+  ready: "updates as you edit",
+  failed: "preview failed",
+};
 
 /** The one request the editor makes to sample a profile: used by the traces source sample and by Run. */
 async function fetchEditorSample(draft: ProfileWizardDraft): Promise<Omit<ProfileSample, "sourceDraft">> {
@@ -93,7 +93,7 @@ async function fetchEditorSample(draft: ProfileWizardDraft): Promise<Omit<Profil
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ profile, params: {}, previewProcessors: true }),
   });
-  if (!response.ok) throw new Error(sampleErrorMessage(await response.text()));
+  if (!response.ok) throw new Error(parseSampleError(await response.text()).message);
   return (await response.json()) as Omit<ProfileSample, "sourceDraft">;
 }
 
@@ -143,6 +143,10 @@ export function ProfileEditor({
   const [sampledColumns, setSampledColumns] = useState<ProfileColumn[]>([]);
   const [sampleRows, setSampleRows] = useState<Record<string, unknown>[]>([]);
   const [mappingRows, setMappingRows] = useState<Record<string, unknown>[]>([]);
+  // The service keeps the sample it took; the preview maps it by this id, so the
+  // rows (often megabytes of documents) never travel back on an edit.
+  const [sampleId, setSampleId] = useState<string>();
+  const [previewStatus, setPreviewStatus] = useState<ProfileMappingPreviewStatus>("idle");
   const [activeField, setActiveField] = useState(
     initialDraft.columns?.[0]?.name ?? "",
   );
@@ -258,9 +262,11 @@ export function ProfileEditor({
     }
   };
 
-  const acceptSample = useCallback(({ columns, rows, sourceDraft, mappingInputRows }: ProfileSample) => {
+  const acceptSample = useCallback(({ columns, rows, sourceDraft, mappingInputRows, sampleId: retained }: ProfileSample) => {
     if (!mappingInputRows) throw new Error("Sample response is missing mappingInputRows");
+    if (!retained) throw new Error("Sample response is missing sampleId");
     setMappingRows(mappingInputRows);
+    setSampleId(retained);
     setSampledColumns(structuredClone(columns));
     if (sourceDraft.render !== "traces") setDiscovered(columns);
     setSampleRows(rows);
@@ -281,6 +287,7 @@ export function ProfileEditor({
   // for the draft as it stands, accepted the same way.
   const [sampling, setSampling] = useState(false);
   const runSample = async () => {
+    if (sampling) return;
     setSampling(true);
     setError("");
     try {
@@ -502,8 +509,8 @@ export function ProfileEditor({
         slots: {
           headerTrailing: (
             <span className="text-[11px] text-muted-foreground">
-              {sampleRows.length
-                ? `${sampleRows.length} sampled rows · updates as you edit`
+              {sampleId
+                ? `${mappingRows.length} sampled rows · ${PREVIEW_STATUS_NOTES[previewStatus]}`
                 : "No sample yet"}
             </span>
           ),
@@ -513,8 +520,15 @@ export function ProfileEditor({
             profile={draft}
             columns={draft.columns ?? []}
             rows={mappingRows}
+            sampleId={sampleId}
             stale={sampleStale}
             onNormalized={acceptNormalized}
+            onSampleExpired={() => void runSample()}
+            onSelectColumn={(name) => {
+              fields.setActiveName(name);
+              setSection("columns");
+            }}
+            onStatusChange={setPreviewStatus}
           />
         ),
       });
@@ -526,7 +540,9 @@ export function ProfileEditor({
     draft,
     fields,
     resetState,
-    sampleRows,
+    sampleId,
+    previewStatus,
+    runSample,
     mappingRows,
     sampleStale,
     section,
