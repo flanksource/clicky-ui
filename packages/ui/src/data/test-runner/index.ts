@@ -45,6 +45,7 @@ export {
   buildNodeBrief,
   buildNodeJson,
   copyReferences,
+  primaryCopyItem,
   type BriefFact,
   type BriefSection,
   type CopyItem,

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { emptyTestFilters, TestDetailPanel, TestRunnerProvider, type Test } from "../test-runner";
+import { verificationAdapters } from "./adapters";
 import { StepFilesView } from "./StepFilesView";
 import { StepKindSections } from "./stepKindViews";
 import { readStepDetail, type StepFile } from "./stepKind";
@@ -34,6 +36,14 @@ describe("StepFilesView", () => {
     const object = entry("report.pdf").querySelector("object")!;
     expect(object.getAttribute("data")).toBe(fileUrl(PDF.path));
     expect(object.getAttribute("type")).toBe("application/pdf");
+  });
+
+  it("sizes the HTML and PDF previews to the detail pane's height, not the viewport's", () => {
+    render(<StepFilesView files={[HTML, PDF]} fileUrl={fileUrl} />);
+    for (const preview of [entry("report.html").querySelector("iframe")!, entry("report.pdf").querySelector("object")!]) {
+      expect(preview.className).toContain("h-[calc(100cqh-");
+      expect(preview.className).not.toContain("vh]");
+    }
   });
 
   it("previews image/* as an img whose alt is the file's title", () => {
@@ -71,6 +81,30 @@ describe("StepFilesView", () => {
     render(<StepKindSections step={step} />);
     expect(document.querySelector("[role='alert']")!.textContent).toContain("no fileUrl");
     expect(document.querySelector("iframe")).toBeNull();
+  });
+
+  it("previews a step's HTML in its detail and moves its PDF to a PDF tab", () => {
+    const node: Test = { name: "report", framework: "fixture", passed: true, detail: { step: { id: "report", kind: "facet" }, files: [HTML, PDF] } };
+    render(
+      <TestRunnerProvider
+        value={{
+          tests: [node], selected: node, done: true, filters: emptyTestFilters(), expandAll: null, busy: {},
+          adapters: verificationAdapters({ fileUrl }),
+          onSelect: () => {}, onFiltersChange: () => {}, onExpandAllChange: () => {},
+        }}
+      >
+        <TestDetailPanel />
+      </TestRunnerProvider>,
+    );
+    const files = document.querySelector("[data-step-section='files']")!;
+    expect(files.querySelector("iframe")!.getAttribute("src")).toBe(fileUrl(HTML.path));
+    expect(files.querySelector("object")).toBeNull();
+    expect(document.querySelector("[data-step-section='pdf']")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "PDF" }));
+    const pdf = document.querySelector("[data-step-section='pdf']")!;
+    expect(pdf.querySelector("object")!.getAttribute("data")).toBe(fileUrl(PDF.path));
+    expect(pdf.querySelector("iframe")).toBeNull();
   });
 
   it("renders nothing when the step attached no files", () => {
