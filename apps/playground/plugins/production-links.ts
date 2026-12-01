@@ -5,6 +5,7 @@ import { prepareCommonJsSources } from "@flanksource/page-runtime/link/build";
 import type { LibraryLink } from "@flanksource/page-runtime/host/link";
 import type { Fragment } from "@flanksource/page-runtime/schema";
 import type { SourceRoot } from "./source-roots";
+import { forEachSourceInOrder } from "./source-io";
 
 type Location = { id: string; directory: string; prefix: string; editable: boolean; path?: string; sourceRoot?: string };
 const prepared = new Map<string, ReturnType<typeof prepareCommonJsSources>>();
@@ -40,7 +41,11 @@ export async function prepareSourceAliases(options: { root: string; sourceRoots:
     const paths = (options.sources.get(link.id) ?? []).filter(path => path.startsWith("source/") && path.endsWith(".js")).map(path => path.slice(7)).sort();
     if (!paths.length) throw new Error(`Library source link ${link.id} has no declared JavaScript entries`);
     const hash = createHash("sha256");
-    for (const path of paths) hash.update(path).update(await readFile(resolve(directory, path)));
+    await forEachSourceInOrder({
+      sources: paths,
+      read: async path => ({ path, contents: await readFile(resolve(directory, path)) }),
+      apply: ({ path, contents }) => { hash.update(path).update(contents); },
+    });
     const key = hash.digest("hex");
     const base = JSON.parse(await readFile(resolve(options.root, "../../packages/ui/dist/runtime/importmap.json"), "utf8")) as Fragment;
     let result = prepared.get(key);
