@@ -254,6 +254,7 @@ export {
   type CalloutVariantStyle,
 } from "./data/callout-tones";
 export { Markdown, type MarkdownProps } from "./data/Markdown";
+export { ExpandableMarkdown, type ExpandableMarkdownProps } from "./data/ExpandableMarkdown";
 export { MarkdownEditor, type MarkdownEditorProps } from "./data/MarkdownEditor";
 export * from "./data/FixtureEditor";
 export {
