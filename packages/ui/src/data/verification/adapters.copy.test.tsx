@@ -433,13 +433,13 @@ describe("TestDetailPanel: Copy details", () => {
 
   describe("an adapter item marked primary", () => {
     const PROMPT = "Use this report as context.\n\n```md\n# migrations apply cleanly\n```";
-    const withPrompt = (primary: boolean) =>
+    const withPrompt = (primary: boolean, value = () => Promise.resolve(PROMPT)) =>
       createTestRunnerRegistry([
         ...verificationAdapters().adapters,
         {
           id: "ai-prompt",
           match: () => true,
-          copy: () => ({ items: [{ label: "Copy AI prompt", value: () => Promise.resolve(PROMPT), primary }] }),
+          copy: () => ({ items: [{ label: "Copy AI prompt", value, primary }] }),
         },
       ]);
     const menuLabels = () => [...document.querySelectorAll('[role="menu"] button')].map((b) => b.textContent);
@@ -466,6 +466,17 @@ describe("TestDetailPanel: Copy details", () => {
       expect(menuLabels()).toEqual(["Copy full details", "Copy as JSON", "Copy command", "Copy AI prompt"]);
       await act(async () => { fireEvent.click(buttonByText("Copy AI prompt")!); });
       await waitFor(() => expect(writeText.mock.calls).toEqual([[PROMPT]]));
+    });
+
+    it.each([true, false])("shows Copy failed for a synchronous loader exception (primary=%s)", async (primary) => {
+      stubClipboard(true);
+      renderDetail(migrateExec, withPrompt(primary, () => { throw new Error("report unavailable"); }));
+
+      if (!primary) fireEvent.click(screen.getByLabelText("More copy options"));
+      fireEvent.click(screen.getByRole(primary ? "button" : "menuitem", { name: "Copy AI prompt" }));
+
+      expect(await screen.findByRole("button", { name: "Copy failed" })).toBeVisible();
+      expect(writeText).not.toHaveBeenCalled();
     });
   });
 });

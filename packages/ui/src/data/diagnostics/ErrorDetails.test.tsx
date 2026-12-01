@@ -1,6 +1,6 @@
 import { fireEvent, getDefaultNormalizer, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ErrorDetails } from "./ErrorDetails";
+import { ErrorDetails, PrettyStackTrace } from "./ErrorDetails";
 import type { ErrorDiagnostics } from "./error-diagnostics";
 
 const diagnostics: ErrorDiagnostics = {
@@ -146,5 +146,26 @@ describe("ErrorDetails", () => {
     } finally {
       Reflect.deleteProperty(document, "execCommand");
     }
+  });
+});
+
+describe("PrettyStackTrace", () => {
+  it("keeps recursive frame rows when a different frame is inserted", () => {
+    const recursiveFrame = "--- at worker.go:15 recurse";
+    const entryFrame = "--- at run.go:27 run";
+    const initial = [recursiveFrame, recursiveFrame, entryFrame];
+    const { rerender } = render(<PrettyStackTrace stacktrace={initial.join("\n")} />);
+    const rows = screen.getAllByTitle("Copy stack frame");
+
+    rerender(<PrettyStackTrace stacktrace={["--- at worker.go:15 process", ...initial].join("\n")} />);
+
+    const updatedRows = screen.getAllByTitle("Copy stack frame");
+    expect(rows.every((row, index) => updatedRows[index + 1] === row)).toBe(true);
+    expect(updatedRows.map((row) => row.textContent)).toEqual([
+      "#1processworker.go:15",
+      "#2recurseworker.go:15",
+      "#3recurseworker.go:15",
+      "#4runrun.go:27",
+    ]);
   });
 });

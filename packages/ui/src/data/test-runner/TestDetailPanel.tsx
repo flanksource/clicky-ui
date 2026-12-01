@@ -74,7 +74,8 @@ type CopyableItem = Extract<CopyItem, { value: unknown }>;
 
 // A loaded value goes through `{ plain }` so the clipboard write stays inside the click's user activation.
 function copyPayload(item: CopyableItem): CopyFlashPayload {
-  return typeof item.value === "string" ? item.value : { plain: item.value() };
+  const { value } = item;
+  return typeof value === "string" ? value : { plain: Promise.resolve().then(() => value.call(item)) };
 }
 
 function copyMenuItem(item: CopyItem, copy: (payload: CopyFlashPayload) => void): DropdownMenuItem {
@@ -239,6 +240,56 @@ function DetailHeader(props: DetailHeaderProps) {
   );
 }
 
+function useDetailTab() {
+  const runner = useTestRunner();
+  // Tab state is controlled when the host supplies activeTab (e.g. to mirror it
+  // into the URL); otherwise the panel owns it. The render below tolerates an
+  // unknown id by falling back to the built-in "detail" tab.
+  const controlled = runner.activeTab !== undefined;
+  const [internalTab, setInternalTab] = useState<string>("detail");
+  const activeTab = controlled ? runner.activeTab! : internalTab;
+  const setActiveTab = (id: string) => {
+    if (controlled) runner.onTabChange?.(id);
+    else setInternalTab(id);
+  };
+  return { activeTab, setActiveTab };
+}
+
+function resolveDetailAttempt(
+  selected: Test,
+  runner: ReturnType<typeof useTestRunner>,
+  selection: { key: string; id: number } | null,
+  setSelection: (selection: { key: string; id: number }) => void,
+) {
+  const attempts = runner.adapters.resolveAttempts(selected, runner);
+  const key = selected.task_id ?? selected.name;
+  const attemptId = runner.activeAttempt ?? (selection?.key === key ? selection.id : undefined);
+  const attempt = attempts.find((a) => a.id === attemptId) ?? attempts.at(-1);
+  const node = attempts.length > 1 && attempt ? attempt.node : selected;
+  const attemptChooser = attempts.length > 1 && attempt ? (
+    <div className="w-44 shrink-0">
+      <Select aria-label="Attempt" value={String(attempt.id)} className="h-7 text-xs" onChange={(event) => {
+        const id = Number(event.target.value);
+        if (runner.onAttemptChange) runner.onAttemptChange(id);
+        else setSelection({ key, id });
+      }} options={attempts.map((a) => ({ value: String(a.id), label: `Attempt ${a.id}/${attempts.length} · ${a.status}${a.durationMs !== undefined ? ` · ${formatTestDuration(a.durationMs * 1e6)}` : ""}` }))} />
+    </div>
+  ) : null;
+  return { node, attemptChooser };
+}
+
+function resolveDetailTabs(node: Test, runner: ReturnType<typeof useTestRunner>) {
+  const tabs = runner.adapters.resolveTabs(node, runner);
+  if ((node.log || node.stdout || node.stderr) && !tabs.some((tab) => tab.id === "stdout")) {
+    tabs.unshift({
+      id: "stdout",
+      label: "Stdout",
+      render: () => <div className="p-density-4"><TestOutput node={node} view="full" /></div>,
+    });
+  }
+  return tabs;
+}
+
 /**
  * The right pane. Resolves the node's adapter for body / tabs / header actions,
  * falling back to the built-in default body. Shows an empty state when nothing
@@ -251,18 +302,9 @@ function DetailHeader(props: DetailHeaderProps) {
  */
 export function TestDetailPanel({ header = "full", tabVariant = "pill" }: { header?: "full" | "actions"; tabVariant?: TabButtonVariant } = {}) {
   const runner = useTestRunner();
-  const selected = runner.selected;
+  const { selected } = runner;
   const [attemptSelection, setAttemptSelection] = useState<{ key: string; id: number } | null>(null);
-  // Tab state is controlled when the host supplies activeTab (e.g. to mirror it
-  // into the URL); otherwise the panel owns it. The render below tolerates an
-  // unknown id by falling back to the built-in "detail" tab.
-  const controlled = runner.activeTab !== undefined;
-  const [internalTab, setInternalTab] = useState<string>("detail");
-  const activeTab = controlled ? runner.activeTab! : internalTab;
-  const setActiveTab = (id: string) => {
-    if (controlled) runner.onTabChange?.(id);
-    else setInternalTab(id);
-  };
+  const { activeTab, setActiveTab } = useDetailTab();
 
   if (!selected) {
     return (
@@ -275,31 +317,10 @@ export function TestDetailPanel({ header = "full", tabVariant = "pill" }: { head
     );
   }
 
-  const attempts = runner.adapters.resolveAttempts(selected, runner);
-  const key = selected.task_id ?? selected.name;
-  const attemptId = runner.activeAttempt ?? (attemptSelection?.key === key ? attemptSelection.id : undefined);
-  const attempt = attempts.find((a) => a.id === attemptId) ?? attempts.at(-1);
-  const node = attempts.length > 1 && attempt ? attempt.node : selected;
-  const attemptChooser = attempts.length > 1 && attempt ? (
-    <div className="w-44 shrink-0">
-      <Select aria-label="Attempt" value={String(attempt.id)} className="h-7 text-xs" onChange={(event) => {
-        const id = Number(event.target.value);
-        if (runner.onAttemptChange) runner.onAttemptChange(id);
-        else setAttemptSelection({ key, id });
-      }} options={attempts.map((a) => ({ value: String(a.id), label: `Attempt ${a.id}/${attempts.length} · ${a.status}${a.durationMs !== undefined ? ` · ${formatTestDuration(a.durationMs * 1e6)}` : ""}` }))} />
-    </div>
-  ) : null;
-
+  const { node, attemptChooser } = resolveDetailAttempt(selected, runner, attemptSelection, setAttemptSelection);
   const detailAdapter = runner.adapters.resolveDetail(node, runner);
   const actionAdapter = runner.adapters.resolveActions(selected, runner);
-  const tabs = runner.adapters.resolveTabs(node, runner);
-  if ((node.log || node.stdout || node.stderr) && !tabs.some((tab) => tab.id === "stdout")) {
-    tabs.unshift({
-      id: "stdout",
-      label: "Stdout",
-      render: () => <div className="p-density-4"><TestOutput node={node} view="full" /></div>,
-    });
-  }
+  const tabs = resolveDetailTabs(node, runner);
   const ownsScroll = runner.adapters.ownsScroll(node, runner);
 
   const body = (

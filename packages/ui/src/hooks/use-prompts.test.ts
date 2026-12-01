@@ -25,6 +25,32 @@ afterEach(() => {
 });
 
 describe("usePrompts", () => {
+  it("aborts an in-flight poll when the filter changes and ignores its response", async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveOldPoll!: (response: Response) => void;
+      const oldPoll = new Promise<Response>((resolve) => { resolveOldPoll = resolve; });
+      const fetch = vi.fn<typeof globalThis.fetch>()
+        .mockReturnValueOnce(oldPoll)
+        .mockResolvedValueOnce(Response.json([runPrompt]));
+      vi.stubGlobal("fetch", fetch);
+      const { result, rerender, unmount } = renderHook(({ owner }) => usePrompts({ owner, forcePoll: true }), {
+        initialProps: { owner: "run-1" },
+      });
+      await act(async () => rerender({ owner: "run-2" }));
+      expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      expect(result.current.prompts).toEqual([runPrompt]);
+
+      await act(async () => resolveOldPoll(Response.json([todosPrompt])));
+      expect(result.current.prompts).toEqual([runPrompt]);
+      unmount();
+      await vi.runOnlyPendingTimersAsync();
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("drops the previous API's prompts as soon as basePath changes, before the new stream delivers", () => {
     const emit = stubStreams();
     const { result, rerender } = renderHook(({ basePath }) => usePrompts({ basePath }), {

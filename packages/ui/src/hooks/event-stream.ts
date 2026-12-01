@@ -68,3 +68,32 @@ export function subscribeJSON<T>(open: EventSourceFactory, url: string, options:
   });
   return close;
 }
+
+/** Poll a JSON endpoint serially, stopping requests and discarding responses on unsubscribe. */
+export function pollJSON<T>(url: string, options: {
+  intervalMs: number;
+  onData(value: T): void;
+  onError(): void;
+}): () => void {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  async function poll() {
+    try {
+      const response = await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
+      if (response.ok) {
+        const value = (await response.json()) as T;
+        if (!controller.signal.aborted) options.onData(value);
+      }
+    } catch {
+      if (!controller.signal.aborted) options.onError();
+    }
+    if (!controller.signal.aborted) timer = setTimeout(poll, options.intervalMs);
+  }
+
+  void poll();
+  return () => {
+    controller.abort();
+    if (timer !== undefined) clearTimeout(timer);
+  };
+}

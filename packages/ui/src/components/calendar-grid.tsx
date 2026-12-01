@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Icon } from "../data/Icon";
 import { UiArrowLeft, UiArrowRight } from "../icons";
 import { cn } from "../lib/utils";
-import { formatLocalDate, monthGrid, shiftMonth } from "./date-math";
+import { calendarDateBound, calendarMonth, formatCalendarDate, formatLocalDate, monthGrid, shiftMonth } from "./date-math";
 
 const weekdays = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
@@ -13,22 +13,30 @@ const navButtonClassName =
  * An inline month calendar. `value` is the selected `YYYY-MM-DD` ("" for none); the month shown
  * follows it until the user pages away.
  */
-export function CalendarGrid({ value, onSelect }: { value: string; onSelect: (date: string) => void }) {
+export function CalendarGrid({ value, min, max, onSelect }: {
+  value: string;
+  min: string | number | undefined;
+  max: string | number | undefined;
+  onSelect: (date: string) => void;
+}) {
   const today = formatLocalDate(new Date());
   const [paged, setPaged] = useState<string | null>(null);
-  const month = paged ?? (value || today).slice(0, 7);
-  const [year = 0, monthNumber = 1] = month.split("-").map(Number);
+  const lower = calendarDateBound(min) ?? -Infinity;
+  const upper = calendarDateBound(max) ?? Infinity;
+  const initialDay = calendarDateBound(value || today)!;
+  const initialMonth = formatCalendarDate(new Date(Math.max(lower, Math.min(upper, initialDay)))).slice(0, -3);
+  const month = paged ?? initialMonth;
 
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between">
-        <button type="button" aria-label="Previous month" className={navButtonClassName} onClick={() => setPaged(shiftMonth(month, -1))}>
+        <button type="button" aria-label="Previous month" className={navButtonClassName} disabled={month === "0001-01"} onClick={() => setPaged(shiftMonth(month, -1))}>
           <Icon icon={UiArrowLeft} className="text-[12px]" />
         </button>
         <span className="text-xs font-semibold tabular-nums" aria-live="polite">
-          {new Date(year, monthNumber - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+          {calendarMonth(month).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}
         </span>
-        <button type="button" aria-label="Next month" className={navButtonClassName} onClick={() => setPaged(shiftMonth(month, 1))}>
+        <button type="button" aria-label="Next month" className={navButtonClassName} disabled={!Number.isFinite(calendarMonth(month, 1).getTime())} onClick={() => setPaged(shiftMonth(month, 1))}>
           <Icon icon={UiArrowRight} className="text-[12px]" />
         </button>
       </div>
@@ -38,14 +46,15 @@ export function CalendarGrid({ value, onSelect }: { value: string; onSelect: (da
             {weekday}
           </span>
         ))}
-        {monthGrid(month).map(({ date, inMonth }) => (
+        {monthGrid(month).map(({ date, inMonth, timestamp }) => (
           <button
             key={date}
             type="button"
             aria-label={date}
             aria-pressed={date === value}
+            disabled={timestamp < lower || timestamp > upper || date.startsWith("0000-")}
             className={cn(
-              "h-7 rounded-md text-[11.5px] tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "h-7 rounded-md text-[11.5px] tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent",
               date === value
                 ? "bg-foreground font-semibold text-background"
                 : cn("hover:bg-muted", inMonth ? "text-foreground" : "text-muted-foreground/50"),
@@ -56,7 +65,7 @@ export function CalendarGrid({ value, onSelect }: { value: string; onSelect: (da
               onSelect(date);
             }}
           >
-            {Number(date.slice(8))}
+            {Number(date.slice(-2))}
           </button>
         ))}
       </div>

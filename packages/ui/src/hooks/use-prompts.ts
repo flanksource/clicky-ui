@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { JsonSchemaObject } from "../components/json-schema-form-types";
 import { useEventSourceFactory } from "./event-source";
+import { pollJSON } from "./event-stream";
 
 // use-prompts is the generic clicky-ui client for the clicky `prompt` manager
 // (the Go-side question/elicitation broker). Like use-task-runs it is SSE-first —
@@ -71,6 +72,23 @@ function filterQuery(filter: PromptFilter): string {
   return params.toString();
 }
 
+type PromptSink = { onPrompts: (prompts: PromptSnapshot[]) => void; onStatus: (status: string) => void };
+
+const CONNECTION_LOST = "connection lost — retrying";
+
+function startStream({ es, onPrompts, onStatus }: PromptSink & { es: ReturnType<ReturnType<typeof useEventSourceFactory>> }): () => void {
+  onStatus("connected");
+  es.addEventListener("prompts", (e) => {
+    try {
+      onPrompts(JSON.parse((e as MessageEvent).data) as PromptSnapshot[]);
+    } catch {
+      /* ignore malformed frame */
+    }
+  });
+  es.onerror = () => onStatus(CONNECTION_LOST);
+  return () => es.close();
+}
+
 /** Resolve a prompt by id with an answer (or cancel it). */
 export async function answerPrompt(
   basePath: string,
@@ -111,47 +129,29 @@ export function usePrompts(options: UsePromptsOptions = {}): UsePromptsResult {
 
   const eventSourceFactory = useEventSourceFactory();
   const eventSourceFactoryRef = useRef(eventSourceFactory);
-  eventSourceFactoryRef.current = eventSourceFactory;
+  useEffect(() => {
+    eventSourceFactoryRef.current = eventSourceFactory;
+  }, [eventSourceFactory]);
 
   useEffect(() => {
     if (!enabled) return;
     const setPrompts = (prompts: PromptSnapshot[]) => setListing({ scope, prompts });
-
+    const url = `${basePath}/prompts${query ? `?${query}` : ""}`;
     if (forcePoll || !hasEventSource()) {
-      let stopped = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const tick = async () => {
-        try {
-          const res = await fetch(`${basePath}/prompts${query ? `?${query}` : ""}`, {
-            headers: { Accept: "application/json" },
-          });
-          if (res.ok) {
-            setPrompts((await res.json()) as PromptSnapshot[]);
-            setStatus("polling");
-          }
-        } catch {
-          setStatus("connection lost — retrying");
-        }
-        if (!stopped) timer = setTimeout(tick, pollMs);
-      };
-      void tick();
-      return () => {
-        stopped = true;
-        if (timer) clearTimeout(timer);
-      };
+      return pollJSON<PromptSnapshot[]>(url, {
+        intervalMs: pollMs,
+        onData: (prompts) => {
+          setPrompts(prompts);
+          setStatus("polling");
+        },
+        onError: () => setStatus(CONNECTION_LOST),
+      });
     }
-
-    const es = eventSourceFactoryRef.current(`${basePath}/prompts/stream${query ? `?${query}` : ""}`);
-    setStatus("connected");
-    es.addEventListener("prompts", (e) => {
-      try {
-        setPrompts(JSON.parse((e as MessageEvent).data) as PromptSnapshot[]);
-      } catch {
-        /* ignore malformed frame */
-      }
+    return startStream({
+      es: eventSourceFactoryRef.current(`${basePath}/prompts/stream${query ? `?${query}` : ""}`),
+      onPrompts: setPrompts,
+      onStatus: setStatus,
     });
-    es.onerror = () => setStatus("connection lost — retrying");
-    return () => es.close();
   }, [scope, query, basePath, enabled, pollMs, forcePoll]);
 
   const prompts = listing.scope === scope ? listing.prompts : NO_PROMPTS;

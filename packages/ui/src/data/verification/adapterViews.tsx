@@ -54,6 +54,17 @@ function ChecklistItemRow({ item }: { item: Test }) {
   );
 }
 
+// Items without a task id (or with a repeated one) are keyed by name plus occurrence count, never the array index.
+function keyChecklistItems(items: Test[]) {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const base = item.task_id ?? `${item.name}:${item.message ?? ""}`;
+    const occurrence = seen.get(base) ?? 0;
+    seen.set(base, occurrence + 1);
+    return { key: `${base}#${occurrence}`, item };
+  });
+}
+
 /** Renders every checklist item for the "Acceptance criteria" parent, or the
  *  single item itself when a leaf criterion is selected directly. */
 export function ChecklistDetail({ node }: { node: Test }) {
@@ -63,8 +74,8 @@ export function ChecklistDetail({ node }: { node: Test }) {
       <div className="overflow-hidden rounded-md border border-border/60">
         <table className="w-full border-collapse text-xs">
           <tbody className="divide-y divide-border/60">
-            {items.map((item, index) => (
-              <ChecklistItemRow key={item.task_id ?? index} item={item} />
+            {keyChecklistItems(items).map(({ key, item }) => (
+              <ChecklistItemRow key={key} item={item} />
             ))}
           </tbody>
         </table>
@@ -159,67 +170,106 @@ export type FixtureDetailProps = {
   fileUrl?: (path: string) => string;
 };
 
+type StepDetailResult = ReturnType<typeof readStepDetail>;
+type QueryResult = ReturnType<typeof readQuery>;
+type ViolationResult = ReturnType<typeof readViolation>;
+
+function CommandSection({ command, cwd, exitCode }: { command: string; cwd: string | undefined; exitCode: unknown }) {
+  return (
+    <div className="min-w-0 space-y-1" data-step-section="command">
+      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Command</div>
+      <code className="block overflow-x-auto whitespace-pre rounded bg-muted px-2 py-1.5 text-xs">
+        {command}
+      </code>
+      <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
+        {cwd && <span>in {cwd}</span>}
+        {typeof exitCode === "number" && (
+          <span className={exitCode === 0 ? undefined : "text-red-600"}>
+            exit {exitCode}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function QueryDetailSections({ query }: { query: QueryResult }) {
+  if (query.kind === "query") return <StepQuerySection query={query.query} />;
+  if (query.kind === "invalid") return <MalformedStepDetail error={query.error} />;
+  return null;
+}
+
+function ViolationDetailSections({ violation, workDir }: { violation: ViolationResult; workDir: Test["work_dir"] }) {
+  if (violation.kind === "invalid") return <MalformedStepDetail error={violation.error} />;
+  if (violation.kind !== "violation" || violation.violation.locations.length === 0) return null;
+  return (
+    <div className="min-w-0" data-step-section="locations">
+      <ViolationLocations locations={violation.violation.locations} workDir={workDir} />
+    </div>
+  );
+}
+
+/** The typed step's response view and form. */
+function StepResponseSections({ stepDetail }: { stepDetail: StepDetailResult }) {
+  if (stepDetail.kind !== "step") return null;
+  const { view, form } = stepDetail.step;
+  return (
+    <>
+      {view && (
+        <div className="min-w-0 space-y-1" data-step-section="view">
+          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Response</div>
+          <Clicky data={view} />
+        </div>
+      )}
+      {form && <StepFormSection form={form} />}
+    </>
+  );
+}
+
+/** The step-kind specific sections, or the notice that the step detail was malformed. */
+function StepKindDetail({ stepDetail, renderWait, fileUrl }: { stepDetail: StepDetailResult; renderWait: FixtureDetailProps["renderWait"] | undefined; fileUrl: FixtureDetailProps["fileUrl"] | undefined }) {
+  if (stepDetail.kind === "invalid") return <MalformedStepDetail error={stepDetail.error} />;
+  if (stepDetail.kind !== "step") return null;
+  return <StepKindSections step={stepDetail.step} {...(renderWait ? { renderWait } : {})} {...(fileUrl ? { fileUrl } : {})} />;
+}
+
+function RawDetail({ data }: { data: unknown }) {
+  if (data == null) return null;
+  return (
+    <details className="text-muted-foreground" data-raw-detail="">
+      <summary className="cursor-pointer text-[10px] uppercase tracking-wide">Raw detail</summary>
+      <div className="mt-1 text-foreground">
+        <JsonView data={data} />
+      </div>
+    </details>
+  );
+}
+
 export function FixtureDetail({ node, renderWait, renderPendingPrompt, fileUrl }: FixtureDetailProps) {
   const context = node.context as FixtureContext | undefined;
-  const command = context?.command ?? node.command;
-  const cwd = context?.cwd ?? node.work_dir;
   const stepDetail = readStepDetail(node.detail);
-  const violation = readViolation(node.detail);
+  const step = stepDetail.kind === "step" ? stepDetail.step : undefined;
   const query = readQuery(node.detail);
   const { header, rest } = splitExecutionDetail(node.detail);
+  const command = context?.command ?? node.command;
   // A typed step shows its own sections, so the raw block keeps only what they don't cover.
-  const rawDetail = withoutQuery(withoutViolation(withoutSource(stepDetail.kind === "step" ? splitExecutionDetail(stepDetail.step.rest).rest : rest)));
+  const rawDetail = withoutQuery(withoutViolation(withoutSource(step ? splitExecutionDetail(step.rest).rest : rest)));
   const pendingForm = node.waiting === true && renderPendingPrompt ? renderPendingPrompt(node) : null;
   return (
     <div className="space-y-4 p-density-4" data-fixture-detail="">
-      <ExecutionHeaderView header={header} {...(stepDetail.kind === "step" ? { stepKind: stepDetail.step.step.kind } : {})} />
+      <ExecutionHeaderView header={header} {...(step ? { stepKind: step.step.kind } : {})} />
       {pendingForm != null && <StepPendingFormSection>{pendingForm}</StepPendingFormSection>}
-      <FailureMessage node={node} cause={stepDetail.kind === "step" ? stepDetail.step.wait?.cause : undefined} error={header.error} />
-      {stepDetail.kind === "step" && stepDetail.step.step.kind === "test" && <StepFailedTestsSection node={node} />}
-      {query.kind === "query" && <StepQuerySection query={query.query} />}
-      {query.kind === "invalid" && <MalformedStepDetail error={query.error} />}
-      {command && query.kind !== "query" && (
-        <div className="min-w-0 space-y-1" data-step-section="command">
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Command</div>
-          <code className="block overflow-x-auto whitespace-pre rounded bg-muted px-2 py-1.5 text-xs">
-            {command}
-          </code>
-          <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
-            {cwd && <span>in {cwd}</span>}
-            {typeof context?.exit_code === "number" && (
-              <span className={context.exit_code === 0 ? undefined : "text-red-600"}>
-                exit {context.exit_code}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-      {stepDetail.kind === "step" && stepDetail.step.view && (
-        <div className="min-w-0 space-y-1" data-step-section="view">
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Response</div>
-          <Clicky data={stepDetail.step.view} />
-        </div>
-      )}
-      {stepDetail.kind === "step" && stepDetail.step.form && <StepFormSection form={stepDetail.step.form} />}
-      {violation.kind === "violation" && violation.violation.locations.length > 0 && (
-        <div className="min-w-0" data-step-section="locations">
-          <ViolationLocations locations={violation.violation.locations} workDir={node.work_dir} />
-        </div>
-      )}
-      {violation.kind === "invalid" && <MalformedStepDetail error={violation.error} />}
+      <FailureMessage node={node} cause={step?.wait?.cause} error={header.error} />
+      {step?.step.kind === "test" && <StepFailedTestsSection node={node} />}
+      <QueryDetailSections query={query} />
+      {command && query.kind !== "query" && <CommandSection command={command} cwd={context?.cwd ?? node.work_dir} exitCode={context?.exit_code} />}
+      <StepResponseSections stepDetail={stepDetail} />
+      <ViolationDetailSections violation={readViolation(node.detail)} workDir={node.work_dir} />
       <TestOutput node={node} />
       <CelDetails node={node} />
       {(node.failed || node.pending) && <StepSourceSection result={readStepSource(node.detail)} />}
-      {stepDetail.kind === "step" && <StepKindSections step={stepDetail.step} {...(renderWait ? { renderWait } : {})} {...(fileUrl ? { fileUrl } : {})} />}
-      {stepDetail.kind === "invalid" && <MalformedStepDetail error={stepDetail.error} />}
-      {rawDetail != null && (
-        <details className="text-muted-foreground" data-raw-detail="">
-          <summary className="cursor-pointer text-[10px] uppercase tracking-wide">Raw detail</summary>
-          <div className="mt-1 text-foreground">
-            <JsonView data={rawDetail} />
-          </div>
-        </details>
-      )}
+      <StepKindDetail stepDetail={stepDetail} renderWait={renderWait} fileUrl={fileUrl} />
+      <RawDetail data={rawDetail} />
     </div>
   );
 }

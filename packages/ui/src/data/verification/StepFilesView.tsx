@@ -5,7 +5,7 @@
 // sandboxed to scripts alone — no same-origin, forms, popups or top navigation.
 
 import { UiDownload, UiExternalLink } from "../../icons";
-import type { StepFile } from "./stepKind";
+import { previewKind, type FilePreview as Preview, type StepFile } from "./stepKind";
 
 export type StepFilesViewProps = {
   files: StepFile[];
@@ -18,21 +18,6 @@ export type StepFilesViewProps = {
 // file's caption row; outside a size container cqh falls back to the viewport.
 const PREVIEW_HEIGHT = "h-[calc(100cqh-4.5rem)] min-h-96";
 const LINK = "inline-flex items-center gap-1 text-xs text-primary hover:underline";
-
-type Preview = "html" | "pdf" | "image" | "none";
-
-function previewKind(mime: string): Preview {
-  const type = mime.split(";", 1)[0]!.trim().toLowerCase();
-  if (type === "text/html") return "html";
-  if (type === "application/pdf") return "pdf";
-  if (type.startsWith("image/")) return "image";
-  return "none";
-}
-
-/** PDFs get their own detail tab; every other attached file previews in the step's detail. */
-export function isPdfFile(file: StepFile): boolean {
-  return previewKind(file.mime) === "pdf";
-}
 
 function FilePreview({ file, url, preview }: { file: StepFile; url: string; preview: Preview }) {
   const label = file.title ?? file.name;
