@@ -78,10 +78,11 @@ export function ComboboxMenu({
           }
         : {})}
       className={cn(
-        "overflow-auto rounded-md border border-border p-1 text-popover-foreground",
+        "text-popover-foreground",
+        // Inline is headless: the host panel owns the chrome, sizing and scrolling.
         inline
-          ? "mt-1 max-h-64 w-full bg-background"
-          : "bg-popover shadow-lg shadow-black/5",
+          ? "mt-1 w-full"
+          : "overflow-auto rounded-md border border-border bg-popover p-1 shadow-lg shadow-black/5",
         !inline && !mobile && "w-max",
       )}
     >

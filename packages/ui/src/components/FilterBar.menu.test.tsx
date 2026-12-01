@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { Icon } from "../data/Icon";
+import { UiPulse } from "../icons";
 import { FilterBar, type FilterBarFilter } from "./FilterBar";
 
 const STATUS_OPTIONS = [
@@ -228,6 +230,28 @@ describe("FilterBar variant=menu", () => {
       expect(within(tab).getByTestId(ICON_ID)).toBeInTheDocument();
     });
 
+    it("sizes an <Icon> filter icon to the column without turning it into a badge chip", () => {
+      const TAB_ICON_PX = "14";
+      render(
+        <FilterBar
+          variant="menu"
+          autoSubmit={false}
+          filters={[
+            { key: "health", kind: "text", label: "Health", icon: <Icon icon={UiPulse} />, value: "", onChange: vi.fn() },
+          ]}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+
+      const tab = screen.getByRole("tab", { name: "Health" });
+      const glyph = tab.querySelector("svg") as SVGElement;
+      expect({
+        chips: tab.querySelectorAll(".rounded-full").length,
+        width: glyph.style.width,
+        height: glyph.getAttribute("height"),
+      }).toEqual({ chips: 0, width: "", height: TAB_ICON_PX });
+    });
+
     it("forwards the typed query of a single lookup to onSearch for remote typeahead", async () => {
       const onSearch = vi.fn();
       render(
@@ -263,6 +287,15 @@ describe("FilterBar variant=menu", () => {
 
       expect(listbox.style.position).toBe("");
       expect(within(listbox).getByRole("option", { name: /payments/ })).toBeInTheDocument();
+    });
+
+    it("renders the lookup list headless: no border, rounding, height cap or scroll of its own", () => {
+      renderRich();
+      fireEvent.click(screen.getByRole("tab", { name: "Depends on" }));
+
+      const listbox = within(screen.getByRole("tabpanel")).getByRole("listbox");
+
+      expect(listbox.className.split(" ").filter((name) => /^(border|rounded|overflow|max-h|shadow|p-)/.test(name))).toEqual([]);
     });
 
     it("stages a picked lookup option and keeps the list open for the next pick", () => {
