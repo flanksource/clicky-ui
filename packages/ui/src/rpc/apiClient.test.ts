@@ -35,6 +35,36 @@ describe("createOperationsApiClient", () => {
     vi.unstubAllGlobals();
   });
 
+  it("reports the requestUrl it fetched, under the client's baseUrl", async () => {
+    const baseUrl = "/records/store-a";
+    const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createOperationsApiClient({ baseUrl });
+
+    const responses = [
+      await client.executeCommand("/api/v1/profile/x", "GET", { stream: "s" }),
+      await client.executeCommand("/api/v1/profile/x", "POST", { stream: "s" }),
+      await client.executeCommandBody("/api/v1/run", {}),
+      await client.submitForm("/api/v1/form", "PUT", {}),
+    ];
+
+    const fetched = fetchMock.mock.calls.map((call) => (call as unknown[])[0]);
+    expect({ reported: responses.map((r) => r.requestUrl), fetched }).toEqual({
+      reported: [
+        `${baseUrl}/api/v1/profile/x?stream=s`,
+        `${baseUrl}/api/v1/profile/x`,
+        `${baseUrl}/api/v1/run`,
+        `${baseUrl}/api/v1/form`,
+      ],
+      fetched: [
+        `${baseUrl}/api/v1/profile/x?stream=s`,
+        `${baseUrl}/api/v1/profile/x`,
+        `${baseUrl}/api/v1/run`,
+        `${baseUrl}/api/v1/form`,
+      ],
+    });
+  });
+
   it("sends positional arguments as a JSON array without comma splitting", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);

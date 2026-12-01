@@ -82,6 +82,31 @@ export const AboveLimit: Story = {
     ],
   },
 };
+/** `shape: "tick"` draws thin threshold lines across the track, with no pointer band above it. */
+export const TickMarkers: Story = {
+  args: {
+    label: "Lag by leg",
+    unit: "s",
+    average: 1.8,
+    max: 6,
+    markers: [
+      { label: "Warn", value: 2, shape: "tick", tone: "warning" },
+      { label: "Breach", value: 4, shape: "tick", tone: "danger" },
+    ],
+  },
+};
+/** A value too wide for its fill is drawn just after the fill instead of inside it. */
+export const NarrowFill: Story = {
+  args: {
+    variant: "cell",
+    average: 0.08,
+    markers: [
+      { label: "P95", value: 2.4, tone: "warning" },
+      { label: "Max", value: 3.9, tone: "danger" },
+    ],
+  },
+  decorators: TableCell.decorators,
+};
 export const Zero: Story = {
   args: { average: 0, max: 0, markers: [{ label: "Max", value: 0 }] },
 };

@@ -110,17 +110,20 @@ export function createOperationsApiClient(
     return prepared ? new Headers(prepared) : headers;
   }
 
+  // urlOf is the URL a path is fetched at, which responses and errors report:
+  // a caller re-requesting it (a download, a format switch) must reach the
+  // same server mount the client did.
+  const urlOf = (path: string) => joinUrl(options.baseUrl, path);
+
   async function request(
     path: string,
     method: string,
     init: Omit<RequestInit, "method" | "headers" | "credentials"> & {
       headers?: HeadersInit;
-      requestUrl?: string;
     } = {},
   ): Promise<Response> {
-    const url = joinUrl(options.baseUrl, path);
     const headers = await makeHeaders(init.headers, { path, method });
-    return fetcher(url, {
+    return fetcher(urlOf(path), {
       ...init,
       method,
       headers,
@@ -140,7 +143,7 @@ export function createOperationsApiClient(
     });
     const parsed = await readResponseBody(response, "json");
     if (!response.ok) {
-      throw errorFromResponse(response, "GET", openApiPath, parsed);
+      throw errorFromResponse(response, "GET", urlOf(openApiPath), parsed);
     }
     return parsed.data as OpenAPISpec;
   }
@@ -159,14 +162,11 @@ export function createOperationsApiClient(
       const accept = headerValue(headers, "Accept");
 
       if (upper === "GET") {
-        const requestUrl = appendQuery(resolved.path, scoped);
-        const response = await request(requestUrl, upper, {
-          ...(headers ? { headers } : {}),
-          requestUrl,
-        });
+        const requestPath = appendQuery(resolved.path, scoped);
+        const response = await request(requestPath, upper, headers ? { headers } : {});
         return parseExecutionResponse(response, await readResponseBody(response, responseKind(accept)), {
           method: upper,
-          requestUrl,
+          requestUrl: urlOf(requestPath),
         });
       }
 
@@ -176,7 +176,7 @@ export function createOperationsApiClient(
       });
       return parseExecutionResponse(response, await readResponseBody(response, responseKind(accept)), {
         method: upper,
-        requestUrl: resolved.path,
+        requestUrl: urlOf(resolved.path),
       });
     },
 
@@ -188,7 +188,7 @@ export function createOperationsApiClient(
       });
       return parseExecutionResponse(response, await readResponseBody(response, responseKind(accept)), {
         method: "POST",
-        requestUrl: path,
+        requestUrl: urlOf(path),
       });
     },
 
@@ -221,7 +221,7 @@ export function createOperationsApiClient(
       });
       return parseExecutionResponse(response, await readResponseBody(response, "json"), {
         method: upper,
-        requestUrl: path,
+        requestUrl: urlOf(path),
       });
     },
 
@@ -236,7 +236,7 @@ export function createOperationsApiClient(
         });
         if (response.status === 404) return { filters: {} };
         const parsed = await readResponseBody(response, "json");
-        if (!response.ok) throw errorFromResponse(response, "GET", requestUrl, parsed);
+        if (!response.ok) throw errorFromResponse(response, "GET", urlOf(requestUrl), parsed);
         return (parsed.data as OperationLookupResponse | undefined) ?? { filters: {} };
       }
 
@@ -250,7 +250,7 @@ export function createOperationsApiClient(
       });
       if (response.status === 404) return { filters: {} };
       const parsed = await readResponseBody(response, "json");
-      if (!response.ok) throw errorFromResponse(response, upper, resolved.path, parsed);
+      if (!response.ok) throw errorFromResponse(response, upper, urlOf(resolved.path), parsed);
       return (parsed.data as OperationLookupResponse | undefined) ?? { filters: {} };
     },
 
@@ -272,7 +272,7 @@ export function createOperationsApiClient(
         headers: { Accept: "application/json+clicky" },
       });
       const parsed = await readResponseBody(response, "json");
-      if (!response.ok) throw errorFromResponse(response, upper, requestPath, parsed);
+      if (!response.ok) throw errorFromResponse(response, upper, urlOf(requestPath), parsed);
       return ((parsed.data as OperationLookupResponse | undefined)?.filters?.[filterKey] ??
         {}) as OperationLookupFilter;
     },

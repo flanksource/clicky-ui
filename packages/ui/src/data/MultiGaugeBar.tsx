@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import type { GaugeTone } from "./Gauge";
 
@@ -6,8 +6,11 @@ export interface GaugeMarker {
   label: string;
   value: number;
   id?: string;
-  /** Ranges outline zero to value; pointers mark observations and ceilings. */
-  shape?: "pointer" | "range";
+  /**
+   * Ranges outline zero to value; pointers mark observations and ceilings; ticks are thin lines
+   * across the track for thresholds (warn/breach) and need no band beside the track.
+   */
+  shape?: "pointer" | "range" | "tick";
   tone?: GaugeTone;
 }
 export interface MultiGaugeBarProps {
@@ -31,6 +34,9 @@ export interface MultiGaugeBarProps {
 }
 
 const pointerPath = { top: "M0 0H10L5 8Z", bottom: "M0 8H10L5 0Z" } as const;
+
+/** How far a tick line extends past the track on each side. */
+const TICK_OVERHANG_PX = 2;
 
 const markerTone: Record<GaugeTone, string> = {
   neutral: "text-muted-foreground",
@@ -67,24 +73,46 @@ export function MultiGaugeBar({
   const position = (value: number) =>
     ceiling === 0 ? 0 : (value / ceiling) * 100;
   const placed: { position: number; lane: number }[] = [];
+  const laned = (marker: GaugeMarker) =>
+    marker.shape !== "range" && marker.shape !== "tick";
   const layout = markers.map((marker) => {
     const x = position(marker.value);
     let lane = 0;
     while (
-      marker.shape !== "range" &&
+      laned(marker) &&
       placed.some(
         (item) => item.lane === lane && Math.abs(item.position - x) < 5,
       )
     )
       lane++;
-    if (marker.shape !== "range") placed.push({ position: x, lane });
+    if (laned(marker)) placed.push({ position: x, lane });
     return { ...marker, position: x, lane };
   });
   const lanes = Math.max(0, ...placed.map((item) => item.lane));
-  const markerBand = 8 + lanes * 8;
+  const onlyTicks =
+    markers.length > 0 && markers.every((marker) => marker.shape === "tick");
+  const markerBand = onlyTicks ? 0 : 8 + lanes * 8;
   const trackOffset = below ? 0 : markerBand;
   const usageLabel =
     average === undefined ? "Not collected" : formatValue(average);
+  const usagePosition = average === undefined ? 0 : position(average);
+  // The usage value sits inside the fill when its width allows, otherwise just
+  // after the fill's end, re-measured whenever the fill or the value resizes.
+  const fillRef = useRef<HTMLDivElement>(null);
+  const usageRef = useRef<HTMLSpanElement>(null);
+  const [usageFits, setUsageFits] = useState(true);
+  useLayoutEffect(() => {
+    const fill = fillRef.current;
+    const usage = usageRef.current;
+    if (!fill || !usage) return;
+    const measure = () => setUsageFits(usage.offsetWidth <= fill.offsetWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(fill);
+    observer.observe(usage);
+    return () => observer.disconnect();
+  }, [usageLabel, usagePosition]);
   const summary = `${label}${unit ? ` (${unit})` : ""}. ${average === undefined ? "Average not collected" : `Average ${formatValue(average)}`}. ${markers.map((marker) => `${marker.label} ${formatValue(marker.value)}`).join(". ")}. Scale 0 to ${formatValue(ceiling)}`;
   return (
     <div
@@ -124,35 +152,30 @@ export function MultiGaugeBar({
               size === "sm" ? "h-2 rounded-sm" : "h-6 rounded-md",
             )}
           >
+            <div
+              ref={fillRef}
+              data-gauge-fill=""
+              {...(size === "sm" && averageId ? { id: averageId } : {})}
+              className={cn(
+                "absolute inset-y-0 left-0 bg-[var(--clicky-success-500)]",
+                size === "sm" ? "rounded-sm" : "rounded-md",
+              )}
+              style={{ width: `${usagePosition}%` }}
+            />
             {size === "md" && (
               <span
+                ref={usageRef}
                 id={averageId}
-                data-gauge-usage=""
-                className="relative block truncate px-2 text-xs font-medium leading-6 text-foreground"
+                data-gauge-usage={usageFits ? "inside" : "outside"}
+                className={cn(
+                  "absolute inset-y-0 w-max whitespace-nowrap px-2 text-xs font-medium leading-6",
+                  usageFits ? "text-white" : "text-foreground",
+                )}
+                style={{ left: usageFits ? "0%" : `${usagePosition}%` }}
               >
                 {usageLabel}
               </span>
             )}
-            <div
-              data-gauge-fill=""
-              {...(size === "sm" && averageId ? { id: averageId } : {})}
-              className={cn(
-                "absolute inset-y-0 left-0 overflow-hidden bg-[var(--clicky-success-500)]",
-                size === "sm" ? "rounded-sm" : "rounded-md",
-              )}
-              style={{
-                width: `${average === undefined ? 0 : position(average)}%`,
-              }}
-            >
-              {size === "md" && (
-                <span
-                  aria-hidden="true"
-                  className="block whitespace-nowrap px-2 text-xs font-medium leading-6 text-white"
-                >
-                  {usageLabel}
-                </span>
-              )}
-            </div>
           </div>
           {[...layout]
             .sort((a, b) => b.lane - a.lane)
@@ -166,14 +189,16 @@ export function MultiGaugeBar({
                 className={cn(
                   "absolute",
                   markerTone[marker.tone ?? "neutral"],
-                  marker.shape === "range"
-                    ? cn(
-                        "border-dashed border-current",
-                        size === "sm"
-                          ? "h-2 rounded-sm border"
-                          : "h-6 rounded-md border-2",
-                      )
-                    : "w-2.5 -translate-x-1/2",
+                  marker.shape === "range" &&
+                    cn(
+                      "border-dashed border-current",
+                      size === "sm"
+                        ? "h-2 rounded-sm border"
+                        : "h-6 rounded-md border-2",
+                    ),
+                  marker.shape === "tick" &&
+                    "flex w-2 -translate-x-1/2 justify-center",
+                  laned(marker) && "w-2.5 -translate-x-1/2",
                 )}
                 style={
                   marker.shape === "range"
@@ -182,14 +207,26 @@ export function MultiGaugeBar({
                         width: `${marker.position}%`,
                         top: `${trackOffset}px`,
                       }
-                    : {
-                        left: `${marker.position}%`,
-                        top: `${below ? trackHeight + marker.lane * 8 : (lanes - marker.lane) * 8}px`,
-                        height: "8px",
-                      }
+                    : marker.shape === "tick"
+                      ? {
+                          left: `${marker.position}%`,
+                          top: `${trackOffset - TICK_OVERHANG_PX}px`,
+                          height: `${trackHeight + TICK_OVERHANG_PX * 2}px`,
+                        }
+                      : {
+                          left: `${marker.position}%`,
+                          top: `${below ? trackHeight + marker.lane * 8 : (lanes - marker.lane) * 8}px`,
+                          height: "8px",
+                        }
                 }
               >
-                {marker.shape !== "range" && (
+                {marker.shape === "tick" && (
+                  <span
+                    className="h-full w-px bg-current"
+                    aria-hidden="true"
+                  />
+                )}
+                {laned(marker) && (
                   <svg
                     className="h-2 w-2.5 fill-current"
                     viewBox="0 0 10 8"
@@ -250,16 +287,26 @@ export function MultiGaugeBar({
           )}
           {markers.map((marker, index) => (
             <span key={index} className="inline-flex items-center gap-1.5">
-              <svg
-                className={cn(
-                  "h-2 w-2.5 fill-current",
-                  markerTone[marker.tone ?? "neutral"],
-                )}
-                viewBox="0 0 10 8"
-                aria-hidden="true"
-              >
-                <path d={pointerPath[markerSide]} />
-              </svg>
+              {marker.shape === "tick" ? (
+                <span
+                  className={cn(
+                    "h-3 w-px bg-current",
+                    markerTone[marker.tone ?? "neutral"],
+                  )}
+                  aria-hidden="true"
+                />
+              ) : (
+                <svg
+                  className={cn(
+                    "h-2 w-2.5 fill-current",
+                    markerTone[marker.tone ?? "neutral"],
+                  )}
+                  viewBox="0 0 10 8"
+                  aria-hidden="true"
+                >
+                  <path d={pointerPath[markerSide]} />
+                </svg>
+              )}
               <span>{marker.label}</span>{" "}
               <span className="font-medium text-foreground">
                 {formatValue(marker.value)}
