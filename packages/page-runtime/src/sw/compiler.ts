@@ -31,7 +31,7 @@ export const requestModuleUrl = (url: URL): string => {
   return `${module.pathname}${module.search}`;
 };
 
-function canonical(specifier: string, options: { path: string; lock: PageLock; sources: string[]; line: number }): string {
+function canonical(specifier: string, options: { path: string; lock: PageLock; sources: ReadonlySet<string>; line: number }): string {
   const kind = specifierKind(specifier);
   let target = kind === "bare" ? resolveSpecifier(options.lock.map, specifier, options.path) : new URL(specifier, `https://runtime.invalid${options.path}`).pathname;
   if (kind === "builtin" || kind === "url" || !target) throw new RuntimeFailure({ phase: "link", file: options.path, line: options.line, message: `${options.path}:${options.line}: import ${specifier} is outside the library set; allowed packages: ${Object.keys(options.lock.versions).join(", ")}` });
@@ -42,9 +42,10 @@ function canonical(specifier: string, options: { path: string; lock: PageLock; s
   if (parsed.pathname === DEV_SHIM_URL || Object.hasOwn(RUNTIME_MODULES, parsed.pathname)) return target;
   if (!parsed.pathname.startsWith(prefix)) throw new Error(`${options.path}: unsupported module URL ${target}`);
   const relative = parsed.pathname.slice(prefix.length);
-  const listing = source ? options.sources : Object.keys(options.lock.integrity);
   const candidates = source ? ["", ".tsx", ".ts", ".jsx", ".js", ".mdx", ".md", "/index.tsx", "/index.ts", "/index.jsx", "/index.js"] : CANONICAL_CANDIDATES;
-  const found = candidates.map((suffix) => `${relative}${suffix}`).find((file) => listing.includes(converted ? `esm/${file}` : file) || (!source && !converted && options.lock.remaps[file] !== undefined));
+  const found = candidates.map((suffix) => `${relative}${suffix}`).find((file) => source
+    ? options.sources.has(file)
+    : Object.hasOwn(options.lock.integrity, converted ? `esm/${file}` : file) || (!converted && options.lock.remaps[file] !== undefined));
   if (!found) throw new RuntimeFailure({ phase: "link", file: options.path, line: options.line, message: `${options.path}:${options.line}: cannot resolve ${specifier} to a canonical file` });
   target = `${prefix}${source || converted ? found : options.lock.remaps[found] ?? found}`;
   const query = new URL(specifier, "https://runtime.invalid").searchParams;
@@ -65,12 +66,13 @@ export async function linkImports(options: LinkOptions & { source: Mapped }): Pr
     let linked = edited({ from: options.source, edits: transformModule(options.source.code, { url: options.path, known: (p) => Object.hasOwn(options.lock.integrity, p), resolveBare: (s, r) => resolveSpecifier(options.lock.map, s, r), barrels }).edits });
     const [imports] = parse(linked.code);
     const revision = new URL(options.path, "https://runtime.invalid").searchParams.get("revision");
+    const sources = new Set(options.sources);
     const edits: Edit[] = [];
     for (const item of imports) {
       if (item.type === "import-meta") continue;
       const line = linked.code.slice(0, item.start).split("\n").length;
       if (item.specifier === undefined) throw new RuntimeFailure({ phase: "link", file: options.path, line, message: `${options.path}: dynamic imports must name a literal module` });
-      const target = canonical(item.specifier, { ...options, line });
+      const target = canonical(item.specifier, { ...options, sources, line });
       const quoted = /^['"`]/.test(linked.code.slice(item.start, item.end));
       const revised = new URL(target, "https://runtime.invalid");
       if (revision && (revised.pathname.startsWith("/src/") || (revised.pathname.endsWith(".css") && revised.searchParams.has("module")))) revised.searchParams.set("revision", revision);

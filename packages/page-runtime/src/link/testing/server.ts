@@ -9,6 +9,7 @@ import { buildLinkRuntime } from "../build.ts";
 import { composeLinkOverrides } from "../overrides.ts";
 import { integrityOf, packageOf } from "../../build/trace.ts";
 import { moduleUrl } from "../../sw/compiler.ts";
+import { scriptJson } from "../../sw/script-json.ts";
 
 export type LinkRecord = { marker: string; at: number; elapsed: number; compiled: string[]; controlLoads: number; reactInstances: number; reactEvaluations: number; restored: boolean; deniedWithoutOverrides: boolean; folderTransport: boolean };
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
@@ -102,12 +103,12 @@ export async function startLinkTestServer() {
     if (url.pathname === "/profile.json") { response.setHeader("content-type", "application/json"); response.end(JSON.stringify(profile)); return; }
     if (url.pathname.startsWith("/packages/")) { const file = runtimeFiles.get(decodeURIComponent(url.pathname.slice(10))); if (!file) throw new Error(`Missing package ${url.pathname}`); response.end(await readFile(file)); return; }
     response.setHeader("content-type", "text/html");
-    const hostConfig = `<script type="application/json" id="host-origin">${JSON.stringify(hostOrigin).replaceAll("<", "\\u003c")}</script>`;
+    const hostConfig = `<script type="application/json" id="host-origin">${scriptJson(hostOrigin)}</script>`;
     if (url.pathname === "/setup") { response.end(`<!doctype html>${hostConfig}<script>const hostOrigin=JSON.parse(document.getElementById("host-origin").textContent);navigator.serviceWorker.addEventListener("message",e=>parent.postMessage(e.data,hostOrigin));window.addEventListener("message",e=>{if(e.source!==parent||e.origin!==hostOrigin)return;navigator.serviceWorker.controller.postMessage(e.data,e.ports)});(async()=>{await navigator.serviceWorker.register("/worker.js");await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(r=>navigator.serviceWorker.addEventListener("controllerchange",r,{once:true}));parent.postMessage("runtime-ready",hostOrigin)})()</script>`); return; }
     if (url.pathname === "/control") { response.end(`<!doctype html><p>Unlinked control</p>${hostConfig}<script>const hostOrigin=JSON.parse(document.getElementById("host-origin").textContent);parent.postMessage("control-ready",hostOrigin)</script>`); return; }
     if (url.pathname === "/test-frame") {
       const map = { imports: Object.fromEntries(Object.entries(lock.map.imports).map(([name, target]) => [name, moduleUrl(target)])), scopes: Object.fromEntries(Object.entries(lock.map.scopes).map(([scope, table]) => [scope, Object.fromEntries(Object.entries(table).map(([name, target]) => [name, moduleUrl(target)]))])) };
-      response.end(`<!doctype html><html><head><script type="importmap">${JSON.stringify(map).replaceAll("<", "\\u003c")}</script></head><body><div id="root"></div>${hostConfig}<script type="module">const hostOrigin=JSON.parse(document.getElementById("host-origin").textContent);try{await import("/src/page.tsx?page=page.tsx");const ready=()=>{const marker=document.querySelector("[data-link-edit]");if(marker&&document.querySelectorAll("tbody tr").length===2)requestAnimationFrame(()=>requestAnimationFrame(()=>parent.postMessage({marker:marker.textContent,at:performance.timeOrigin+performance.now(),reactInstances:globalThis.reactInstances,reactEvaluations:globalThis.__LINK_REACT_EVALUATIONS__},hostOrigin)));else requestAnimationFrame(ready)};ready()}catch(e){parent.postMessage({error:String(e)},hostOrigin)}</script></body></html>`); return;
+      response.end(`<!doctype html><html><head><script type="importmap">${scriptJson(map)}</script></head><body><div id="root"></div>${hostConfig}<script type="module">const hostOrigin=JSON.parse(document.getElementById("host-origin").textContent);try{await import("/src/page.tsx?page=page.tsx");const ready=()=>{const marker=document.querySelector("[data-link-edit]");if(marker&&document.querySelectorAll("tbody tr").length===2)requestAnimationFrame(()=>requestAnimationFrame(()=>parent.postMessage({marker:marker.textContent,at:performance.timeOrigin+performance.now(),reactInstances:globalThis.reactInstances,reactEvaluations:globalThis.__LINK_REACT_EVALUATIONS__},hostOrigin)));else requestAnimationFrame(ready)};ready()}catch(e){parent.postMessage({error:String(e)},hostOrigin)}</script></body></html>`); return;
     }
     response.statusCode = 404; response.end("missing runtime test page");
   });
@@ -117,7 +118,7 @@ export async function startLinkTestServer() {
   const host = serve(async (request, response) => {
     if (request.url === "/client.js") { response.setHeader("content-type", "text/javascript"); response.end(clientCode); return; }
     if (request.url === "/record") { const chunks = []; for await (const chunk of request) chunks.push(chunk); const record = JSON.parse(Buffer.concat(chunks).toString()); if (record.error) errors.push(record.error); else records.push(record); response.end("ok"); return; }
-    response.setHeader("content-type", "text/html"); response.end(`<!doctype html><h1>Linked checkout</h1><button id="folder">Link folder</button><p id="status">File-server link</p><iframe id="setup" hidden></iframe><iframe id="linked" style="width:900px;height:400px"></iframe><iframe id="control"></iframe><script type="application/json" id="config">${JSON.stringify({ runtimeOrigin, sourceOrigin, profile, lock: baseLock, build: built }).replaceAll("<", "\\u003c")}</script><script src="/client.js"></script>`);
+    response.setHeader("content-type", "text/html"); response.end(`<!doctype html><h1>Linked checkout</h1><button id="folder">Link folder</button><p id="status">File-server link</p><iframe id="setup" hidden></iframe><iframe id="linked" style="width:900px;height:400px"></iframe><iframe id="control"></iframe><script type="application/json" id="config">${scriptJson({ runtimeOrigin, sourceOrigin, profile, lock: baseLock, build: built })}</script><script src="/client.js"></script>`);
   });
   hostOrigin = await listen(host); profile.embedders = [hostOrigin];
   return { hostOrigin, checkout, edit, addBadge, editBadge, async next(): Promise<LinkRecord> {

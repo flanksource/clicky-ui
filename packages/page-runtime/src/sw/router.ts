@@ -16,6 +16,7 @@ import type { WorkerActivity } from "../activity-schema.ts";
 import { activityResponse, applyLinkActivity, byteLength, createRequestActivity } from "./activity.ts";
 import { convertedFile, converterUrl, rewriteConvertedImports } from "./converted.ts";
 import { candidatesForPage, lazyRuntimeDb, putCandidates, tailwindCacheName } from "../storage/db.ts";
+import { scriptJson as serial } from "./script-json.ts";
 export { digest, verifyIntegrity } from "./integrity.ts";
 
 export type RouterOptions = { origin: string; version: string; profile: RuntimeProfile; plugins: MdxPlugins; caches: CacheStorage; indexedDB?: IDBFactory; fetch?: typeof fetch; onActivity?: (event: { request: Request; record: WorkerActivity }) => void };
@@ -25,7 +26,6 @@ const sourcePaths = (saved: StoredPage) => {
   return [...new Set([...Object.keys(saved.files), ...(saved.sourceProvider?.paths ?? []).map(path => prefix + path)])];
 };
 const JS = { "content-type": "text/javascript; charset=utf-8" };
-const serial = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
 const frameMetadata = new WeakMap<FrameConfig, { map: string; config: string }>();
 
 export function frameDocument(options: { config?: FrameConfig; preload?: Iterable<string>; error?: RuntimeError } = {}): { html: string; nonce: string } {
@@ -101,12 +101,12 @@ export function createRouter(options: RouterOptions) {
     validateSourcePath(m.page);
     const namespace = profile.renderJobs ? m.page.split('/')[0]! : undefined;
     if (namespace && !/^[a-f0-9]{64}$/.test(namespace)) throw new Error("render source requires a content namespace");
-    const previous = await (await store).match(key(m.page));
+    if (m.sourceProvider && new URL(m.sourceProvider.url).origin !== options.origin) throw new Error("source provider must use the runtime origin");
+    const previous = m.lock ? undefined : await (await store).match(key(m.page));
     const saved = previous ? await previous.json() as StoredPage : undefined;
     const policy = m.policy ?? profile.policy;
     const existing = m.lock ?? (saved?.lock.lock === 2 && serial(saved.manifest) === serial(m.manifest) && saved.policy && serial(saved.policy) === serial(policy) ? saved.lock : undefined);
     const lock = await resolvePage({ page: m.page, profile: { ...profile, policy }, manifest: m.manifest, ...(existing ? { lock: existing } : {}), fetch: fetcher });
-    if (m.sourceProvider && new URL(m.sourceProvider.url).origin !== options.origin) throw new Error("source provider must use the runtime origin");
     const savedPage: StoredPage = { lock, files: m.files, ...(m.sourceProvider ? { sourceProvider: m.sourceProvider } : {}), ...(m.layout ? { layout: m.layout } : {}), manifest: m.manifest, policy };
     await (await store).put(key(m.page), Response.json(savedPage));
     if (namespace) await (await store).put(sourceOwnerKey(namespace), new Response(m.page));

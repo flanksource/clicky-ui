@@ -249,6 +249,8 @@ function CodeBody({
     return () => subscription.dispose();
   }, [mounted, contentElement]);
 
+  const revealAnchor = line === undefined ? undefined : lineAnchor(line);
+  const revealHasComment = revealAnchor !== undefined && Boolean(commentMeta[revealAnchor]);
   useLayoutEffect(() => {
     if (!mounted || line === undefined) return;
     mounted.editor.revealLineInCenter(line);
@@ -256,9 +258,10 @@ function CodeBody({
       mounted.editor.setPosition({ lineNumber: line, column });
       mounted.editor.focus();
     }
-    if (commentMeta[lineAnchor(line)]) focusAnchor(lineAnchor(line));
-    // commentMeta changes identity with the comments; the reveal is per line.
-  }, [mounted, line, column, focusAnchor]);
+  }, [mounted, line, column]);
+  useLayoutEffect(() => {
+    if (mounted && revealAnchor !== undefined && revealHasComment) focusAnchor(revealAnchor);
+  }, [mounted, revealAnchor, revealHasComment, focusAnchor]);
 
   return (
     <div className={cn("flex h-full min-h-0", className)} data-annotated-code="">

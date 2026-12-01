@@ -44,6 +44,16 @@ describe("WorkloadNode", () => {
     expect([...(hung?.querySelectorAll("[data-box-node]") ?? [])].map((box) => box.id)).toEqual(["callback", "health"]);
   });
 
+  it("keeps id-less parts mounted when other named parts move ahead of them", () => {
+    const first = { name: "listener", body: <input aria-label="Listener value" /> };
+    const second = { name: "port" };
+    const { rerender } = render(<WorkloadNode workload={{ ...CONSUMER, children: [first, second] }} />);
+    const input = screen.getByRole("textbox", { name: "Listener value" });
+
+    rerender(<WorkloadNode workload={{ ...CONSUMER, children: [second, first] }} />);
+    expect(screen.getByRole("textbox", { name: "Listener value" })).toBe(input);
+  });
+
   it("renders each box's RED metrics: the direction arrow leads a consume rate and a breached error rate is flagged", () => {
     render(<WorkloadNode workload={CONSUMER} />);
     expect(screen.getByTitle("consume rate").textContent).toBe("42/min");

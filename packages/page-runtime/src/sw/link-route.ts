@@ -49,7 +49,8 @@ export function createLinkRoutes(options: Options) {
   const readFolder = createFolderSourceReader();
   const checkout = createCheckoutAccess({ ...(options.fetch ? { fetch: options.fetch } : {}), readFolder });
   const barrels = createCheckoutBarrels({ read: checkout.read, exists: checkout.exists, async watch(link, path, bytes) {
-    const files = usedFiles.get(link.id) ?? {}; files[path] = await digest(new Uint8Array(bytes)); usedFiles.set(link.id, files);
+    const hash = await digest(new Uint8Array(bytes));
+    const files = usedFiles.get(link.id) ?? {}; files[path] = hash; usedFiles.set(link.id, files);
   } });
   // Outputs that flattened a checkout barrel are valid only while the barrel files they were computed from are
   // unchanged: they carry the epoch they were computed in, and the epoch moves when such a file is invalidated.

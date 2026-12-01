@@ -72,9 +72,13 @@ function WorkloadBox({ part, join, color }: { part: WorkloadNodePart; join: BoxN
  */
 export function WorkloadNode({ workload, hangChildren = false, className, style }: WorkloadNodeProps) {
   const parts = workload.children ?? [];
-  const childBoxes = parts.map((part, index) => (
-    <WorkloadBox key={part.id ?? `${part.name}-${index}`} part={part} join={index === parts.length - 1 ? "top" : "both"} color={part.color ?? workload.color} />
-  ));
+  const names = new Map<string, number>();
+  const childBoxes = parts.map((part, index) => {
+    const nameCount = part.id === undefined ? (names.get(part.name) ?? 0) + 1 : 0;
+    if (nameCount) names.set(part.name, nameCount);
+    const key = part.id === undefined ? JSON.stringify(["name", part.name, nameCount]) : JSON.stringify(["id", part.id]);
+    return <WorkloadBox key={key} part={part} join={index === parts.length - 1 ? "top" : "both"} color={part.color ?? workload.color} />;
+  });
   return (
     <div className={cn("relative flex flex-col", className)} style={style} data-workload-node="">
       <WorkloadBox part={workload} join={parts.length > 0 ? "bottom" : undefined} color={workload.color} />

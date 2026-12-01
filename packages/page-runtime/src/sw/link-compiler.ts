@@ -17,10 +17,15 @@ export type CheckoutProbe = (link: StoredLink, path: string) => Promise<boolean>
 /** Where a name imported through a checkout barrel is defined; null when the barrel cannot say. */
 export type CheckoutBarrel = (settings: { link: StoredLink; path: string; name: string }) => Promise<{ path: string; name: string } | null>;
 type Context = { path: string; lock: PageSourceLock; links: StoredLink[]; sources: string[]; revision?: string; exists?: CheckoutProbe; barrel?: CheckoutBarrel };
+type ResolutionContext = Omit<Context, "sources"> & { sources: ReadonlySet<string> };
 const SOURCE_SUFFIXES = ["", ".tsx", ".ts", ".jsx", ".js", ".mdx", ".md", "/index.tsx", "/index.ts", "/index.js"];
 
 function checkoutPath(owner: StoredLink | undefined, path: string): string | undefined {
-  return owner && path.startsWith(`/link/${owner.id}/`) ? decodeURIComponent(path.slice(`/link/${owner.id}/`.length)) : undefined;
+  if (!owner) return undefined;
+  const prefix = `/link/${owner.id}/`;
+  if (!path.startsWith(prefix)) return undefined;
+  try { return decodeURIComponent(path.slice(prefix.length)); }
+  catch (cause) { throw new Error(`Malformed checkout module URL: ${path}`, { cause }); }
 }
 
 /** Files the checkout's runtime fragment names (its dist, converted CommonJS, bundled dependencies) are build output, not source. */
@@ -28,7 +33,7 @@ export function isFragmentFile(link: StoredLink, path: string): boolean {
   return link.build.fragment.integrity[`${link.build.library}@${link.build.version}/${path}`] !== undefined;
 }
 
-async function resolveLinked(specifier: string, options: Context): Promise<string> {
+async function resolveLinked(specifier: string, options: ResolutionContext): Promise<string> {
   const owner = options.links.find((link) => options.path.startsWith(`/link/${link.id}/`));
   const path = checkoutPath(owner, options.path);
   const replacement = options.links.find(link => link.build.library === packageName(specifier));
@@ -57,9 +62,12 @@ async function resolveLinked(specifier: string, options: Context): Promise<strin
   const relative = decodeURIComponent(parsed.pathname.slice(prefix.length));
   // A checkout target is a file the worker already probed, an entry, or a built file the checkout's fragment lists;
   // any other checkout path is requested as named and fails loudly when the checkout lacks it.
-  const fragmentPrefix = linked ? `${linked.build.library}@${linked.build.version}/` : "";
-  const listing = linked ? Object.keys(linked.build.generated).concat(Object.keys(linked.build.fragment.integrity).filter((key) => key.startsWith(fragmentPrefix)).map((key) => key.slice(fragmentPrefix.length))) : prefix === "/src/" ? options.sources : Object.keys(options.lock.integrity);
-  const found = resolvedInCheckout ? relative : (prefix === "/npm/" ? CANONICAL_CANDIDATES : SOURCE_SUFFIXES).map((suffix) => relative + suffix).find((candidate) => listing.includes(candidate) || (prefix === "/npm/" && options.lock.remaps[candidate] !== undefined)) ?? (linked ? relative : undefined);
+  const known = (candidate: string) => {
+    if (linked) return Object.hasOwn(linked.build.generated, candidate) || isFragmentFile(linked, candidate);
+    if (prefix === "/src/") return options.sources.has(candidate);
+    return Object.hasOwn(options.lock.integrity, candidate) || options.lock.remaps[candidate] !== undefined;
+  };
+  const found = resolvedInCheckout ? relative : (prefix === "/npm/" ? CANONICAL_CANDIDATES : SOURCE_SUFFIXES).map((suffix) => relative + suffix).find(known) ?? (linked ? relative : undefined);
   if (!found) throw new Error(`${options.path}: cannot resolve ${specifier}; ${prefix === "/src/" ? "no such file among the page sources" : "it is not in the page's package set"}`);
   target = linked ? linkUrl(linked.id, found) : `${prefix}${prefix === "/npm/" ? options.lock.remaps[found] ?? found : found}`;
   if (target.startsWith("/npm/")) for (const link of options.links) target = mountLinkTarget(link, target);
@@ -72,7 +80,8 @@ async function resolveLinked(specifier: string, options: Context): Promise<strin
   return moduleUrl(revised.href);
 }
 
-export async function rewriteLinkImports(options: Context & { code: string }): Promise<string> {
+export async function rewriteLinkImports(input: Context & { code: string }): Promise<string> {
+  const options = { ...input, sources: new Set(input.sources) };
   await init();
   let output = options.code;
   const items = parse(options.code)[0].filter((item) => item.type !== "import-meta");
@@ -118,7 +127,7 @@ async function assertEsmSource(options: { link: StoredLink; path: string; code: 
  * Replaces an import through a barrel in checkout source with imports of the modules that define each name, or
  * returns undefined when the target is no checkout source barrel or any name cannot be placed.
  */
-async function flattenCheckoutBarrel(settings: { target: string; bindings: Array<{ imported: string; local: string }>; options: Context }): Promise<string[] | undefined> {
+async function flattenCheckoutBarrel(settings: { target: string; bindings: Array<{ imported: string; local: string }>; options: ResolutionContext }): Promise<string[] | undefined> {
   const { target, bindings, options } = settings;
   const url = new URL(target, "https://runtime.invalid");
   const link = options.links.find((candidate) => url.pathname.startsWith(`/link/${candidate.id}/`));

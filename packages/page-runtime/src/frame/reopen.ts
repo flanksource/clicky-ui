@@ -4,6 +4,16 @@ import { LINK_CONTEXT_HEADER } from "../sw/link-context.ts";
 /** The frame document the worker serves for a page, reduced to what a live frame needs to adopt that page. */
 export type FrameDocument = { config: FrameConfig; importMap: string; linked: boolean };
 
+async function readFrameResponse(response: Response): Promise<Document> {
+  const parsed = new DOMParser().parseFromString(await response.text(), "text/html");
+  const failure = parsed.querySelector("#page-runtime-error")?.textContent;
+  if (failure) {
+    const error = JSON.parse(failure) as RuntimeError;
+    throw Object.assign(new Error(error.message), { pageRuntime: error });
+  }
+  return parsed;
+}
+
 /** The `/frame/` URL of a page, keeping the frame's current query and its hash (the host's session). */
 export function frameUrl(options: { page: string; location: URL }): URL {
   const url = new URL(options.location);
@@ -16,12 +26,15 @@ export function frameUrl(options: { page: string; location: URL }): URL {
 export async function fetchFrameDocument(page: string): Promise<FrameDocument> {
   const url = frameUrl({ page, location: new URL(location.href) });
   const response = await fetch(url.pathname, { cache: "no-store" });
-  const parsed = new DOMParser().parseFromString(await response.text(), "text/html");
+  const invalidDocument = () => new Error(`frame document for ${page}: HTTP ${response.status} without a page config and import map`);
+  if (!response.ok) {
+    if (response.headers.has("x-page-runtime-error")) await readFrameResponse(response);
+    throw invalidDocument();
+  }
+  const parsed = await readFrameResponse(response);
   const embedded = (selector: string) => parsed.querySelector(selector)?.textContent;
-  const failure = embedded("#page-runtime-error");
-  if (failure) { const error = JSON.parse(failure) as RuntimeError; throw Object.assign(new Error(error.message), { pageRuntime: error }); }
   const config = embedded("#page-runtime-config"); const importMap = embedded('script[type="importmap"]');
-  if (!response.ok || !config || !importMap) throw new Error(`frame document for ${page}: HTTP ${response.status} without a page config and import map`);
+  if (!config || !importMap) throw invalidDocument();
   return { config: JSON.parse(config) as FrameConfig, importMap, linked: response.headers.has(LINK_CONTEXT_HEADER) };
 }
 
