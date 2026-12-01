@@ -8,12 +8,29 @@
     "url": "https://github.com/flanksource/clicky-ui.git",
     "directory": "packages/page-runtime"
   },
-  "publishConfig": { "access": "public" },
-  "exports": {
-    ".": { "types": "./types/build/index.d.ts", "default": "./index.mjs" },
-    "./dependencies": { "types": "./types/build/dependencies.d.ts", "default": "./dependencies.mjs" }
+  "publishConfig": {
+    "access": "public"
   },
-  "files": ["*.mjs", "*.map", "types"],
-  "dependencies": { "rolldown": "1.2.18", "es-module-lexer": "^3.0.0" },
-  "engines": { "node": ">=24" }
+  "exports": {
+    ".": {
+      "types": "./types/build/index.d.ts",
+      "default": "./index.mjs"
+    },
+    "./dependencies": {
+      "types": "./types/build/dependencies.d.ts",
+      "default": "./dependencies.mjs"
+    }
+  },
+  "files": [
+    "*.mjs",
+    "*.map",
+    "types"
+  ],
+  "dependencies": {
+    "rolldown": "1.2.18",
+    "es-module-lexer": "^3.0.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
 }
