@@ -13,6 +13,6 @@ const server = createServer((request, response) => {
     const path = resolve(directory, "." + decodeURIComponent(new URL(request.url!, "http://localhost").pathname));
     if (!path.startsWith(directory + sep)) { response.statusCode = 403; response.end("Outside checkout"); return; }
     response.end(await readFile(path));
-  })().catch((error: unknown) => { response.statusCode = error instanceof Error && "code" in error && error.code === "ENOENT" ? 404 : 500; response.end(String(error)); });
+  })().catch((error: unknown) => { response.statusCode = error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "EISDIR" || error.code === "ENOTDIR") ? 404 : 500; response.end(String(error)); });
 });
 server.listen(port, "127.0.0.1", () => process.stdout.write(`CORS checkout: http://127.0.0.1:${port}/ (${directory})\n`));

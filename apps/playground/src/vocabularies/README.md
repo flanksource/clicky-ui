@@ -32,7 +32,7 @@ The declaration is read statically without running the page. Put imported item d
 
 Vocabulary declarations are discovered in normal `src/pages/**` pages and in configured vocabulary roots. The built-in root is `src/vocabularies`; `PLAYGROUND_VOCABULARY_DIRS` adds comma-separated absolute directories. Root pages are `*.tsx` or `*/index.tsx`; helpers prefixed `_` or `.`, tests, stories, `node_modules` and `dist` are excluded. Root vocabulary pages appear under **Vocabularies** as `vocabularies/<alias>`; declarations in `src/pages` keep their normal slug.
 
-The Git vocabulary lives here (the Facet vocabulary returns with the Facet release that ships its editable markers), alongside any local gitignored page such as Brand. The runnable Shapes example lives in `examples/vocabularies/shapes/index.tsx`. To include it, from `apps/playground`:
+The Git vocabulary lives here, alongside any local gitignored page such as Brand. The runnable Shapes example lives in `examples/vocabularies/shapes/index.tsx`. To include it, from `apps/playground`:
 
 ```bash
 PLAYGROUND_VOCABULARY_DIRS="$PWD/examples/vocabularies" pnpm run dev
@@ -53,6 +53,10 @@ Open the playground status menu to inspect vocabulary counts and errors. **Regen
 ## OIPA vocabulary ownership
 
 The `oipa` page belongs to oipa-cli at `packages/oipa-kit/examples/vocabularies/oipa/index.tsx`. Configure `PLAYGROUND_VOCABULARY_DIRS` to that checkout's `packages/oipa-kit/examples/vocabularies` directory. Rendering variants come from `oipa/data/styles.ts`, and the kit's entity, element, transport, field-type, verification and state glyph tables come from `oipa/data/glyphs.ts`. Its page renders the kit's own specimens and styles. The alias and stable ids keep existing references resolvable. No OIPA-specific renderer lives in this shell.
+
+## Facet vocabulary ownership
+
+The `facet` page belongs to the facet repository at `vocabularies/facet/index.tsx`. Configure `PLAYGROUND_VOCABULARY_DIRS` to that checkout's `vocabularies` directory. It renders the diagram-designer skill's vocabulary sheet (`.agents/skills/diagram-designer/examples/vocabulary/`), and each swatch named `type/key` is an item `facet:type/key`. The item list in `vocabularies/facet/items.json` must match the rendered swatches; facet's `vocabularies/facet/index.test.tsx` fails when a swatch is added, renamed or removed without updating it.
 
 ## Focused verification
 

@@ -48,12 +48,13 @@ export async function readBrowserProject(options: { root: string; slug: string; 
   base.requiredPackages = [...new Set(page.issues.filter(issue => issue.class === "external-package").map(issue => issue.specifier.startsWith("@") ? issue.specifier.split("/").slice(0, 2).join("/") : issue.specifier.split("/")[0]!))];
   if (issues.length) return { ...base, compatible: false, issues };
   const links = new Map<string, ReturnType<typeof sourceLink>>();
+  const sources = new Map<string, string[]>();
   const hashes: Record<string, string> = {};
   const files = page.files.map(file => resolve(options.root, file));
   for (const file of files) {
     const location = sourceLocation({ ...options, file });
     const link = links.get(location.id) ?? sourceLink(location);
-    link.build.modules[`${location.sourceRoot ? "" : "source/"}${location.path}`] = { resolutions: {} };
+    sources.set(location.id, [...(sources.get(location.id) ?? []), `${location.sourceRoot ? "" : "source/"}${location.path}`]);
     const declaration = { root: location.sourceRoot ?? "source", prefix: location.prefix, editable: location.editable };
     if (!link.build.pageSources!.some(root => root.root === declaration.root || declaration.root.startsWith(root.root + "/"))) {
       link.build.pageSources = [...link.build.pageSources!.filter(root => !root.root.startsWith(declaration.root + "/")), declaration];
@@ -69,7 +70,7 @@ export async function readBrowserProject(options: { root: string; slug: string; 
     if (Object.hasOwn(hashes, target)) aliases[name] = target;
     else aliases[name + "/"] = target + "/";
   }
-  await prepareSourceAliases({ root: options.root, sourceRoots: options.sourceRoots, links: [...links.values()] });
+  await prepareSourceAliases({ root: options.root, sourceRoots: options.sourceRoots, links: [...links.values()], sources });
   return { ...base, compatible: true, issues: [], page: entryFile, files: {}, aliases, links: [...links.values()], hashes };
 }
 
@@ -81,7 +82,6 @@ export async function withFrameProviders(options: { root: string; project: Brows
   const shell = sourceLink({ id: "playground-shell", directory: options.root, prefix: "_playground", editable: false });
   shell.build.pageSources = [{ root: "generated", prefix: "_playground", editable: false }];
   shell.build.entries = { [shell.build.library]: `generated/${entry}` };
-  shell.build.modules = { [`generated/${entry}`]: { resolutions: {} }, "generated/providers.tsx": { resolutions: {} } };
   return { ...project, page: `_playground/${entry}`, links: [...project.links, shell] };
 }
 

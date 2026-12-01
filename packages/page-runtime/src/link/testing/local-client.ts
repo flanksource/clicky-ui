@@ -4,8 +4,7 @@ import { exampleLink } from "../testing-fixtures.ts";
 async function run() {
   await new Promise<void>((resolve) => { window.addEventListener("message", (event) => { if (event.origin === location.origin && event.data === "worker-ready") resolve(); }); });
   const connection = await connectLinkRuntime({ runtimeOrigin: location.origin, profile: { links: "allow" }, developerOverrides: true, relayPath: "/frame/_link-relay" });
-  const link = exampleLink(); link.source = { kind: "server", url: `${location.origin}/checkout/` }; link.build.modules["src/version.js"] = { resolutions: {} };
-  await connection.request({ type: "install", link });
+  const link = exampleLink(); link.source = { kind: "server", url: `${location.origin}/checkout/` };  await connection.request({ type: "install", link });
   const probe = document.createElement("iframe"); probe.src = "/frame/probe"; document.body.append(probe);
   const reads: Array<{ code: string; compiled: string }> = [];
   await new Promise<void>((resolve, reject) => {

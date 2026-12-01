@@ -24,8 +24,6 @@ it("serves host-buffer Markdown through the same compiler as linked Markdown", a
 
 it("serves linked Markdown as ESM, resolves extensionless imports and serves its image bytes", async () => {
   const link = exampleLink();
-  link.build.modules["src/pages/report.md"] = { resolutions: {} };
-  link.build.modules["src/pages/index.tsx"] = { resolutions: {} };
   link.build.pageSources = [{ root: "src/pages", prefix: "", editable: true }];
   const lock = composeLinkOverrides({ lock: { ...exampleLock(), page: "report.md", pageSources: [{ link: link.id, ...link.build.pageSources[0]! }] }, links: [link], profile, developerOverrides: true });
   const source = ['---', 'title: Revenue', '---', '', '# Revenue', '', '```js', 'const total = 3;', '```', '', '![Chart](/src/pages/chart.svg)'].join("\n");
@@ -36,7 +34,7 @@ it("serves linked Markdown as ESM, resolves extensionless imports and serves its
     if (path.endsWith("/report.md")) return new Response(source);
     if (path.endsWith("/index.tsx")) return new Response('export { default } from "./report";');
     if (path.endsWith("/chart.svg")) return new Response(image);
-    throw new Error(`Unexpected fixture request ${input}`);
+    return new Response("missing", { status: 404 });
   } });
   const markdown = await routes(new Request(`${origin}/link/checkout/src/pages/report.md?page=report.md`));
   expect(markdown?.headers.get("content-type")).toBe("text/javascript; charset=utf-8");

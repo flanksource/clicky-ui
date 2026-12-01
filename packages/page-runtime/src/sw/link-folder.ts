@@ -1,4 +1,5 @@
 import type { StoredLink } from "../link/types.ts";
+import { MissingLinkFileError } from "../link/validation.ts";
 
 export function createFolderSourceReader() {
   const channels = new Map<string, BroadcastChannel>();
@@ -9,10 +10,10 @@ export function createFolderSourceReader() {
     let channel = channels.get(link.source.session);
     if (!channel) {
       channel = new BroadcastChannel(`page-runtime-link-${link.source.session}`);
-      channel.onmessage = (event: MessageEvent<{ type: string; request: string; data?: ArrayBuffer; error?: string }>) => {
+      channel.onmessage = (event: MessageEvent<{ type: string; request: string; data?: ArrayBuffer; error?: string; missing?: string }>) => {
         if (event.data.type !== "reply") return;
         const request = pending.get(event.data.request); if (!request) return;
-        if (event.data.error) request.reject(new Error(event.data.error));
+        if (event.data.error) request.reject(event.data.missing === undefined ? new Error(event.data.error) : new MissingLinkFileError(event.data.error, event.data.missing));
         else if (event.data.data instanceof ArrayBuffer) request.resolve(new Uint8Array(event.data.data));
         else request.reject(new Error("Folder source reply is missing its bytes"));
       };

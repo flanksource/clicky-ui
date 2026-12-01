@@ -1,5 +1,5 @@
 import type { StoredLink } from "./types.ts";
-import { missingLinkFile } from "./validation.ts";
+import { MissingLinkFileError, missingLinkFile } from "./validation.ts";
 import { validateSourcePath } from "../host/validation.ts";
 
 export async function readLinkFile(options: { link: StoredLink; path: string; fetch?: typeof fetch; signal?: AbortSignal }): Promise<Uint8Array> {
@@ -19,7 +19,15 @@ export async function readLinkFile(options: { link: StoredLink; path: string; fe
     for (const segment of segments.slice(0, -1)) directory = await directory.getDirectoryHandle(segment);
     return new Uint8Array(await (await (await directory.getFileHandle(segments.at(-1)!)).getFile()).arrayBuffer());
   } catch (error) {
-    if (error instanceof DOMException && error.name === "NotFoundError") throw missingLinkFile(link, path);
+    if (error instanceof DOMException && (error.name === "NotFoundError" || error.name === "TypeMismatchError")) throw missingLinkFile(link, path);
     throw new Error(`${link.id}: cannot read ${path}; verify folder read permission: ${String(error)}`, { cause: error });
+  }
+}
+
+/** Whether a checkout file exists; any failure other than absence (HTTP 500, revoked permission) is rethrown. */
+export async function linkFileExists(read: () => Promise<Uint8Array>): Promise<boolean> {
+  try { await read(); return true; } catch (error) {
+    if (error instanceof MissingLinkFileError) return false;
+    throw error;
   }
 }

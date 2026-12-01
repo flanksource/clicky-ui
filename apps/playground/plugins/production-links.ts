@@ -25,18 +25,19 @@ export function sourceLink(location: Location): LibraryLink {
   const library = `@playground/${location.id}`;
   const path = location.sourceRoot ? location.path! : `source/${location.path ?? "entry.tsx"}`;
   return { id: location.id, source: { kind: "server", url: `/__playground/page-links/${location.id}/` }, build: {
-    link: 1, library, version: "0.0.0", fragment: { fragment: 1, name: library, imports: {}, scopes: {}, remaps: {}, integrity: {}, aliases: {}, inherits: [] },
-    entries: { [library]: path }, modules: { [path]: { resolutions: {} } }, barrels: { modules: [], barrels: {} }, defines: {}, generated: {},
+    link: 2, library, version: "0.0.0", fragment: { fragment: 1, name: library, imports: {}, scopes: {}, remaps: {}, integrity: {}, aliases: {}, inherits: [] },
+    entries: { [library]: path }, barrels: { modules: [], barrels: {} }, defines: {}, generated: {},
     pageSources: [{ root: location.sourceRoot ?? "source", prefix: location.prefix, editable: location.editable }],
   } };
 }
 
-export async function prepareSourceAliases(options: { root: string; sourceRoots: readonly SourceRoot[]; links: LibraryLink[] }): Promise<void> {
+/** `sources` maps each link id to the page-reachable paths it serves, as `sourceLink` paths (`source/…` for library roots). */
+export async function prepareSourceAliases(options: { root: string; sourceRoots: readonly SourceRoot[]; links: LibraryLink[]; sources: ReadonlyMap<string, readonly string[]> }): Promise<void> {
   for (const link of options.links) {
     if (!link.id.startsWith("playground-source-")) continue;
     const directory = options.sourceRoots[Number(link.id.replace("playground-source-", ""))]?.directory;
     if (!directory?.includes("/node_modules/")) throw new Error(`Missing library source root ${link.id}`);
-    const paths = Object.keys(link.build.modules).filter(path => path.startsWith("source/") && path.endsWith(".js")).map(path => path.slice(7)).sort();
+    const paths = (options.sources.get(link.id) ?? []).filter(path => path.startsWith("source/") && path.endsWith(".js")).map(path => path.slice(7)).sort();
     if (!paths.length) throw new Error(`Library source link ${link.id} has no declared JavaScript entries`);
     const hash = createHash("sha256");
     for (const path of paths) hash.update(path).update(await readFile(resolve(directory, path)));
@@ -52,8 +53,6 @@ export async function prepareSourceAliases(options: { root: string; sourceRoots:
     link.build.library = manifest.name; link.build.version = manifest.version;
     link.build.entries = Object.fromEntries(paths.map(path => [`${manifest.name}/${path.replace(/\/index\.js$/, "")}`, `source/${path}`]));
     link.build.fragment = conversion.fragment;
-    const prefix = `${manifest.name}@${manifest.version}/`;
-    for (const path of Object.keys(base.integrity).filter(path => path.startsWith(prefix))) link.build.modules[path.slice(prefix.length)] = { resolutions: {} };
     link.build.commonjs = Object.fromEntries(Object.entries(conversion.commonjs).map(([path, value]) => [`source/${path}`, value]));
     delete link.build.pageSources;
     libraries.set(link.id, directory);

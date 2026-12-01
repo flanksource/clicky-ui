@@ -1,5 +1,6 @@
 import type { LibraryLink, LinkFrame } from "../../link/types.ts";
 import { digest } from "../../sw/integrity.ts";
+import { MissingLinkFileError } from "../../link/validation.ts";
 
 export function affectedLinkFrames(options: { id: string; frames: LinkFrame[] }): LinkFrame[] {
   return options.frames.filter((frame) => frame.links.includes(options.id));
@@ -8,15 +9,15 @@ export function affectedLinkFrames(options: { id: string; frames: LinkFrame[] })
 type DirectoryObserver = { observe(directory: FileSystemDirectoryHandle, options: { recursive: boolean }): Promise<void>; disconnect(): void };
 type ObserverConstructor = new (callback: () => void) => DirectoryObserver;
 
-export function createLinkWatcher(options: { link: LibraryLink; read(path: string, signal?: AbortSignal): Promise<Uint8Array>; changed(paths: string[]): Promise<void>; files?: () => Promise<Record<string, string>>; directory?: FileSystemDirectoryHandle; observer?: ObserverConstructor }) {
+export function createLinkWatcher(options: { link: LibraryLink; read(path: string, signal?: AbortSignal): Promise<Uint8Array>; changed(paths: string[]): Promise<void>; files: () => Promise<Record<string, string>>; directory?: FileSystemDirectoryHandle; observer?: ObserverConstructor }) {
   const hashes = new Map<string, string>();
   let scanning: Promise<string[]> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = true;
   let observer: DirectoryObserver | undefined;
   async function scan(): Promise<string[]> {
-    const baseline = options.files ? await options.files() : {};
-    const paths = options.files ? Object.keys(baseline) : Object.keys(options.link.build.modules);
+    const baseline = await options.files();
+    const paths = Object.keys(baseline);
     const controller = new AbortController();
     const changed: string[] = [];
     const next = await Promise.all(paths.map(async (path) => {
@@ -28,6 +29,8 @@ export function createLinkWatcher(options: { link: LibraryLink; read(path: strin
         }
         return [path, hash] as const;
       } catch (error) {
+        // A watched file that disappeared (its import was removed or it was renamed) changed; the worker stops watching it once invalidated.
+        if (error instanceof MissingLinkFileError) { hashes.delete(path); changed.push(path); return undefined; }
         if (controller.signal.aborted && error instanceof DOMException && error.name === "AbortError") return undefined;
         controller.abort(); throw error;
       }

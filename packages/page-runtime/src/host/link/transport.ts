@@ -1,7 +1,7 @@
 import { randomUUID } from "@flanksource/clicky-ui/utils";
 import type { RuntimeProfile } from "../../schema.ts";
 import type { LinkCommand, LinkReply } from "../../link/types.ts";
-import { assertLinksAllowed } from "../../link/validation.ts";
+import { MissingLinkFileError, assertLinksAllowed } from "../../link/validation.ts";
 import { readLinkFile } from "../../link/source.ts";
 
 export function linkRelayPath(options: { relayPath?: string }): string {
@@ -49,7 +49,7 @@ export async function connectLinkRuntime(options: { runtimeOrigin: string; profi
             void readLinkFile({ link, path: event.data.path }).then((bytes) => {
               const data = new Uint8Array(bytes).buffer;
               reader.port1.postMessage({ request: event.data.request, data }, [data]);
-            }, (error: unknown) => reader.port1.postMessage({ request: event.data.request, error: String(error) }));
+            }, (error: unknown) => reader.port1.postMessage(error instanceof MissingLinkFileError ? { request: event.data.request, error: error.message, missing: error.path } : { request: event.data.request, error: String(error) }));
           };
           payload = { ...command, link: { id: link.id, build: link.build, source: { kind: "folder", session } } };
         }

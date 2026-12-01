@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { composeLinkOverrides, linksInLock } from "./overrides.ts";
-import { assertLinksAllowed, linkUrl, missingLinkFile } from "./validation.ts";
+import { assertLinksAllowed, linkUrl, missingLinkFile, validateLink } from "./validation.ts";
+import type { LinkBuild } from "./types.ts";
 import { exampleLink, exampleLock } from "./testing-fixtures.ts";
 import { affectedLinkFrames, createLinkWatcher } from "../host/link/watch.ts";
 import { digest } from "../sw/integrity.ts";
+
+const served = async () => { const hash = await digest(new TextEncoder().encode("before")); return { "src/Counter.tsx": hash, "src/index.ts": hash, "src/untouched.ts": hash }; };
 
 describe("library link state and session overrides", () => {
   it("mounts built and source barrel paths while preserving external dependency targets", () => {
@@ -58,10 +61,22 @@ describe("library link state and session overrides", () => {
   });
   it("detects edits by content even when size and modification time do not change", async () => {
     let code = "before";
-    const watcher = createLinkWatcher({ link: exampleLink(), read: async () => new TextEncoder().encode(code), changed: async () => {} });
+    const watcher = createLinkWatcher({ link: exampleLink(), files: served, read: async () => new TextEncoder().encode(code), changed: async () => {} });
     await watcher.scan(); code = "after!";
     expect((await watcher.scan()).sort()).toEqual(["src/Counter.tsx", "src/index.ts", "src/untouched.ts"]);
     expect(await watcher.scan()).toEqual([]);
+  });
+  it("treats a watched file that disappeared as changed instead of failing the watcher", async () => {
+    let present = true;
+    const watcher = createLinkWatcher({ link: exampleLink(), files: async () => ({ "src/Counter.tsx": await digest(new TextEncoder().encode("before")) }), read: async (path) => { if (!present) throw missingLinkFile(exampleLink(), path); return new TextEncoder().encode("before"); }, changed: async () => {} });
+    expect(await watcher.scan()).toEqual([]);
+    present = false;
+    expect(await watcher.scan()).toEqual(["src/Counter.tsx"]);
+  });
+  it("rejects a version 1 link manifest with a rebuild message and accepts version 2", () => {
+    const link = exampleLink();
+    expect(() => validateLink(link)).not.toThrow();
+    expect(() => validateLink({ ...link, build: { ...link.build, link: 1 } as unknown as LinkBuild })).toThrow(/version 1.*rebuild with buildLinkRuntime/);
   });
   it("detects edits made before the first watcher scan against the worker's served content", async () => {
     const path = "src/Counter.tsx";
@@ -82,7 +97,7 @@ describe("library link state and session overrides", () => {
       async observe(handle: FileSystemDirectoryHandle, options: { recursive: boolean }) { observed.push({ handle, options }); }
       disconnect() { disconnected = true; }
     }
-    const watcher = createLinkWatcher({ link: exampleLink(), directory, observer: Observer, read: async () => new TextEncoder().encode(code), changed: async (paths) => changed(paths) });
+    const watcher = createLinkWatcher({ link: exampleLink(), files: served, directory, observer: Observer, read: async () => new TextEncoder().encode(code), changed: async (paths) => changed(paths) });
     await watcher.start({ onError(error) { throw error; } }); code = "after"; notify();
     expect((await change).sort()).toEqual(["src/Counter.tsx", "src/index.ts", "src/untouched.ts"]);
     await watcher.stop();

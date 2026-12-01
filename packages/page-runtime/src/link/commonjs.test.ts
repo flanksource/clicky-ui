@@ -27,7 +27,7 @@ it("uses the runtime-set converter and actual export analysis for the declared i
   const forwarded = compileCommonJsSource({ path: "mi/index.js", code: original, conversion: { ...converted, target: "/link/icons/" + converted.target } });
   expect(forwarded).toContain('export * from "/link/icons/');
   const link = exampleLink(); link.id = "icons";
-  link.build = { ...link.build, library: prepared.fragment.name, version: JSON.parse(await readFile(`${libraryDir}/package.json`, "utf8")).version, fragment: prepared.fragment, modules: { "mi/index.js": { resolutions: {} } }, commonjs: prepared.commonjs };
+  link.build = { ...link.build, library: prepared.fragment.name, version: JSON.parse(await readFile(`${libraryDir}/package.json`, "utf8")).version, fragment: prepared.fragment, commonjs: prepared.commonjs };
   const compiled = await compileLinkModule({ path: "/link/icons/mi/index.js", code: original, lock: exampleLock(), links: [link], sources: [], query: new URLSearchParams(), plugins: {} as never });
   expect([...compiled.matchAll(/from "([^"]+)"/g)].map((match) => decodeURIComponent(new URL(match[1]!, "https://runtime.invalid").pathname))).toEqual([`/link/icons/${converted.target}`, `/link/icons/${converted.target}`]);
   expect(() => compileCommonJsSource({ path: "mi/index.js", code: original + "\n", conversion: converted })).toThrow(/rebuild/);

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdir, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { startLinkTestServer } from "./testing/server.ts";
 
@@ -29,6 +29,11 @@ describe("file-server library link in Chromium", () => {
       launched = true;
       const cold = await server.next();
       const warm = await server.next();
+      const builtManifest = await readFile(join(server.checkout, "dist/runtime/link.json"), "utf8");
+      await server.addBadge("badge-0");
+      const added = await server.next();
+      await server.editBadge("badge-1");
+      const badge = await server.next();
       const edits = [];
       for (let revision = 1; revision <= 12; revision++) {
         const at = performance.timeOrigin + performance.now();
@@ -41,10 +46,14 @@ describe("file-server library link in Chromium", () => {
       expect(cold.reactEvaluations).toBe(1);
       expect(cold.compiled.length).toBeGreaterThan(0);
       expect(warm.compiled).toEqual([]);
+      expect({ marker: added.marker, compiled: [...added.compiled].sort() }).toEqual({ marker: "addedbadge-0", compiled: ["/link/checkout/src/data/LinkedBadge.tsx", "/link/checkout/src/data/Version.tsx"] });
+      expect({ marker: badge.marker, compiled: badge.compiled }).toEqual({ marker: "addedbadge-1", compiled: ["/link/checkout/src/data/LinkedBadge.tsx"] });
+      expect(await readFile(join(server.checkout, "dist/runtime/link.json"), "utf8")).toBe(builtManifest);
+      expect(builtManifest).not.toContain("LinkedBadge");
       expect(edits.map((edit) => edit.compiled)).toEqual(Array.from({ length: 12 }, () => ["/link/checkout/src/data/Version.tsx"]));
       expect(edits.map(({ controlLoads, reactInstances, reactEvaluations, restored, deniedWithoutOverrides }) => ({ controlLoads, reactInstances, reactEvaluations, restored, deniedWithoutOverrides }))).toEqual(Array.from({ length: 12 }, () => ({ controlLoads: 1, reactInstances: 1, reactEvaluations: 1, restored: true, deniedWithoutOverrides: true })));
       const times = edits.map((edit) => edit.editMs).sort((a, b) => a - b);
-      const results = { coldMs: cold.elapsed, coldModules: cold.compiled.length, warmMs: warm.elapsed, editP50Ms: times[5]!, editP95Ms: times[11]!, deniedWithoutOverrides: cold.deniedWithoutOverrides, oneModulePerEdit: true, reactInstances: cold.reactInstances, reactEvaluations: cold.reactEvaluations, edits };
+      const results = { addedFileCompiled: added.compiled, editedNewFileCompiled: badge.compiled, coldMs: cold.elapsed, coldModules: cold.compiled.length, warmMs: warm.elapsed, editP50Ms: times[5]!, editP95Ms: times[11]!, deniedWithoutOverrides: cold.deniedWithoutOverrides, oneModulePerEdit: true, reactInstances: cold.reactInstances, reactEvaluations: cold.reactEvaluations, edits };
       await mkdir(resolve("../../.tmp/H-link"), { recursive: true });
       await writeFile(resolve("../../.tmp/H-link/browser-results.json"), JSON.stringify(results, null, 2));
       const folder = await server.next();

@@ -21,5 +21,8 @@ it("retains built and source export indexes while preparing linked CommonJS", as
     if (typeof entry !== "number") throw new Error("Built CommentProvider export is absent from link metadata");
     expect({ target: result.barrels.modules[entry], source: result.entries["@acme/ui"] }).toEqual({ target: "dist/provider.js", source: "src/index.ts" });
     expect(result.commonjs?.["src/choice.cjs"]?.target).toContain("dist/runtime/source-commonjs/");
+    expect(Object.keys(result).sort()).toEqual(["barrels", "commonjs", "defines", "entries", "fragment", "generated", "library", "link", "package", "version"]);
+    expect(result.link).toBe(2);
+    expect(result.barrels.barrels["src/index.ts"]).toBeUndefined();
   } finally { await rm(libraryDir, { recursive: true, force: true }); }
 });

@@ -36,12 +36,16 @@ export async function startLinkTestServer() {
   const original = 'import * as __linkProbeReact from "react";\n' + await readFile(join(checkout, "src/data/Version.tsx"), "utf8") + '\nexport const linkedVersionReact = __linkProbeReact.default;\n';
   const tablePath = join(checkout, "src/data/DataTable.tsx");
   await writeFile(tablePath, 'import * as __linkProbeReact from "react";\n' + await readFile(tablePath, "utf8") + '\nexport const linkedTableReact = __linkProbeReact.default;\n');
-  const edit = async (revision: number) => {
-    const path = join(checkout, "src/data/Version.tsx");
-    const marker = '<span data-link-edit>revision-' + revision + '</span>';
-    await writeFile(path + ".next", original.replace("{parts.length > 0 &&", marker + "{parts.length > 0 &&"));
-    await rename(path + ".next", path);
+  const replace = async (path: string, text: string) => { await writeFile(path + ".next", text); await rename(path + ".next", path); };
+  const versionPath = join(checkout, "src/data/Version.tsx");
+  const withMarker = (marker: string, prefix = "") => prefix + original.replace("{parts.length > 0 &&", marker + "{parts.length > 0 &&");
+  const edit = (revision: number) => replace(versionPath, withMarker('<span data-link-edit>revision-' + revision + '</span>'));
+  // Adds a source file that no link build has seen and imports it from an existing module, the file first so the import never dangles.
+  const addBadge = async (text: string) => {
+    await replace(join(checkout, "src/data/LinkedBadge.tsx"), `export const LinkedBadge = () => <i>${text}</i>;\n`);
+    await replace(versionPath, withMarker('<span data-link-edit>added<LinkedBadge /></span>', 'import { LinkedBadge } from "./LinkedBadge";\n'));
   };
+  const editBadge = (text: string) => replace(join(checkout, "src/data/LinkedBadge.tsx"), `export const LinkedBadge = () => <i>${text}</i>;\n`);
   await edit(0);
   await writeFile(join(checkout, "src/link-data.ts"), 'export { Version, linkedVersionReact } from "./data/Version"; export { DataTable, linkedTableReact } from "./data/DataTable";');
   const dist = await build({ input: join(checkout, "src/link-data.ts"), platform: "browser", external: (source) => !source.startsWith(".") && !isAbsolute(source), output: { dir: join(checkout, "dist"), format: "es", preserveModules: true, preserveModulesRoot: join(checkout, "src"), entryFileNames: "[name].js" } });
@@ -116,7 +120,7 @@ export async function startLinkTestServer() {
     response.setHeader("content-type", "text/html"); response.end(`<!doctype html><h1>Linked checkout</h1><button id="folder">Link folder</button><p id="status">File-server link</p><iframe id="setup" hidden></iframe><iframe id="linked" style="width:900px;height:400px"></iframe><iframe id="control"></iframe><script type="application/json" id="config">${JSON.stringify({ runtimeOrigin, sourceOrigin, profile, lock: baseLock, build: built }).replaceAll("<", "\\u003c")}</script><script src="/client.js"></script>`);
   });
   hostOrigin = await listen(host); profile.embedders = [hostOrigin];
-  return { hostOrigin, checkout, edit, async next(): Promise<LinkRecord> {
+  return { hostOrigin, checkout, edit, addBadge, editBadge, async next(): Promise<LinkRecord> {
     const deadline = Date.now() + 30000;
     while (!records.length) { if (errors.length) throw new Error(errors.join("\n")); if (Date.now() > deadline) throw new Error("Timed out waiting for linked frame"); await new Promise((resolve) => setTimeout(resolve, 25)); }
     return records.shift()!;
