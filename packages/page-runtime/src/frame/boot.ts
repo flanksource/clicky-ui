@@ -276,6 +276,7 @@ export async function bootFrame(): Promise<void> {
     const url = frameUrl({ page: m.page, location: new URL(location.href) });
     if (!switchesInPlace({ current: { config, importMap: currentMap }, next })) { location.replace(url); return; }
     epoch++; dispose(); updateData = undefined; updateSources = undefined;
+    for (const link of document.querySelectorAll("link[data-page-runtime-stylesheet]")) link.remove();
     config = reopenedConfig({ next: next.config, revision: randomUUID() });
     lockAnnounced = false; awaitData();
     history.replaceState(history.state, "", url);

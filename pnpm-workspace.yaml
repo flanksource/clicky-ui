@@ -139,6 +139,9 @@ catalog:
   "@lexical/react": 0.35.0
   sharp: 0.35.5
   pkg-pr-new: ^0.0.94
+  '@jridgewell/remapping': ^2.3.5
+  '@jridgewell/trace-mapping': ^0.3.31
+  '@jridgewell/gen-mapping': ^0.3.13
 
 catalogMode: prefer
 

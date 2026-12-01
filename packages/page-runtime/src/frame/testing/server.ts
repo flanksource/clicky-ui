@@ -127,7 +127,8 @@ export async function startRuntimeTestServer(options: { local?: boolean } = {}) 
       }
       let next: Extract<HostMessage, { type: "open" }> | undefined;
       if (name === "switch") {
-        open.files["report.tsx"] = 'window.documentId ??= crypto.randomUUID(); import {text} from "./shared"; export default function Page({data}) { return <main data-document={window.documentId}>First:{text}:{data}</main>; }';
+        open.files["first.css"] = "main { outline-color: rgb(1, 2, 3); }";
+        open.files["report.tsx"] = 'window.documentId ??= crypto.randomUUID(); import "./first.css"; import {text} from "./shared"; export default function Page({data}) { return <main data-document={window.documentId}>First:{text}:{data}</main>; }';
         open.files["shared.ts"] = 'export const text = "shared-first";';
         next = { type: "open", page: "second.tsx", lock: { ...structuredClone(ownLock), page: "second.tsx" }, manifest: { dependencies: {} }, files: { "second.tsx": 'import {text} from "./shared"; export default function Page({data}) { return <main data-document={window.documentId}>Second:{text}:{data}</main>; }', "shared.ts": 'export const text = "shared-second";' } };
       }
