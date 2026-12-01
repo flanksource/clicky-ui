@@ -56,8 +56,8 @@ describe("JsonSchemaForm date-math", () => {
     expect(screen.getByTestId("date-math-resolved").textContent).toMatch(/^= /);
   });
 
-  it("flags text that is neither a date nor date math", () => {
-    render(<DateMathHarness initial="yesterday-ish" onChange={vi.fn()} />);
+  it.each(["yesterday-ish", "now+999999999d", "now-999999999M", "now/y+999999999y"])("flags an invalid date-math value (%s)", (initial) => {
+    render(<DateMathHarness initial={initial} onChange={vi.fn()} />);
 
     expect(screen.getByText("Not a date or date-math expression (e.g. now-24h)")).toBeTruthy();
   });

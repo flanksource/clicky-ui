@@ -74,7 +74,8 @@ type CopyableItem = Extract<CopyItem, { value: unknown }>;
 
 // A loaded value goes through `{ plain }` so the clipboard write stays inside the click's user activation.
 function copyPayload(item: CopyableItem): CopyFlashPayload {
-  return typeof item.value === "string" ? item.value : { plain: item.value() };
+  const { value } = item;
+  return typeof value === "string" ? value : { plain: Promise.resolve().then(() => value.call(item)) };
 }
 
 function copyMenuItem(item: CopyItem, copy: (payload: CopyFlashPayload) => void): DropdownMenuItem {

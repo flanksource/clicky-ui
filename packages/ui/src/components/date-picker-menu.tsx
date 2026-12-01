@@ -36,6 +36,8 @@ export function DatePickerMenuButton({
   disabled,
   className,
   value,
+  min,
+  max,
   presets,
   withTime,
   onSelect,
@@ -44,13 +46,17 @@ export function DatePickerMenuButton({
   disabled: boolean | undefined;
   className: string;
   value: string;
+  min?: string | number | undefined;
+  max?: string | number | undefined;
   /** Date-math shortcuts; leave undefined for a plain calendar with no shortcuts column. */
   presets?: readonly string[] | undefined;
   /** Also offer a time-of-day input next to the date. */
   withTime: boolean;
   onSelect: (expression: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [menuOpen, setOpen] = useState(false);
+  if (disabled && menuOpen) setOpen(false);
+  const open = menuOpen && !disabled;
   const floatingZ = useFloatingZIndex();
   const { refs, floatingStyles, context } = useFloating({
     open,
@@ -60,7 +66,7 @@ export function DatePickerMenuButton({
     middleware: [offset(6), flip({ padding: 8 }), shift({ padding: 8 })],
   });
   const { getReferenceProps, getFloatingProps } = useInteractions([
-    useClick(context),
+    useClick(context, { enabled: !disabled }),
     useDismiss(context, { escapeKey: false }),
     useRole(context, { role: "dialog" }),
   ]);
@@ -70,8 +76,12 @@ export function DatePickerMenuButton({
   });
   const { date, time } = splitDateTimeValue(value);
 
+  function select(value: string) {
+    if (!disabled) onSelect(value);
+  }
+
   function setTime(nextTime: string) {
-    onSelect(joinDateTimeValue({ date: date || formatLocalDate(new Date()), time: nextTime }));
+    select(joinDateTimeValue({ date: date || formatLocalDate(new Date()), time: nextTime }));
   }
 
   return (
@@ -103,8 +113,10 @@ export function DatePickerMenuButton({
                 <div className="flex flex-col gap-2 p-3">
                   <CalendarGrid
                     value={date}
+                    min={min}
+                    max={max}
                     onSelect={(next) => {
-                      onSelect(joinDateTimeValue({ date: next, time }));
+                      select(joinDateTimeValue({ date: next, time }));
                       if (!withTime) setOpen(false);
                     }}
                   />
@@ -137,7 +149,7 @@ export function DatePickerMenuButton({
                               : "text-muted-foreground hover:bg-muted",
                           )}
                           onClick={() => {
-                            onSelect(preset);
+                            select(preset);
                             setOpen(false);
                           }}
                         >

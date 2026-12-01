@@ -136,6 +136,8 @@ export const DateInputField = forwardRef<HTMLInputElement, DateInputFieldProps>(
             buttonClassName,
           )}
           value={value}
+          min={withTime ? undefined : props.min}
+          max={withTime ? undefined : props.max}
           presets={dateMath ? dateMathPresets : undefined}
           withTime={withTime}
           onSelect={(next) => onChange?.(next)}

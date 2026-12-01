@@ -353,7 +353,7 @@ function queryProgress(sample: StepQuerySample): QueryProgress | undefined {
     const { rowsRead, totalHits, pages } = sample;
     if (rowsRead === undefined) return undefined;
     const pageText = pages === undefined ? "" : ` · ${plural(pages, "page")}`;
-    if (sample.totalRelation === "gte" || !totalHits) return { label: `${formatShort(rowsRead)} rows${pageText}` };
+    if (sample.totalRelation !== "eq" || !totalHits || totalHits < 0) return { label: `${formatShort(rowsRead)} rows${pageText}` };
     return { label: `${formatShort(rowsRead)} / ${formatShort(totalHits)}${pageText}`, percent: sample.percentComplete ?? Math.min(100, (rowsRead / totalHits) * 100) };
   }
   if (!sample.percentComplete) return undefined;
