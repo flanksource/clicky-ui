@@ -74,7 +74,7 @@ export function Scatter({ traces, onOpen }: { traces: Summary[]; onOpen: (id: st
 const CSV_COLUMNS = ["traceId", "operation", "service", "scope", "startedAt", "durationMs", "spanCount", "errors", "services", "tags", "processTags"] as const;
 
 /** RFC 4180 CSV of the traces; a list cell joins its entries with `;`, a tag cell as `key=value`. */
-export function tracesCsv(traces: Summary[]): string {
+function tracesCsv(traces: Summary[]): string {
   const cell = (value: unknown) => {
     const text = Array.isArray(value) ? value.join(";")
       : value && typeof value === "object" ? Object.entries(value).map(([key, entry]) => `${key}=${entry}`).join(";")

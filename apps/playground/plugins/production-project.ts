@@ -11,6 +11,7 @@ import { resolveBrowserPage } from "./production-registry";
 import { sourceHash } from "./source-hash";
 import { readDependencyDefaults } from "./runtime-dependencies-defaults";
 import { vocabularyOptions } from "./production-config";
+import { forEachSourceInOrder } from "./source-io";
 
 export async function readCompatibility(root: string): Promise<Census> {
   const census = JSON.parse(await readFile(resolve(root, "docs/browser-mode-compatibility.json"), "utf8")) as Census;
@@ -25,8 +26,7 @@ export function projectPath(options: { file: string; root: string; sourceRoots: 
 
 export async function readBrowserProject(options: { root: string; slug: string; sourceRoots: readonly SourceRoot[]; packages?: string[] }): Promise<BrowserProject> {
   options = { ...options, root: await realpath(options.root), sourceRoots: sourceRoots(options.sourceRoots) };
-  const census = await readCompatibility(options.root);
-  const entry = await resolveBrowserPage(options);
+  const [census, entry] = await Promise.all([readCompatibility(options.root), resolveBrowserPage(options)]);
   const source = await readFile(entry, "utf8");
   const entryFile = options.slug.startsWith("vocabularies/") ? `${options.slug}.tsx` : relative(resolve(options.root, "src/pages"), entry);
   const defaults = readDependencyDefaults(options);
@@ -60,16 +60,23 @@ export async function readBrowserProject(options: { root: string; slug: string; 
       link.build.pageSources = [...link.build.pageSources!.filter(root => !root.root.startsWith(declaration.root + "/")), declaration];
     }
     links.set(location.id, link);
-    hashes[projectPath({ ...options, file })] = createHash("sha256").update(await readFile(file)).digest("hex");
   }
+  await forEachSourceInOrder({
+    sources: files,
+    read: async file => ({ path: projectPath({ ...options, file }), hash: createHash("sha256").update(await readFile(file)).digest("hex") }),
+    apply: ({ path, hash }) => { hashes[path] = hash; },
+  });
   const aliases: Record<string, string> = {};
-  for (const [name, path] of Object.entries(census.configuration.aliases)) {
-    const file = await realpath(resolve(options.root, path));
-    if (!files.some(path => path === file || path.startsWith(file + "/"))) continue;
-    const target = projectPath({ ...options, file });
-    if (Object.hasOwn(hashes, target)) aliases[name] = target;
-    else aliases[name + "/"] = target + "/";
-  }
+  await forEachSourceInOrder({
+    sources: Object.entries(census.configuration.aliases),
+    read: async ([name, path]) => ({ name, file: await realpath(resolve(options.root, path)) }),
+    apply: ({ name, file }) => {
+      if (!files.some(path => path === file || path.startsWith(file + "/"))) return;
+      const target = projectPath({ ...options, file });
+      if (Object.hasOwn(hashes, target)) aliases[name] = target;
+      else aliases[name + "/"] = target + "/";
+    },
+  });
   await prepareSourceAliases({ root: options.root, sourceRoots: options.sourceRoots, links: [...links.values()], sources });
   return { ...base, compatible: true, issues: [], page: entryFile, files: {}, aliases, links: [...links.values()], hashes };
 }

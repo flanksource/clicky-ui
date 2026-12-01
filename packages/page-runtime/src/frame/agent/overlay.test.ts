@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { parse } from "postcss";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountAgentOverlay } from "./overlay.ts";
 
@@ -22,9 +23,13 @@ describe("comment overlay hover and focus", () => {
   });
 
   it("hides the overlay host when the page is printed", () => {
-    const sheet = overlay.host.shadowRoot!.querySelector("style")!.sheet!;
-    const print = [...sheet.cssRules].filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.media.mediaText === "print");
-    expect(print.flatMap((rule) => [...rule.cssRules].map((inner) => inner.cssText.replace(/\s+/g, "")))).toEqual([":host{display:none!important;}"]);
+    const css = overlay.host.shadowRoot!.querySelector("style")!.textContent!;
+    const print = parse(css).nodes.filter((rule) => rule.type === "atrule" && rule.name === "media" && rule.params === "print");
+    expect(print).toMatchObject([{ nodes: [{
+      type: "rule",
+      selector: ":host",
+      nodes: [{ type: "decl", prop: "display", value: "none", important: true }],
+    }] }]);
   });
 
   it("focuses a pin without highlighting its element", () => {
