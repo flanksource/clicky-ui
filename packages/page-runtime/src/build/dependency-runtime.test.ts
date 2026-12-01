@@ -194,6 +194,34 @@ test.each(["node", "browser"] as const)("shares base-module identity across new 
   } finally { await bundle.close(); }
 });
 
+// A later layer's library requires a subpath of a peer an earlier layer owns
+// (@tailwindcss/typography's require("tailwindcss/plugin")) while the runtime
+// root installs a different version of that peer: the require is shared from
+// the earlier layer, whatever the root holds.
+test("keeps a CommonJS require of an inherited peer external when the root installs another version of it", async () => {
+  const root = resolve(await fixture());
+  const library = join(root, "node_modules/example-lib");
+  const ownPeer = join(library, "node_modules/shared");
+  const rootPeer = join(root, "node_modules/shared");
+  await mkdir(ownPeer, { recursive: true });
+  await mkdir(rootPeer, { recursive: true });
+  await writeFile(join(ownPeer, "package.json"), JSON.stringify({ name: "shared", version: "1.0.0", exports: { "./plugin": "./plugin.cjs" } }));
+  await writeFile(join(ownPeer, "plugin.cjs"), 'module.exports = "inlined library copy";');
+  await writeFile(join(rootPeer, "package.json"), JSON.stringify({ name: "shared", version: "2.0.0", exports: { "./plugin": "./plugin.cjs" } }));
+  await writeFile(join(rootPeer, "plugin.cjs"), 'module.exports = "inlined root copy";');
+  await writeFile(join(library, "package.json"), JSON.stringify({ name: "example-lib", version: "1.0.0", type: "module", main: "./node.js", peerDependencies: { shared: "^1.0.0" } }));
+  await writeFile(join(library, "data.cjs"), 'module.exports = require("shared/plugin");');
+  await writeFile(join(library, "node.js"), 'import plugin from "./data.cjs"; export { plugin };');
+  const inherited = join(root, "earlier-layer/shared-plugin.mjs");
+  await mkdir(join(root, "earlier-layer"));
+  await writeFile(inherited, 'export default "earlier layer";');
+  const outDir = join(root, "compiled");
+  const runtime = await buildInstalledDependencyRuntime({ root, outDir, entries: ["example-lib"], target: "node", external: { "shared/plugin": inherited }, externalVersions: { shared: "1.0.0" } });
+  const compiled = await readFile(join(outDir, runtime.imports["example-lib"]!), "utf8");
+  expect({ external: compiled.includes('"shared/plugin"'), inlinedLibraryCopy: compiled.includes("inlined library copy"), inlinedRootCopy: compiled.includes("inlined root copy") })
+    .toEqual({ external: true, inlinedLibraryCopy: false, inlinedRootCopy: false });
+});
+
 test("rejects browser builtins and unresolved imports without publishing metadata", async () => {
   const root = await fixture();
   await writeFile(join(root, "node_modules/example-lib/browser.js"), 'import { readFileSync } from "node:fs"; export { readFileSync };');

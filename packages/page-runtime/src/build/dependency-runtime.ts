@@ -65,6 +65,10 @@ export async function buildDependencyRuntime(options: DependencyRuntimeOptions, 
     },
     async resolveId(source, importer, extra) {
       if (source.startsWith("\0external-require:")) return source;
+      // The wrapper exists because its require was judged external against the
+      // requiring module; judging its import again without that importer would
+      // resolve the root's copy, which may be another version, and fail.
+      if (importer?.startsWith("\0external-require:") && options.external?.[source]) return { id: source, external: true };
       if (options.external?.[source]) {
         const version = options.externalVersions?.[packageName(source)];
         const from = version && importer && !importer.startsWith("\0") ? importer : undefined;
