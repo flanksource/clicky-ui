@@ -4,6 +4,8 @@ import type { ProfileColumn } from "../wizard/profileWizardModel";
 
 export type ProfileSampleResponse = Omit<QueryBrowserResult, "columns"> & {
   mappingInputRows: Record<string, unknown>[];
+  /** The id the service retained mappingInputRows under, for the mapping preview. */
+  sampleId: string;
   columns: ProfileColumn[];
   resultColumns?: DataTableServerColumn[];
   renderedQuery: string;

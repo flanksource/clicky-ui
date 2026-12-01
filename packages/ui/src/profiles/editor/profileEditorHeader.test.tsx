@@ -33,6 +33,7 @@ const browserDescriptor = {
 
 const sampledColumn = "service_name";
 const sampleResponse = {
+  sampleId: "sample-1",
   columns: [{ name: sampledColumn, type: "string" }],
   rows: [{ [sampledColumn]: "checkout" }],
   mappingInputRows: [{ [sampledColumn]: "checkout" }],
@@ -182,5 +183,21 @@ describe("ProfileEditor source placement", () => {
     expect(screen.queryByRole("heading", { name: "Source" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: /Provider type/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Source & Query/ })).toBeNull();
+  });
+
+  it("says the preview failed in the Preview header rather than that it updates as you edit", async () => {
+    const failure = { error: "the mapping preview request is larger than the 2.0M limit", code: "payload_too_large" };
+    sampleFetch.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("profile/sample/mapping")) return new Response(JSON.stringify(failure), { status: 413 });
+      return url.endsWith("profile/sample") ? json(sampleResponse) : json(browserDescriptor);
+    });
+    renderEditor();
+    fireEvent.click(await screen.findByRole("button", { name: /Columns/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+
+    expect(await screen.findByText("1 sampled rows · preview failed")).toBeInTheDocument();
+    expect(screen.queryByText(/updates as you edit/)).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(failure.error);
   });
 });

@@ -244,7 +244,7 @@ describe("column configuration in the field list", () => {
     )).toEqual({ name: "total", cel: "row.a + row.b" });
   });
 
-  it("previews the renamed value before another sample is run by sending the source rows and the renamed column to the mapping service", async () => {
+  it("previews the renamed value before another sample is run by sending the retained sample's id and the renamed column to the mapping service", async () => {
     const fetcher = vi.fn(async () =>
       new Response(
         JSON.stringify({
@@ -267,11 +267,13 @@ describe("column configuration in the field list", () => {
     vi.stubGlobal("fetch", fetcher);
     const columns = [{ name: "created", source: "created_at" }];
     const sourceRows = [{ created_at: "2026-08-04" }];
+    const sampleId = "sample-1";
     render(
       <ProfileEditorPreview
         profile={{ profile: "renamed", columns }}
         columns={columns}
         rows={sourceRows}
+        sampleId={sampleId}
       />,
     );
 
@@ -279,7 +281,7 @@ describe("column configuration in the field list", () => {
     expect(screen.getByText("created")).toBeInTheDocument();
     expect(screen.queryByText("created_at")).toBeNull();
     const body = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body));
-    expect(body).toMatchObject({ profile: { columns }, rows: sourceRows });
+    expect(body).toMatchObject({ profile: { columns }, sampleId });
     vi.unstubAllGlobals();
   });
 });

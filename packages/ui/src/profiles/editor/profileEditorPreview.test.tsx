@@ -48,6 +48,7 @@ const columns: ProfileColumn[] = [
   { name: "started", label: "Started", type: "datetime" },
 ];
 const sourceRows = [{ service: "checkout-api", tags, started: 1789022693930 }];
+const sampleId = "sample-1";
 
 function stubMapping() {
   const fetcher = vi.fn(async () =>
@@ -73,6 +74,7 @@ it("renders a table profile's preview through the server-rendered clicky documen
       profile={{ profile: "otel", provider: { type: "opensearch" }, columns }}
       columns={columns}
       rows={sourceRows}
+      sampleId={sampleId}
     />,
   );
 
@@ -91,7 +93,8 @@ it("renders a table profile's preview through the server-rendered clicky documen
   const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
   expect(url.endsWith("/profile/sample/mapping")).toBe(true);
   const body = JSON.parse(String(init.body));
-  expect(body.rows).toEqual(sourceRows);
+  expect(body.sampleId).toBe(sampleId);
+  expect(body).not.toHaveProperty("rows");
   expect(body.profile.columns).toEqual(columns);
 });
 
@@ -103,6 +106,7 @@ it("does not feed a table profile's mapping response back as discovered span col
       profile={{ profile: "otel", provider: { type: "opensearch" }, columns }}
       columns={columns}
       rows={sourceRows}
+      sampleId={sampleId}
       onNormalized={onNormalized}
     />,
   );
@@ -112,7 +116,7 @@ it("does not feed a table profile's mapping response back as discovered span col
 
 it("asks for a sample instead of fetching when there are no rows", () => {
   const fetcher = stubMapping();
-  render(<ProfileEditorPreview profile={{ profile: "otel", columns }} columns={columns} rows={[]} />);
+  render(<ProfileEditorPreview profile={{ profile: "otel", columns }} columns={columns} rows={[]} sampleId={undefined} />);
   expect(screen.getByText("Run a sample in Query to preview rows.")).toBeInTheDocument();
   expect(fetcher).not.toHaveBeenCalled();
 });
@@ -120,21 +124,21 @@ it("asks for a sample instead of fetching when there are no rows", () => {
 it("says no columns are included when every column is hidden, without fetching", () => {
   const fetcher = stubMapping();
   const hidden = columns.map((column) => ({ ...column, hidden: true }));
-  render(<ProfileEditorPreview profile={{ profile: "otel", columns: hidden }} columns={hidden} rows={sourceRows} />);
+  render(<ProfileEditorPreview profile={{ profile: "otel", columns: hidden }} columns={hidden} rows={sourceRows} sampleId={sampleId} />);
   expect(screen.getByText("No columns included yet.")).toBeInTheDocument();
   expect(fetcher).not.toHaveBeenCalled();
 });
 
 it("shows the stale-sample notice instead of a preview built from an out-of-date sample", () => {
   const fetcher = stubMapping();
-  render(<ProfileEditorPreview profile={{ profile: "otel", columns }} columns={columns} rows={sourceRows} stale />);
+  render(<ProfileEditorPreview profile={{ profile: "otel", columns }} columns={columns} rows={sourceRows} sampleId={sampleId} stale />);
   expect(screen.getByRole("status")).toHaveTextContent("Run a new sample to refresh the mapping preview.");
   expect(fetcher).not.toHaveBeenCalled();
 });
 
 it("surfaces a mapping failure rather than falling back to a raw table", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response("column x: invalid jsonpath", { status: 422 })));
-  render(<ProfileEditorPreview profile={{ profile: "otel", columns }} columns={columns} rows={sourceRows} />);
+  render(<ProfileEditorPreview profile={{ profile: "otel", columns }} columns={columns} rows={sourceRows} sampleId={sampleId} />);
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("column x: invalid jsonpath"));
 });
 
@@ -143,18 +147,20 @@ describe("filters in the preview's filter bar", () => {
     { name: "service", label: "Service", filterKey: "service", filter: { kind: "text" } },
   ];
   const filteredRows = [{ service: "checkout-api", tags: [], started: 1789022693930 }];
+  const filteredSampleId = "sample-filtered";
 
   function stubFilterRoutes(options: { sample?: () => Response } = {}) {
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/profile/sample"))
-        return options.sample?.() ?? new Response(JSON.stringify({ mappingInputRows: filteredRows, rows: [] }), { status: 200 });
+        return options.sample?.() ?? new Response(JSON.stringify({ sampleId: filteredSampleId, mappingInputRows: filteredRows, rows: [] }), { status: 200 });
       const body = JSON.parse(String(init?.body));
+      const rows = body.sampleId === filteredSampleId ? filteredRows : sourceRows;
       return new Response(
         JSON.stringify({
-          normalizedRows: body.rows,
+          normalizedRows: rows,
           availableColumns: [],
-          rows: body.rows,
+          rows,
           resultColumns: serviceFilterColumns,
           document: mappingDocument,
         }),
@@ -166,20 +172,24 @@ describe("filters in the preview's filter bar", () => {
   }
   const callsTo = (fetcher: ReturnType<typeof stubFilterRoutes>, suffix: string) =>
     fetcher.mock.calls.filter(([input]) => String(input).endsWith(suffix)) as unknown as [string, RequestInit][];
+  const lastMappedSample = (fetcher: ReturnType<typeof stubFilterRoutes>) => {
+    const mappings = callsTo(fetcher, "/profile/sample/mapping");
+    return JSON.parse(String(mappings[mappings.length - 1]![1].body)).sampleId;
+  };
   const draft = { profile: "otel", provider: { type: "opensearch" }, columns };
 
   it("builds the filter controls from the result columns the service describes for the draft", async () => {
     stubFilterRoutes();
-    const { container } = render(<ProfileEditorPreview profile={draft} columns={columns} rows={sourceRows} />);
+    const { container } = render(<ProfileEditorPreview profile={draft} columns={columns} rows={sourceRows} sampleId={sampleId} />);
 
     await screen.findByText("host.arch");
     const bar = container.querySelector('[data-slot="filter-bar"]');
     expect(bar?.textContent).toContain("Service");
   });
 
-  it("applies a filter by re-sampling with it on the server, then shows the filtered rows mapped through the draft, never filtering in the browser", async () => {
+  it("applies a filter by re-sampling with it on the server, then maps that filtered sample through the draft, never filtering in the browser", async () => {
     const fetcher = stubFilterRoutes();
-    const { container } = render(<ProfileEditorPreview profile={draft} columns={columns} rows={sourceRows} />);
+    const { container } = render(<ProfileEditorPreview profile={draft} columns={columns} rows={sourceRows} sampleId={sampleId} />);
     await screen.findByText("host.arch");
 
     const input = container.querySelector('[data-slot="filter-bar"] input') as HTMLInputElement;
@@ -193,40 +203,61 @@ describe("filters in the preview's filter bar", () => {
       profile: { profile: "otel" },
     });
     expect(sample.profile).not.toHaveProperty("columns");
-    await waitFor(() => {
-      const mappings = callsTo(fetcher, "/profile/sample/mapping");
-      expect(JSON.parse(String(mappings[mappings.length - 1]![1].body)).rows).toEqual(filteredRows);
-    });
+    await waitFor(() => expect(lastMappedSample(fetcher)).toBe(filteredSampleId));
   });
 
-  it("returns to the unfiltered sample rows when the filter is cleared, without sampling again", async () => {
+  it("returns to the unfiltered sample when the filter is cleared, without sampling again", async () => {
     const fetcher = stubFilterRoutes();
-    const { container } = render(<ProfileEditorPreview profile={draft} columns={columns} rows={sourceRows} />);
+    const { container } = render(<ProfileEditorPreview profile={draft} columns={columns} rows={sourceRows} sampleId={sampleId} />);
     await screen.findByText("host.arch");
     const input = () => container.querySelector('[data-slot="filter-bar"] input') as HTMLInputElement;
     fireEvent.change(input(), { target: { value: "checkout-api" } });
     await waitFor(() => expect(callsTo(fetcher, "/profile/sample")).toHaveLength(1));
 
+    await waitFor(() => expect(lastMappedSample(fetcher)).toBe(filteredSampleId));
+
     fireEvent.change(input(), { target: { value: "" } });
 
-    await waitFor(() => {
-      const mappings = callsTo(fetcher, "/profile/sample/mapping");
-      expect(JSON.parse(String(mappings[mappings.length - 1]![1].body)).rows).toEqual(sourceRows);
-    });
+    await waitFor(() => expect(lastMappedSample(fetcher)).toBe(sampleId));
     expect(callsTo(fetcher, "/profile/sample")).toHaveLength(1);
   });
 
-  it("surfaces a failed filtered sample instead of keeping the unfiltered rows", async () => {
+  it("surfaces a failed filtered sample and says the rows still shown are from before the filter, keeping the filter bar to change it", async () => {
     stubFilterRoutes({
       sample: () => new Response(JSON.stringify({ error: "opensearch rejected the filter" }), { status: 400 }),
     });
-    const { container } = render(<ProfileEditorPreview profile={draft} columns={columns} rows={sourceRows} />);
+    const { container } = render(<ProfileEditorPreview profile={draft} columns={columns} rows={sourceRows} sampleId={sampleId} />);
     await screen.findByText("host.arch");
 
     fireEvent.change(container.querySelector('[data-slot="filter-bar"] input') as HTMLInputElement, {
       target: { value: "checkout-api" },
     });
 
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("opensearch rejected the filter"));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("opensearch rejected the filter");
+    expect(alert).toHaveTextContent("from before this filter");
+    expect(container.querySelector('[data-slot="filter-bar"]')).not.toBeNull();
+  });
+
+  it("samples the filter again when the service no longer holds the filtered sample", async () => {
+    // Each filtered sample gets a fresh id; the service has already dropped the first.
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/profile/sample"))
+        return new Response(JSON.stringify({ sampleId: `${filteredSampleId}-${callsTo(fetcher, "/profile/sample").length}`, mappingInputRows: filteredRows, rows: [] }), { status: 200 });
+      const body = JSON.parse(String(init?.body));
+      if (body.sampleId === `${filteredSampleId}-1`)
+        return new Response(JSON.stringify({ error: "the sample has expired", code: "sample_expired" }), { status: 410 });
+      return new Response(JSON.stringify({ normalizedRows: [], availableColumns: [], rows: [], resultColumns: serviceFilterColumns, document: mappingDocument }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const { container } = render(<ProfileEditorPreview profile={draft} columns={columns} rows={sourceRows} sampleId={sampleId} />);
+    await screen.findByText("host.arch");
+
+    fireEvent.change(container.querySelector('[data-slot="filter-bar"] input') as HTMLInputElement, {
+      target: { value: "checkout-api" },
+    });
+
+    await waitFor(() => expect(callsTo(fetcher, "/profile/sample")).toHaveLength(2));
+    await waitFor(() => expect(lastMappedSample(fetcher)).toBe(`${filteredSampleId}-2`));
   });
 });

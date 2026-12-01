@@ -7,24 +7,89 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ProfileMappingPreview } from "./profileMappingPreview";
+import { PAYLOAD_TOO_LARGE, SAMPLE_EXPIRED } from "./sampleError";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-it("warns about the columns the service found no sampled value for, and still renders the preview", async () => {
-  const unresolved = ["duration_ms", "owner"];
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
-    rows: [{ title: "Mapped" }],
-    unresolvedColumns: unresolved,
-    document: { node: { kind: "table", columns: [{ name: "title", label: "Title" }], rows: [{ cells: { title: { kind: "text", text: "Mapped", plain: "Mapped" } } }] } },
-  }), { status: 200 })));
-  render(<ProfileMappingPreview profile={{ profile: "Draft", columns: [{ name: "title" }] }} rows={[{ title: "Mapped" }]} />);
-  expect(await screen.findByText("Mapped")).toBeInTheDocument();
+const sampleId = "sample-1";
+const mappedTitle = "Mapped";
+const mapping = (extra: Record<string, unknown> = {}) => ({
+  rows: [{ title: mappedTitle }],
+  document: { node: { kind: "table", columns: [{ name: "title", label: "Title" }], rows: [{ cells: { title: { kind: "text", text: mappedTitle, plain: mappedTitle } } }] } },
+  ...extra,
+});
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const draft = { profile: "Draft", columns: [{ name: "title" }] };
+
+it("names the retained sample by id and never sends its rows back", async () => {
+  const fetcher = vi.fn(async () => json(mapping()));
+  vi.stubGlobal("fetch", fetcher);
+  render(<ProfileMappingPreview profile={draft} sampleId={sampleId} />);
+  expect(await screen.findByText(mappedTitle)).toBeInTheDocument();
+  const body = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+  expect(body).toEqual({ profile: expect.objectContaining({ profile: "Draft" }), sampleId });
+  expect(body).not.toHaveProperty("rows");
+});
+
+it("asks for a sample instead of fetching when there is none", () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  render(<ProfileMappingPreview profile={draft} sampleId={undefined} />);
+  expect(screen.getByText("Run a sample in Query to preview mappings.")).toBeInTheDocument();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("says which unresolved columns have no source yet and which read nothing, and opens a column from the warning", async () => {
+  const added = "column_7";
+  const empty = "owner";
+  vi.stubGlobal("fetch", vi.fn(async () => json(mapping({
+    unresolvedColumns: [{ name: added, reason: "no_source" }, { name: empty, reason: "no_value" }],
+  }))));
+  const onSelectColumn = vi.fn();
+  render(<ProfileMappingPreview profile={draft} sampleId={sampleId} onSelectColumn={onSelectColumn} />);
+  expect(await screen.findByText(mappedTitle)).toBeInTheDocument();
   const warning = screen.getByRole("status", { name: "Unresolved columns" });
-  expect(warning).toHaveTextContent(unresolved.join(", "));
+  expect(warning).toHaveTextContent(`${added} has no source yet`);
+  expect(warning).toHaveTextContent(`No sampled row has a value for ${empty}`);
+  fireEvent.click(screen.getByRole("button", { name: added }));
+  expect(onSelectColumn).toHaveBeenCalledWith(added);
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("keeps the last preview, warnings included, dimmed under a failure, with the service's message and hint", async () => {
+  const failure = { error: "the mapping preview request is larger than the 2.0M limit", code: PAYLOAD_TOO_LARGE, hint: "Send fewer or smaller rows." };
+  const fetcher = vi.fn()
+    .mockImplementationOnce(async () => json(mapping({ unresolvedColumns: [{ name: "owner", reason: "no_value" }] })))
+    .mockImplementation(async () => json(failure, 413));
+  vi.stubGlobal("fetch", fetcher);
+  const onStatusChange = vi.fn();
+  const view = render(<ProfileMappingPreview profile={draft} sampleId={sampleId} onStatusChange={onStatusChange} />);
+  expect(await screen.findByText(mappedTitle)).toBeInTheDocument();
+
+  view.rerender(<ProfileMappingPreview profile={{ ...draft, columns: [{ name: "title", label: "Edited" }] }} sampleId={sampleId} onStatusChange={onStatusChange} />);
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(failure.error);
+  expect(alert).toHaveTextContent(failure.hint);
+  expect(alert).toHaveTextContent("last preview that succeeded");
+  expect(screen.getByText(mappedTitle)).toBeInTheDocument();
+  expect(screen.getByRole("status", { name: "Unresolved columns" })).toHaveClass("opacity-50");
+  await waitFor(() => expect(onStatusChange).toHaveBeenLastCalledWith("failed"));
+});
+
+it("samples again, once, when the service no longer holds the sample, reporting an update rather than a failure", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => json({ error: "the sample has expired; run the sample again", code: SAMPLE_EXPIRED }, 410)));
+  const onSampleExpired = vi.fn();
+  const onStatusChange = vi.fn();
+  render(<ProfileMappingPreview profile={draft} sampleId={sampleId} onSampleExpired={onSampleExpired} onStatusChange={onStatusChange} />);
+  expect(await screen.findByRole("status", { name: "Sample expired" })).toHaveTextContent("Sampling again");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(onSampleExpired).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(onStatusChange).toHaveBeenLastCalledWith("updating"));
+  expect(onStatusChange).not.toHaveBeenCalledWith("failed");
 });
 
 it("previews mapped columns and opens canonical trace details without rerunning the source", async () => {
@@ -73,7 +138,7 @@ it("previews mapped columns and opens canonical trace details without rerunning 
     render: "traces",
     columns: [{ name: "title", label: "Request" }],
   };
-  const view = render(<ProfileMappingPreview profile={profile} rows={rows} />);
+  const view = render(<ProfileMappingPreview profile={profile} sampleId={sampleId} />);
   expect(await screen.findByText("Mapped root")).toBeInTheDocument();
   expect(screen.getByText("Request")).toBeInTheDocument();
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
@@ -89,7 +154,7 @@ it("previews mapped columns and opens canonical trace details without rerunning 
         ...profile,
         columns: [{ name: "title", label: "Edited request" }],
       }}
-      rows={rows}
+      sampleId={sampleId}
     />,
   );
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
