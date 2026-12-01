@@ -24,7 +24,7 @@ it("serves original reachable source and explicit aliases without executing a pa
   expect(project).toMatchObject({ page: "report.tsx", compatible: true, files: {}, aliases: {} });
   if (!project.compatible) throw new Error("Expected compatible project");
   expect(project.links[0]?.build.pageSources).toEqual([{ root: resolve(root, "src/pages").slice(1), prefix: "", editable: true }]);
-  expect(Object.keys(project.links[0]!.build.modules)).toContain(resolve(root, "src/pages/data.json").slice(1));
+  expect(Object.keys(project.hashes)).toContain(`/link/playground-pages/${resolve(root, "src/pages/data.json").slice(1)}`);
   expect(Object.keys(project.hashes)).toContain(`/link/playground-pages/${resolve(root, "src/pages/report.tsx").slice(1)}`);
   expect(JSON.stringify(project)).not.toContain("must not execute");
   expect(await readFile(resolve(root, "src/pages/report.tsx"), "utf8")).toBe(page);
@@ -81,7 +81,6 @@ it("retains the icons ESM runtime paths alongside the aliased CommonJS conversio
   if (!project.compatible) throw new Error(`Workload page must be compatible: ${JSON.stringify(project.issues)}`);
   const link = project.links.find(link => link.build.library === "@flanksource/icons");
   if (!link) throw new Error("Icons alias was not linked");
-  expect(Object.keys(link.build.modules)).toContain("mi/index.mjs");
   const file = await linkedSourceFile({ root, sourceRoots, id: link.id, path: "mi/index.mjs" });
   expect(await readFile(file, "utf8")).toContain("export function Docker");
   const signoff = await readBrowserProject({ root, slug: "signoff", sourceRoots });

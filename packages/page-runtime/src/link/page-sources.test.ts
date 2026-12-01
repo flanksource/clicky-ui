@@ -34,7 +34,6 @@ describe("declared page source links", () => {
   it("compiles markers from original bytes using declared page provenance", async () => {
     const link = exampleLink(); link.id = "pages";
     const code = 'export default () => <rect width={10} />;\r\n';
-    link.build.modules = { "src/pages/reports/revenue.tsx": { resolutions: {} } };
     Object.assign(link.build, { pageSources: [{ root: "src/pages", prefix: "", editable: true }] });
     const lock = Object.assign(exampleLock(), { pageSources: roots });
     lock.map.imports["react/jsx-dev-runtime"] = "/npm/react@18/jsx-dev-runtime.js";

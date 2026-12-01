@@ -77,8 +77,8 @@ async function run() {
         const files = await connection.request({ type: "files", id: "checkout" });
         if (!files.files) throw new Error("Worker did not report source files");
         const link = restoredHost.list()[0]; if (!link) throw new Error("Missing server link");
-        const directory = await copyLinkToOpfs({ link, files: Object.keys(files.files), build: config.build });
         await watcher.stop();
+        const directory = await copyLinkToOpfs({ link, files: Object.keys(files.files), build: config.build });
         await restoredHost.folder({ id: "checkout", directory });
         await restoredHost.close();
         const folderHost = createLinkHost({ profile: config.profile, developerOverrides: true, transport: connection.request });

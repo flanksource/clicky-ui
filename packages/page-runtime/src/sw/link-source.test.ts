@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { readLinkedSource } from "./link-source.ts";
+import { createLimiter, readLinkedSource } from "./link-source.ts";
 import { createLinkActivity } from "./link-activity.ts";
 import { exampleLink, exampleLock } from "../link/testing-fixtures.ts";
 
@@ -28,4 +28,20 @@ it("calls the supplied fetch function without binding it to the options object",
     expect(this).toBeUndefined(); return Promise.resolve(new Response("source"));
   } });
   expect(new TextDecoder().decode(bytes)).toBe("source");
+});
+
+it("runs no more probes at once than the limit and starts a waiting task as soon as one finishes", async () => {
+  const limit = createLimiter(2);
+  let running = 0; let peak = 0;
+  const releases: Array<() => void> = [];
+  const task = () => limit(async () => { running++; peak = Math.max(peak, running); await new Promise<void>((resolve) => releases.push(resolve)); running--; return "done"; });
+  const results = Promise.all([task(), task(), task(), task()]);
+  await vi.waitFor(() => expect(releases).toHaveLength(2));
+  expect(peak).toBe(2);
+  releases[0]!();
+  await vi.waitFor(() => expect(releases).toHaveLength(3));
+  releases[1]!(); await vi.waitFor(() => expect(releases).toHaveLength(4));
+  releases[2]!(); releases[3]!();
+  expect(await results).toEqual(["done", "done", "done", "done"]);
+  expect(peak).toBe(2);
 });

@@ -39,6 +39,8 @@ const fake = vi.hoisted(() => {
     getSelection: () => state.selection,
     onDidScrollChange: vi.fn(() => ({ dispose: vi.fn() })),
     revealLineInCenter: vi.fn(),
+    setPosition: vi.fn(),
+    focus: vi.fn(),
     getTopForLineNumber: (line: number) => line * 20,
     getScrollTop: () => 0,
     changeViewZones: vi.fn((callback: (accessor: {
@@ -285,6 +287,21 @@ describe("AnnotatedCode", () => {
     await waitFor(() => expect(fake.editor.revealLineInCenter).toHaveBeenCalledWith(12));
     const focused = await screen.findByTestId("comment-focused-rail");
     expect(within(focused).getByText(/Unused parameter/)).toBeInTheDocument();
+  });
+
+  it("places and focuses the cursor at the requested column of the requested line", async () => {
+    const position = { lineNumber: 20, column: 7 };
+    mount({ line: position.lineNumber, column: position.column });
+
+    await waitFor(() => expect(fake.editor.setPosition).toHaveBeenCalledWith(position));
+    expect(fake.editor.focus).toHaveBeenCalled();
+  });
+
+  it("leaves the cursor alone when only a line is requested", async () => {
+    mount({ line: 20 });
+
+    await waitFor(() => expect(fake.editor.revealLineInCenter).toHaveBeenCalledWith(20));
+    expect(fake.editor.setPosition).not.toHaveBeenCalled();
   });
 
   it("reveals a line with no finding without opening a thread", async () => {

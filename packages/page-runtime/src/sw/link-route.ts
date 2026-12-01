@@ -3,7 +3,9 @@ import type { StoredLink, LinkCommand } from "../link/types.ts";
 import { assertLinksAllowed, linkUrl, validateLink } from "../link/validation.ts";
 import { linksInLock } from "../link/overrides.ts";
 import { createLinkStore } from "../link/storage.ts";
-import { compileLinkModule, compileLinkSource, rewriteLinkImports, rewriteLinkModule } from "./link-compiler.ts";
+import { compileLinkModule, compileLinkSource, isFragmentFile, rewriteLinkImports, rewriteLinkModule, type CheckoutBarrel } from "./link-compiler.ts";
+import { createCheckoutAccess } from "./link-checkout.ts";
+import { createCheckoutBarrels } from "./link-barrels.ts";
 import { DEV_SHIM, DEV_SHIM_URL } from "./compile.ts";
 import { frameDocument, contentSecurityPolicy } from "./router.ts";
 import { moduleUrl, requestModuleUrl } from "./compiler.ts";
@@ -24,6 +26,7 @@ import { readLinkedSource } from "./link-source.ts";
 
 type Page = { lock: PageSourceLock; files: Record<string, string> };
 export const LINK_CONTEXT_HEADER = "x-link-context";
+const FLATTENED_HEADER = "x-link-flattened";
 type Options = RouterOptions & { load(page: string): Promise<Page>; store?: ReturnType<typeof createLinkStore>; database?: () => Promise<IDBDatabase> };
 
 export function createLinkRoutes(options: Options) {
@@ -43,6 +46,19 @@ export function createLinkRoutes(options: Options) {
   const moduleGraphs = new Map<string, Set<string>>();
   const usedFiles = new Map<string, Record<string, string>>();
   const readFolder = createFolderSourceReader();
+  const checkout = createCheckoutAccess({ ...(options.fetch ? { fetch: options.fetch } : {}), readFolder });
+  const barrels = createCheckoutBarrels({ read: checkout.read, exists: checkout.exists, async watch(link, path, bytes) {
+    const files = usedFiles.get(link.id) ?? {}; files[path] = await digest(new Uint8Array(bytes)); usedFiles.set(link.id, files);
+  } });
+  // Outputs that flattened a checkout barrel are valid only while the barrel files they were computed from are
+  // unchanged: they carry the epoch they were computed in, and the epoch moves when such a file is invalidated.
+  const instance = crypto.randomUUID();
+  let epoch = 0;
+  const currentEpoch = () => `${instance}:${epoch}`;
+  const flattenedEpoch = (response: Response) => response.headers.get(FLATTENED_HEADER);
+  const stale = (response: Response) => { const stamp = flattenedEpoch(response); return stamp !== null && stamp !== currentEpoch(); };
+  // A served checkout source is watched and feeds CSS candidates; build output named by the fragment is not source.
+  const watched = (owner: StoredLink | undefined, path: string): owner is StoredLink => owner !== undefined && !isFragmentFile(owner, path);
   const getLink = (id: string) => {
     let link = loadedLinks.get(id);
     if (!link) { link = storage.get(id); loadedLinks.set(id, link); void link.catch(() => loadedLinks.delete(id)); }
@@ -80,6 +96,11 @@ export function createLinkRoutes(options: Options) {
     linkUrl(id, "package.json");
     const cache = output;
     const starts = paths?.map((path) => `${prefix}${id}/${encodeURIComponent(path)}?`);
+    // A module is watched again, with its new hash, when the next request serves it; one no longer imported or deleted drops out.
+    const watching = usedFiles.get(id);
+    if (watching) for (const path of paths ?? []) delete watching[path];
+    checkout.forget(id, paths);
+    if (barrels.forget(id, paths)) epoch++;
     await Promise.all((await cache.keys()).filter((key) => starts ? starts.some((start) => key.url.startsWith(start)) : key.url.startsWith(`${prefix}${id}/`)).map((key) => cache.delete(key)));
   }
   // Page modules are cached whole per page context. Library modules are cached compiled but not yet
@@ -99,7 +120,7 @@ export function createLinkRoutes(options: Options) {
     const key = pageSource ? undefined : `${prefix}${owner?.id ?? "page"}/${encodeURIComponent(path)}?context=${encodeURIComponent(scope)}&query=${encodeURIComponent(query)}${identity}`;
     const cache = output;
     const record = (response: Response) => {
-      if (owner?.build.modules[path]) {
+      if (watched(owner, path)) {
         const hash = response.headers.get("x-link-source-hash");
         if (!hash) throw new Error(`Linked cache entry ${path} is missing its source hash`);
         const files = usedFiles.get(owner.id) ?? {}; files[path] = hash; usedFiles.set(owner.id, files);
@@ -107,21 +128,30 @@ export function createLinkRoutes(options: Options) {
     };
     if (owner?.source.kind === "server") metrics.origin = new URL(path.split("/").map(encodeURIComponent).join("/"), owner.source.url.replace(/\/?$/, "/")).href;
     else if (!owner && !url.pathname.startsWith("/src/")) metrics.origin = `${saved.lock.packageOrigin.replace(/\/$/, "")}/${path}`;
-    let entry = key ? await cache.match(key) : undefined;
+    const stamp = currentEpoch();
+    const flattening = { used: false };
+    const barrel: CheckoutBarrel = async (settings) => {
+      const location = await barrels.locate(settings);
+      if (location && location.path !== settings.path) flattening.used = true;
+      return location;
+    };
+    const volatile = () => flattening.used ? { [FLATTENED_HEADER]: stamp } : {};
+    const fresh = <T extends { response: Response }>(match: T | undefined): T | undefined => match && !stale(match.response) ? match : undefined;
+    let entry = key ? fresh(await cache.match(key)) : undefined;
     let compiledNow = false;
     if (!entry) {
       const bytes = await readLinkedSource({ owner, path, source: url.pathname.startsWith("/src/"), files: saved.files, lock: saved.lock, metrics, fetch: options.fetch ?? fetch, readFolder });
       const module = /\.(tsx?|jsx?|mdx?|mjs|cjs)$/.test(path) || url.searchParams.has("module") || url.searchParams.has("raw") || url.searchParams.has("url") || request.destination === "script";
       const sourceHash = await digest(new Uint8Array(bytes));
       const contentKey = `${options.origin}/__runtime/link-content/${encodeURIComponent(scope)}/${encodeURIComponent(url.pathname)}/${encodeURIComponent(sourceHash)}?query=${encodeURIComponent(query)}${identity}`;
-      entry = await cache.match(contentKey);
+      entry = fresh(await cache.match(contentKey));
       if (entry && key) await cache.put(key, entry.response.clone());
       if (!entry) {
         const code = new TextDecoder().decode(bytes);
-        const compileOptions = { path: url.pathname, code, lock: saved.lock, sources: Object.keys(saved.files), links, query: url.searchParams, plugins: options.plugins, metrics };
+        const compileOptions = { path: url.pathname, code, lock: saved.lock, sources: Object.keys(saved.files), links, query: url.searchParams, plugins: options.plugins, metrics, exists: checkout.exists, barrel };
         const result = !module ? { code: bytes, imports: false } : library ? await compileLinkSource(compileOptions) : { code: await compileLinkModule(compileOptions), imports: false };
         const size = typeof result.code === "string" ? byteLength(result.code) : result.code.byteLength;
-        const response = new Response(result.code as BodyInit, { headers: { "content-type": module ? "text/javascript; charset=utf-8" : CONTENT_TYPES[extensionOf(path)] ?? "application/octet-stream", "content-length": String(size), "x-link-source-bytes": String(bytes.byteLength), "x-link-imports": result.imports ? "1" : "0", "x-link-source-hash": sourceHash, "x-page-candidates": encodeURIComponent(JSON.stringify(sourceCandidates({ path, code }))) } });
+        const response = new Response(result.code as BodyInit, { headers: { "content-type": module ? "text/javascript; charset=utf-8" : CONTENT_TYPES[extensionOf(path)] ?? "application/octet-stream", "content-length": String(size), "x-link-source-bytes": String(bytes.byteLength), "x-link-imports": result.imports ? "1" : "0", "x-link-source-hash": sourceHash, "x-page-candidates": encodeURIComponent(JSON.stringify(sourceCandidates({ path, code }))), ...volatile() } });
         await cache.put(contentKey, response.clone());
         if (key) await cache.put(key, response.clone());
         entry = { response, layer: "memory" };
@@ -133,21 +163,21 @@ export function createLinkRoutes(options: Options) {
     if (!compiledNow) cachedLinkActivity({ ...entry, metrics });
     const headers = new Headers(entry.response.headers); headers.set("x-link-compiled", compiledNow ? "1" : "0");
     const rememberCandidates = async () => {
-      if (!url.pathname.startsWith("/src/") && !owner?.build.modules[path]) return;
+      if (!url.pathname.startsWith("/src/") && !watched(owner, path)) return;
       const candidates = JSON.parse(decodeURIComponent(headers.get("x-page-candidates")!)) as string[];
       await putCandidates(await database(), { page: saved.lock.page, module: url.pathname, sourceHash: headers.get("x-link-source-hash")!, candidates });
     };
     if (headers.get("x-link-imports") !== "1") { if (compiledNow) await rememberCandidates(); return new Response(entry.response.body, { headers }); }
     const linkedKey = `${options.origin}/__runtime/link-rewritten/${encodeURIComponent(contextId)}/${encodeURIComponent(url.pathname)}/${encodeURIComponent(headers.get("x-link-source-hash")!)}?query=${encodeURIComponent(query)}${identity}`;
-    const rewritten = await cache.match(linkedKey);
+    const rewritten = fresh(await cache.match(linkedKey));
     if (rewritten) {
       metrics.outputBytes = Number(rewritten.response.headers.get("content-length")); headers.set("content-length", String(metrics.outputBytes));
       return new Response(rewritten.response.body, { headers });
     }
     await rememberCandidates();
-    const code = await rewriteLinkModule({ path: url.pathname, code: await entry.response.text(), lock: saved.lock, links, sources: Object.keys(saved.files), metrics });
+    const code = await rewriteLinkModule({ path: url.pathname, code: await entry.response.text(), lock: saved.lock, links, sources: Object.keys(saved.files), metrics, exists: checkout.exists, barrel });
     metrics.outputBytes = byteLength(code); headers.set("content-length", String(metrics.outputBytes));
-    await cache.put(linkedKey, new Response(code, { headers: { "content-length": String(metrics.outputBytes) } }));
+    await cache.put(linkedKey, new Response(code, { headers: { "content-length": String(metrics.outputBytes), ...volatile() } }));
     return new Response(code, { headers });
   }
   return async (request: Request): Promise<Response | undefined> => {

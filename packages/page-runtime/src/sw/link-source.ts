@@ -4,6 +4,19 @@ import type { PageLock } from "../schema.ts";
 import type { LinkActivity } from "./link-activity.ts";
 import { verifyIntegrity } from "./integrity.ts";
 
+/** At most six checkout probes at a time, the browser's per-origin connection budget. */
+export const PROBE_CONCURRENCY = 6;
+
+export function createLimiter(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiting: Array<() => void> = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active < limit) active++;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try { return await task(); } finally { const next = waiting.shift(); if (next) next(); else active--; }
+  };
+}
+
 export async function readLinkedSource(options: {
   owner: StoredLink | undefined; path: string; source: boolean; files: Record<string, string>; lock: PageLock;
   metrics: LinkActivity; fetch: typeof fetch; readFolder: (options: { link: StoredLink; path: string }) => Promise<Uint8Array>;

@@ -21,6 +21,12 @@ describe("comment overlay hover and focus", () => {
     vi.unstubAllGlobals();
   });
 
+  it("hides the overlay host when the page is printed", () => {
+    const sheet = overlay.host.shadowRoot!.querySelector("style")!.sheet!;
+    const print = [...sheet.cssRules].filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.media.mediaText === "print");
+    expect(print.flatMap((rule) => [...rule.cssRules].map((inner) => inner.cssText.replace(/\s+/g, "")))).toEqual([":host{display:none!important;}"]);
+  });
+
   it("focuses a pin without highlighting its element", () => {
     overlay.update(anchors, "#target");
     flush();

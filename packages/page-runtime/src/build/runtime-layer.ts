@@ -26,21 +26,59 @@ function libraryRuntime(root: string, library: string) {
   return { dir, version, fragment, observed: fragment.scopes[`${library}@${version}/`] ?? {} };
 }
 
-export function runtimeExportPins(options: { root: string; library: string; inherited: Record<string, string> }): Record<string, string> {
-  const { dir, observed } = libraryRuntime(options.root, options.library);
+function targetVersion(name: string, target: string): string | undefined {
+  const owner = target.indexOf(`${name}@`);
+  if (owner < 0 || (owner > 0 && target[owner - 1] !== "/")) return undefined;
+  return target.slice(owner + name.length + 1).split("/")[0]!;
+}
+
+/**
+ * What a pinned install needs to reproduce a library's runtime fragment.
+ * `pins` are the library's direct dependencies the install does not reproduce:
+ * one resolving to another version, or importing anything that does
+ * (`language` importing a newer `view`), since either way its scope would map
+ * differently from the fragment's. `overrides` hold every import below a pin to
+ * the fragment's version as a `parent@version>child` override; a flat pin could
+ * not, because packages below may import different versions of one package.
+ */
+export function runtimeExportPins(options: { root: string; library: string; inherited: Record<string, string> }): { pins: Record<string, string>; overrides: Record<string, string> } {
+  const { dir, version, fragment } = libraryRuntime(options.root, options.library);
   const pins: Record<string, string> = {};
-  for (const [specifier, target] of Object.entries(observed)) {
+  const overrides: Record<string, string> = {};
+  const skip = (name: string) => name === options.library || BASE_PACKAGES.includes(name) || Object.hasOwn(options.inherited, name);
+  const edges = (key: string) => Object.entries(fragment.scopes[`${key}/`] ?? {}).flatMap(([specifier, target]) => {
     const name = packageName(specifier);
-    if (name === options.library || BASE_PACKAGES.includes(name) || Object.hasOwn(options.inherited, name)) continue;
-    const owner = target.indexOf(`${name}@`);
-    if (owner < 0 || (owner > 0 && target[owner - 1] !== "/")) continue;
-    const version = target.slice(owner + name.length + 1).split("/")[0]!;
-    const browser = browserResolver.sync(dir, specifier).path;
-    if (browser && packageOf(browser).version === version) continue;
-    if (pins[name] && pins[name] !== version) throw new Error(`${options.library} exposes multiple versions of ${name}`);
-    pins[name] = version;
+    const version = targetVersion(name, target);
+    return skip(name) || !version ? [] : [{ specifier, name, version, key: `${name}@${version}` }];
+  });
+  // Whether the package `key`, installed at `from`, imports anything the install resolves differently; cycles count as matching.
+  const diverged = new Map<string, boolean>();
+  const differs = (from: string, key: string): boolean => {
+    if (!diverged.has(key)) {
+      diverged.set(key, false);
+      diverged.set(key, edges(key).some(edge => {
+        const browser = browserResolver.sync(from, edge.specifier).path;
+        const actual = browser ? packageOf(browser) : undefined;
+        return actual?.version !== edge.version || differs(actual.dir, edge.key);
+      }));
+    }
+    return diverged.get(key)!;
+  };
+  const override = (key: string, seen: Set<string>) => {
+    for (const edge of edges(key)) {
+      overrides[`${key}>${edge.name}`] = edge.version;
+      if (!seen.has(edge.key)) override(edge.key, seen.add(edge.key));
+    }
+  };
+  for (const edge of edges(`${options.library}@${version}`)) {
+    const browser = browserResolver.sync(dir, edge.specifier).path;
+    const actual = browser ? packageOf(browser) : undefined;
+    if (actual?.version === edge.version && !differs(actual.dir, edge.key)) continue;
+    if (pins[edge.name] && pins[edge.name] !== edge.version) throw new Error(`${options.library} exposes multiple versions of ${edge.name}`);
+    pins[edge.name] = edge.version;
+    override(edge.key, new Set([edge.key]));
   }
-  return pins;
+  return { pins, overrides };
 }
 
 function packageExports(options: { dir: string; from: string; observed: string[] }): Record<string, RuntimeExport> {

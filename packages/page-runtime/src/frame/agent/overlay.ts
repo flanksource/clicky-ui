@@ -21,7 +21,8 @@ export function mountAgentOverlay(options: { root: Element; send: (message: Agen
   const style = document.createElement("style");
   style.textContent = `:host{all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483646}
     button{position:absolute;pointer-events:auto;min-width:22px;height:22px;padding:0 4px;border:1px solid white;border-radius:12px;color:white;background:#2563eb;font:600 12px system-ui;cursor:pointer;transform:translate(-50%,-50%)}
-    .highlight{position:absolute;border:2px solid #2563eb;background:#2563eb18;box-sizing:border-box;pointer-events:none}`;
+    .highlight{position:absolute;border:2px solid #2563eb;background:#2563eb18;box-sizing:border-box;pointer-events:none}
+    @media print{:host{display:none!important}}`;
   const pins = document.createElement("div");
   const highlight = document.createElement("div");
   highlight.className = "highlight";
