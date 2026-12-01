@@ -23,8 +23,20 @@ export type BriefSection = { title: string; lang?: string; markdown?: boolean; b
 
 type CopyItemBase = { label: string; icon?: StaticIconComponent | string };
 
-/** A copy menu item: the text it copies, or why there is nothing to copy. */
-export type CopyItem = (CopyItemBase & { value: string }) | (CopyItemBase & { reason: string });
+/**
+ * A copy menu item: the text it copies (or a loader for text that has to be
+ * fetched), or why there is nothing to copy. A `primary` item becomes the
+ * button's default action in place of the brief, which moves into the menu as
+ * "Copy details"; the first primary item across the adapters wins.
+ */
+export type CopyItem =
+  | (CopyItemBase & { value: string | (() => Promise<string>); primary?: boolean })
+  | (CopyItemBase & { reason: string });
+
+/** The copyable item a copy button defaults to, if an adapter marked one `primary`. */
+export function primaryCopyItem(items: CopyItem[]): Extract<CopyItem, { value: unknown }> | undefined {
+  return items.find((item): item is Extract<CopyItem, { value: unknown }> => "value" in item && item.primary === true);
+}
 
 export type CopySections = {
   facts?: BriefFact[];
