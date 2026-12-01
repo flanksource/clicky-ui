@@ -154,34 +154,69 @@ function ValueTable({ name, keyLabel, rows }: { name: string; keyLabel: string; 
  * the values bound to the statement's placeholders.
  */
 export function StepQuerySection({ query }: { query: StepQuery }) {
-  const [view, setView] = useState<QueryView>("template");
-  const params = Object.entries(query.params ?? {});
-  const args = query.arguments ?? [];
-  const options: SegmentedOption<QueryView>[] = [
+  return (
+    <Section name="query" title="Query">
+      <QueryOrigin query={query} />
+      <QueryCode query={query} />
+      <QueryBindings params={query.params} args={query.arguments} />
+      <QueryRuntime query={query} />
+    </Section>
+  );
+}
+
+function QueryOrigin({ query }: { query: StepQuery }) {
+  return (
+    <>
+      {(query.connection || query.session) && <QueryConnection connection={query.connection} session={query.session} />}
+      {query.queryFile ? <div className="break-all font-mono text-[11px] text-muted-foreground" title={query.queryFile}>{query.queryFile}</div> : null}
+    </>
+  );
+}
+
+function queryViewOptions(hasSql: boolean): SegmentedOption<QueryView>[] {
+  return [
     { id: "template", label: "Template", title: "The query as authored, with its params references" },
-    query.sql
+    hasSql
       ? { id: "sql", label: "SQL", title: "The statement issued, params bound to driver placeholders" }
       : { id: "sql", label: "SQL", title: "No issued statement was recorded", disabled: true },
   ];
+}
+
+function QueryCode({ query }: { query: StepQuery }) {
+  const [view, setView] = useState<QueryView>("template");
+  const options = queryViewOptions(Boolean(query.sql));
   return (
-    <Section name="query" title="Query">
-      {(query.connection || query.session) && <QueryConnection connection={query.connection} session={query.session} />}
-      {query.queryFile ? <div className="break-all font-mono text-[11px] text-muted-foreground" title={query.queryFile}>{query.queryFile}</div> : null}
-      <div className="min-w-0" data-query-code={view}>
-        <CodeBlock
-          language="sql"
-          source={view === "sql" && query.sql ? query.sql : query.template}
-          copyable
-          toolbar={<SegmentedControl size="sm" value={view} options={options} onChange={setView} aria-label="Query view" />}
-        />
-      </div>
-      {params.length > 0 && <ValueTable name="params" keyLabel="Param" rows={params} />}
-      {args.length > 0 && <ValueTable name="arguments" keyLabel="Argument" rows={args.map((value, i) => [String(i + 1), value])} />}
-      {(query.batches?.length ?? 0) > 0 && <QueryBatches batches={query.batches!} />}
+    <div className="min-w-0" data-query-code={view}>
+      <CodeBlock
+        language="sql"
+        source={view === "sql" && query.sql ? query.sql : query.template}
+        copyable
+        toolbar={<SegmentedControl size="sm" value={view} options={options} onChange={setView} aria-label="Query view" />}
+      />
+    </div>
+  );
+}
+
+function QueryBindings({ params, args }: { params: StepQuery["params"]; args: StepQuery["arguments"] }) {
+  const paramRows = Object.entries(params ?? {});
+  const argRows = (args ?? []).map((value, i): [string, unknown] => [String(i + 1), value]);
+  return (
+    <>
+      {paramRows.length > 0 && <ValueTable name="params" keyLabel="Param" rows={paramRows} />}
+      {argRows.length > 0 && <ValueTable name="arguments" keyLabel="Argument" rows={argRows} />}
+    </>
+  );
+}
+
+function QueryRuntime({ query }: { query: StepQuery }) {
+  const { batches } = query;
+  return (
+    <>
+      {batches && batches.length > 0 && <QueryBatches batches={batches} />}
       {(query.diagnose || query.diagnoseError) && (
         <QueryDiagnose samples={query.diagnose ?? []} dropped={query.diagnoseDropped} error={query.diagnoseError} engine={query.session?.engine} />
       )}
-    </Section>
+    </>
   );
 }
 
@@ -481,23 +516,38 @@ function stepPosition({ rowIndex, line }: ExecutionHeader): string | undefined {
 export function ExecutionHeaderView({ header, stepKind }: { header: ExecutionHeader; stepKind?: string }) {
   const place = [stepPosition(header), header.sectionPath].filter(Boolean).join(" · ");
   const kind = header.kind !== stepKind ? header.kind : undefined;
-  const window = header.startedAt && header.finishedAt ? `${clockTime(header.startedAt)} → ${clockTime(header.finishedAt)}` : header.startedAt ? `started ${clockTime(header.startedAt)}` : undefined;
+  const window = executionWindow(header);
   if (!header.file && !place && !kind && !header.state && !window && header.durationNs === undefined) return null;
   return (
     <div className="min-w-0 space-y-1" data-execution-header="">
-      {(header.file || place) && (
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs">
-          {header.file && <span className="font-medium" title={header.file}>{basename(header.file)}</span>}
-          {header.file && place && <span className="text-muted-foreground">·</span>}
-          {place && <span className="min-w-0 break-words text-muted-foreground">{place}</span>}
-        </div>
-      )}
-      <div className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-        {kind && <Badge size="xs" clickToCopy={false}>{kind}</Badge>}
-        {header.state && <Badge size="xs" clickToCopy={false} tone={STATE_TONE[header.state] ?? "neutral"}>{header.state}</Badge>}
-        {window && <span className="font-mono">{window}</span>}
-        {header.durationNs !== undefined && <span>{formatTestDuration(header.durationNs)}</span>}
-      </div>
+      {(header.file || place) && <ExecutionPlace file={header.file} place={place} />}
+      <ExecutionStatus kind={kind} state={header.state} window={window} durationNs={header.durationNs} />
+    </div>
+  );
+}
+
+function executionWindow({ startedAt, finishedAt }: ExecutionHeader): string | undefined {
+  if (!startedAt) return undefined;
+  return finishedAt ? `${clockTime(startedAt)} → ${clockTime(finishedAt)}` : `started ${clockTime(startedAt)}`;
+}
+
+function ExecutionPlace({ file, place }: { file: string | undefined; place: string }) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs">
+      {file && <span className="font-medium" title={file}>{basename(file)}</span>}
+      {file && place && <span className="text-muted-foreground">·</span>}
+      {place && <span className="min-w-0 break-words text-muted-foreground">{place}</span>}
+    </div>
+  );
+}
+
+function ExecutionStatus({ kind, state, window, durationNs }: { kind: string | undefined; state: string | undefined; window: string | undefined; durationNs: number | undefined }) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+      {kind && <Badge size="xs" clickToCopy={false}>{kind}</Badge>}
+      {state && <Badge size="xs" clickToCopy={false} tone={STATE_TONE[state] ?? "neutral"}>{state}</Badge>}
+      {window && <span className="font-mono">{window}</span>}
+      {durationNs !== undefined && <span>{formatTestDuration(durationNs)}</span>}
     </div>
   );
 }
@@ -518,6 +568,21 @@ export function FailureCallout({ title, texts, references = [] }: { title: strin
 
 // ── Failed tests ────────────────────────────────────────────────────────────
 
+// Repeated entries share content, so the key carries the occurrence count rather than the array index.
+function keyByOccurrence<T>(items: T[], base: (item: T) => string): { key: string; item: T }[] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const prefix = base(item);
+    const occurrence = seen.get(prefix) ?? 0;
+    seen.set(prefix, occurrence + 1);
+    return { key: `${prefix}#${occurrence}`, item };
+  });
+}
+
+function eventKey({ type, status, text, url, detail }: WatcherEvent): string {
+  return [type, status, text, url, detail].join(":");
+}
+
 function failedLeaves(node: Test): Test[] {
   if (!node.children?.length) return node.failed || node.timed_out ? [node] : [];
   return node.children.flatMap(failedLeaves);
@@ -530,8 +595,8 @@ export function StepFailedTestsSection({ node }: { node: Test }) {
   return (
     <Section name="failed-tests" title={`Failed tests (${failed.length})`}>
       <ul className="space-y-1.5">
-        {failed.map((test, index) => (
-          <li key={test.task_id ?? `${test.name}-${index}`} className={cn("space-y-0.5 rounded border px-2 py-1.5", ALERT_ROW)} data-failed-test={test.name}>
+        {keyByOccurrence(failed, (test) => test.task_id ?? test.name).map(({ key, item: test }) => (
+          <li key={key} className={cn("space-y-0.5 rounded border px-2 py-1.5", ALERT_ROW)} data-failed-test={test.name}>
             <div className="flex min-w-0 items-baseline gap-2 text-sm">
               <span className="min-w-0 break-words font-medium">{test.name}</span>
               {test.file && (
@@ -614,8 +679,8 @@ export function StepKindSections({ step, renderWait, fileUrl }: { step: StepDeta
       {step.events.length > 0 && (
         <Section name="events" title="Events">
           <ul className="space-y-1">
-            {step.events.map((event, index) => (
-              <EventRow key={index} event={event} />
+            {keyByOccurrence(step.events, eventKey).map(({ key, item }) => (
+              <EventRow key={key} event={item} />
             ))}
           </ul>
         </Section>

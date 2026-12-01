@@ -63,32 +63,12 @@ export function TestTreeNode({ node, selected }: { node: Test; selected: boolean
   const runner = useTestRunner();
   const hasChildren = (node.children?.length ?? 0) > 0;
   const status = testStatus(node);
-  const outcome = outcomeFor(node);
-  const fwAdapter = runner.adapters.resolveFrameworkIcon(node, runner);
-  const fwNode = fwAdapter?.renderFrameworkIcon?.({ node, runner });
   const leadingAdapter = runner.adapters.resolveRowLeading(node, runner);
-  const dur = node.duration || (hasChildren ? totalDuration(node) : 0);
-  const live = !!node.running && !!node.started && !node.duration;
-  // A running row's trailing slot is its elapsed timer, not a rerun it cannot take yet.
-  const canRerun = !!runner.onRerun && node.framework !== "task" && !node.running;
-  const canStop = !!runner.onStop && !!node.can_stop && !!node.task_id;
-  const showMessage = status && (MESSAGE_STATUSES.has(status) || (node.framework === "task" && (status === "running" || status === "pending")));
-  const message = showMessage ? (node.message ?? "").trim() : "";
+  const message = rowMessage(node, status);
 
   return (
     <>
-      {outcome ? (
-        <OutcomeIcon outcome={outcome} />
-      ) : (
-        <Icon icon={UiClass} className="shrink-0 text-muted-foreground" />
-      )}
-
-      {fwNode != null ? (
-        <span className="flex shrink-0 items-center text-sm">{fwNode}</span>
-      ) : (
-        <ToolIcon tool={toolKeyFor(node)} className="text-sm" />
-      )}
-
+      <RowIcons node={node} />
       {leadingAdapter?.renderRowLeading?.({ node, runner })}
 
       <span
@@ -114,30 +94,78 @@ export function TestTreeNode({ node, selected }: { node: Test; selected: boolean
         <span className="flex-1" />
       )}
 
-      {node.progress && (node.progress.total > 0 || node.progress.phase) && !node.passed && !node.failed && (
-        <span className="flex min-w-0 items-center gap-1 text-xs text-blue-600 dark:text-blue-400" data-row-progress="">
-          {node.progress.phase && <span className="truncate" title={node.progress.phase}>{node.progress.phase}</span>}
-          {node.progress.total > 0 && (
-            <span className="shrink-0 tabular-nums">
-              {node.progress.done}/{node.progress.total}
-            </span>
-          )}
+      <RowProgress node={node} />
+      <RowDuration node={node} hasChildren={hasChildren} />
+      {hasChildren && <CountBadges node={node} />}
+      <RowActions node={node} />
+    </>
+  );
+}
+
+function rowMessage(node: Test, status: string | null | undefined): string {
+  const taskInFlight = node.framework === "task" && (status === "running" || status === "pending");
+  const showMessage = status && (MESSAGE_STATUSES.has(status) || taskInFlight);
+  return showMessage ? (node.message ?? "").trim() : "";
+}
+
+function RowIcons({ node }: { node: Test }) {
+  const runner = useTestRunner();
+  const outcome = outcomeFor(node);
+  const fwNode = runner.adapters.resolveFrameworkIcon(node, runner)?.renderFrameworkIcon?.({ node, runner });
+  return (
+    <>
+      {outcome ? (
+        <OutcomeIcon outcome={outcome} />
+      ) : (
+        <Icon icon={UiClass} className="shrink-0 text-muted-foreground" />
+      )}
+      {fwNode != null ? (
+        <span className="flex shrink-0 items-center text-sm">{fwNode}</span>
+      ) : (
+        <ToolIcon tool={toolKeyFor(node)} className="text-sm" />
+      )}
+    </>
+  );
+}
+
+function RowProgress({ node }: { node: Test }) {
+  const { progress } = node;
+  if (!progress || !(progress.total > 0 || progress.phase) || node.passed || node.failed) return null;
+  return (
+    <span className="flex min-w-0 items-center gap-1 text-xs text-blue-600 dark:text-blue-400" data-row-progress="">
+      {progress.phase && <span className="truncate" title={progress.phase}>{progress.phase}</span>}
+      {progress.total > 0 && (
+        <span className="shrink-0 tabular-nums">
+          {progress.done}/{progress.total}
         </span>
       )}
+    </span>
+  );
+}
 
-      {live ? (
-        <ElapsedDuration
-          startedAt={node.started}
-          finishedAt={undefined}
-          format={(ms) => formatTestDuration(ms * 1e6)}
-          className="shrink-0 text-xs text-muted-foreground"
-        />
-      ) : (
-        dur > 0 && <span className="shrink-0 text-xs text-muted-foreground">{formatTestDuration(dur)}</span>
-      )}
+function RowDuration({ node, hasChildren }: { node: Test; hasChildren: boolean }) {
+  const dur = node.duration || (hasChildren ? totalDuration(node) : 0);
+  const live = !!node.running && !!node.started && !node.duration;
+  if (live) {
+    return (
+      <ElapsedDuration
+        startedAt={node.started}
+        finishedAt={undefined}
+        format={(ms) => formatTestDuration(ms * 1e6)}
+        className="shrink-0 text-xs text-muted-foreground"
+      />
+    );
+  }
+  return dur > 0 ? <span className="shrink-0 text-xs text-muted-foreground">{formatTestDuration(dur)}</span> : null;
+}
 
-      {hasChildren && <CountBadges node={node} />}
-
+function RowActions({ node }: { node: Test }) {
+  const runner = useTestRunner();
+  // A running row's trailing slot is its elapsed timer, not a rerun it cannot take yet.
+  const canRerun = !!runner.onRerun && node.framework !== "task" && !node.running;
+  const canStop = !!runner.onStop && !!node.can_stop && !!node.task_id;
+  return (
+    <>
       {canStop && (
         <IconButton
           icon={UiStop}
@@ -149,7 +177,6 @@ export function TestTreeNode({ node, selected }: { node: Test; selected: boolean
           }}
         />
       )}
-
       {canRerun && (
         <IconButton
           icon={UiRefresh}
