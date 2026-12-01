@@ -7,10 +7,9 @@
 import type { ReactNode } from "react";
 import { ChecklistDetail, FixtureDetail } from "./adapterViews";
 import { StepOutputs, StepPdfFiles, StepRowBadge, StepSourceSection } from "./stepKindViews";
-import { isPdfFile } from "./StepFilesView";
 import { verifyNodeTest } from "./verifyReportTests";
 import { UiTerminal } from "../../icons";
-import { hasStepDetail, readQuery, readStepDetail, stepFormState, stepKindCopy, stepQueryCopy, type WaitDetail } from "./stepKind";
+import { hasStepDetail, isPdfFile, readQuery, readStepDetail, stepFormState, stepKindCopy, stepQueryCopy, type WaitDetail } from "./stepKind";
 import { readStepSource, sourceTabLabel, stepSourceCopy } from "./stepSource";
 import {
   createTestRunnerRegistry,
