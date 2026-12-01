@@ -19,7 +19,7 @@ import { JsonView } from "../JsonView";
 import { ErrorDetails } from "../diagnostics/ErrorDetails";
 import { JsonSchemaForm } from "../../components/JsonSchemaForm";
 import type { StepSourceResult } from "./stepSource";
-import { StepFilesView } from "./StepFilesView";
+import { isPdfFile, StepFilesView } from "./StepFilesView";
 import { formatTestDuration, useSelectDetailTab, type BriefFact, type Test } from "../test-runner";
 import {
   clockTime,
@@ -33,6 +33,7 @@ import {
   type StepForm,
   type StepFormState,
   type StepExport,
+  type StepFile,
   type StepQuery,
   type StepQueryBatch,
   type StepQueryConnection,
@@ -600,11 +601,12 @@ function EventRow({ event }: { event: WatcherEvent }) {
 export function StepKindSections({ step, renderWait, fileUrl }: { step: StepDetail; renderWait?: (wait: WaitDetail) => ReactNode; fileUrl?: (path: string) => string }) {
   const selectTab = useSelectDetailTab();
   const viewOutputs = selectTab && step.outputs !== undefined ? () => selectTab("outputs") : undefined;
+  const files = (step.files ?? []).filter((file) => !isPdfFile(file));
   return (
     <>
-      {step.files && step.files.length > 0 && (
+      {files.length > 0 && (
         <Section name="files" title="Files">
-          {fileUrl ? <StepFilesView files={step.files} fileUrl={fileUrl} /> : <MalformedNotice>The step attached files but the host passed no fileUrl to serve them.</MalformedNotice>}
+          <StepFiles files={files} fileUrl={fileUrl} />
         </Section>
       )}
       {step.wait && (renderWait ? renderWait(step.wait) : <StepWait wait={step.wait} {...(viewOutputs ? { onViewOutputs: viewOutputs } : {})} />)}
@@ -623,6 +625,19 @@ export function StepKindSections({ step, renderWait, fileUrl }: { step: StepDeta
         </Section>
       )}
     </>
+  );
+}
+
+function StepFiles({ files, fileUrl }: { files: StepFile[]; fileUrl: ((path: string) => string) | undefined }) {
+  return fileUrl ? <StepFilesView files={files} fileUrl={fileUrl} /> : <MalformedNotice>The step attached files but the host passed no fileUrl to serve them.</MalformedNotice>;
+}
+
+/** The step's attached PDFs, shown in their own detail tab. */
+export function StepPdfFiles({ files, fileUrl }: { files: StepFile[]; fileUrl?: (path: string) => string }) {
+  return (
+    <div className="min-w-0 p-density-4" data-step-section="pdf">
+      <StepFiles files={files} fileUrl={fileUrl} />
+    </div>
   );
 }
 
