@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { ProgressBar } from "../ProgressBar";
 import { formatBytes } from "../../lib/format";
 import { cn } from "../../lib/utils";
@@ -7,6 +8,34 @@ import type {
   WorkloadMemoryPart,
   WorkloadResourceStatistics,
 } from "./types";
+
+const LABEL_INSET_PX = 8;
+
+/**
+ * Whether the usage label fits inside the filled part of the bar. When it doesn't, the label is
+ * pushed past the filled end so it stays readable on the track instead of spilling out in white.
+ * Unmeasurable layouts (no layout engine) count as fitting.
+ */
+function useLabelFit(usedFraction: number) {
+  const barRef = useRef<HTMLDivElement>(null);
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const labelEl = labelRef.current;
+    if (!bar || !labelEl) return;
+    const measure = () => {
+      const needed = labelEl.offsetWidth + LABEL_INSET_PX * 2;
+      setFits(needed === LABEL_INSET_PX * 2 || needed <= bar.offsetWidth * usedFraction);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [usedFraction]);
+  return { barRef, labelRef, fits };
+}
 
 export interface WorkloadMemoryStackProps {
   label: string;
@@ -24,6 +53,8 @@ export function WorkloadMemoryStack({
   className,
 }: WorkloadMemoryStackProps) {
   const { segments, usage, scale } = memorySegments({ memory, jvm, part });
+  const usedFraction = scale > 0 ? Math.min(usage / scale, 1) : 0;
+  const { barRef, labelRef, fits } = useLabelFit(usedFraction);
   return (
     <div
       className={cn(
@@ -31,7 +62,7 @@ export function WorkloadMemoryStack({
         className,
       )}
     >
-      <div className="relative min-w-0 flex-1">
+      <div ref={barRef} className="relative min-w-0 flex-1">
         <ProgressBar
           label={label}
           segments={segments}
@@ -40,7 +71,17 @@ export function WorkloadMemoryStack({
           height="h-6"
           className="rounded-md"
         />
-        <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center font-medium text-white [text-shadow:0_0_2px_rgb(0_0_0/0.45)]">
+        <span
+          ref={labelRef}
+          data-fits={fits}
+          className={cn(
+            "pointer-events-none absolute inset-y-0 flex items-center whitespace-nowrap font-medium",
+            fits
+              ? "left-2 text-white [text-shadow:0_0_2px_rgb(0_0_0/0.45)]"
+              : "text-foreground",
+          )}
+          style={fits ? undefined : { left: `calc(${usedFraction * 100}% + ${LABEL_INSET_PX}px)` }}
+        >
           {formatBytes(usage)}
         </span>
       </div>

@@ -25,6 +25,12 @@ export type Summary = {
   services: string[];
   /** The AI conversation (gen_ai.conversation.id) the trace runs in, if any. */
   session?: string;
+  /** The root span's instrumentation scope. */
+  scope?: string;
+  /** The root span's scalar span attributes, as text. */
+  tags?: Record<string, string>;
+  /** The root span's scalar resource (process) attributes, as text. */
+  processTags?: Record<string, string>;
 };
 export interface Trace {
   summary: Summary;
@@ -47,6 +53,8 @@ export interface SearchResult {
   rootOperations: OperationStats[];
   /** key=value suggestions from those traces' root spans, most frequent first. */
   attributes: { value: string; count: number }[];
+  /** Set when the attribute filter stopped at its span limit: only the newest `checkedTraces` of `candidateTraces` were checked. */
+  truncated?: { spanLimit: number; checkedTraces: number; candidateTraces: number };
 }
 export interface Source {
   id: string;

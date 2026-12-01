@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, SearchInput } from "../../../components";
 import { UiLoader } from "../../../icons";
+import { Callout } from "../../Callout";
 import { QueryBar } from "./QueryBar";
 import { ResultSummary, ResultTable, Scatter } from "./TraceResults";
 import type { SearchValues, SearchResult, Source } from "./api";
@@ -38,6 +39,10 @@ export function OtelTraceSearch({ value, result, sources, runs = [], loading = f
       <h2 className="text-xl font-semibold">Traces</h2>
       <div className="flex min-w-0 gap-2"><SearchInput shortcut={null} aria-label="Trace ID" placeholder="Jump to trace ID" value={jump} onChange={setJump} /><Button type="submit" variant="outline">Open</Button></div>
     </form>
+    {result && <div aria-busy={loading} className="flex min-w-0 flex-col gap-3">
+      <ResultSummary result={result} />
+      {result.traces.length > 0 && <Scatter traces={result.traces} onOpen={onOpen} />}
+    </div>}
     <QueryBar value={value} sources={sources} runs={runs} allowRecords={allowRecords} onChange={onChange} onError={setNotice} {...(result ? { result } : {})} {...(pinned ? { pinned } : {})}
       trailing={loading && <span className="inline-flex h-7 items-center rounded-md border border-input bg-background text-xs">
         <span role="status" className="flex items-center gap-1.5 whitespace-nowrap px-2 tabular-nums text-muted-foreground"><UiLoader className="size-3.5 animate-spin" aria-hidden />Searching… {(elapsed / 1000).toFixed(1)} s</span>
@@ -47,10 +52,12 @@ export function OtelTraceSearch({ value, result, sources, runs = [], loading = f
     {cancelled && !loading && <p role="status">Search cancelled. Any results shown are from the previous search. <Button size="sm" variant="outline" onClick={onRetry}>Search again</Button></p>}
     {error && result && <p role="status">Showing results from the previous search.</p>}
     {error && <div role="alert">{error} <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button></div>}
-    {result && <div aria-busy={loading} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      <ResultSummary result={result} />
-      {result.traces.length > 0 && <Scatter traces={result.traces} onOpen={onOpen} />}
-      <ResultTable traces={result.traces} href={href} onOpen={onOpen} now={Date.now()} tableProps={{
+    {result?.truncated && <Callout variant="warning" label="Truncated">
+      <p>Results truncated at {result.truncated.spanLimit.toLocaleString()} spans: the attribute filters checked the newest {result.truncated.checkedTraces.toLocaleString()} of {result.truncated.candidateTraces.toLocaleString()} traces. Narrow the time range or add filters to check the rest.</p>
+    </Callout>}
+    {result && <div aria-busy={loading} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <ResultTable traces={result.traces} href={href} onOpen={onOpen} now={Date.now()}
+        attributeFilter={{ attributes: value.attributes ?? {}, onChange: attributes => onChange({ attributes, offset: undefined }) }} tableProps={{
         pagination: {
           page: Math.floor((value.offset ?? 0) / limit), pageSize: limit, total: result.total,
           onPageChange: page => onChange({ offset: page * limit || undefined }),

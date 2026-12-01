@@ -36,8 +36,8 @@ describe("the duration range", () => {
     expect(durationRequest(control)).toEqual({ minDuration: "500ms", maxDuration: "2.5s" });
   });
 
-  it("reads a bare bound in seconds and drops an empty one", () => {
-    expect(durationRequest({ min: "3", max: " " })).toEqual({ minDuration: "3s", maxDuration: undefined });
+  it("reads a bare bound in milliseconds and drops an empty one", () => {
+    expect(durationRequest({ min: "3", max: " " })).toEqual({ minDuration: "3ms", maxDuration: undefined });
   });
 
   it("refuses a request duration the control cannot show", () => {

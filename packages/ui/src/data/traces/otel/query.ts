@@ -55,9 +55,9 @@ export function durationOf(value: SearchValues): FilterBarDurationValue {
   return { ...bound(value.minDuration, "min"), ...bound(value.maxDuration, "max") };
 }
 
-/** The request's minDuration and maxDuration for the duration control, a bare bound in seconds. */
+/** The request's minDuration and maxDuration for the duration control, a bare bound in milliseconds. */
 export function durationRequest(value: FilterBarDurationValue): Pick<SearchValues, "minDuration" | "maxDuration"> {
-  const edge = (amount: string | undefined, unit: FilterBarDurationUnit | undefined) => (amount?.trim() ? `${amount.trim()}${unit ?? "s"}` : undefined);
+  const edge = (amount: string | undefined, unit: FilterBarDurationUnit | undefined) => (amount?.trim() ? `${amount.trim()}${unit ?? "ms"}` : undefined);
   return { minDuration: edge(value.min, value.minUnit), maxDuration: edge(value.max, value.maxUnit) };
 }
 

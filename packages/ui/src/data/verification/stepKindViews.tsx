@@ -19,7 +19,7 @@ import { JsonView } from "../JsonView";
 import { ErrorDetails } from "../diagnostics/ErrorDetails";
 import { JsonSchemaForm } from "../../components/JsonSchemaForm";
 import type { StepSourceResult } from "./stepSource";
-import { StepFilesView } from "./StepFilesView";
+import { isPdfFile, StepFilesView } from "./StepFilesView";
 import { formatTestDuration, useSelectDetailTab, type BriefFact, type Test } from "../test-runner";
 import {
   clockTime,

@@ -1,8 +1,11 @@
 import { ago, niceStep } from "./result-model";
 import { Badge } from "../../Badge";
-import { DataTable, type DataTableColumn, type DataTableProps } from "../../DataTable";
-import type { DataTableGrouping } from "../../DataTable.grouping";
-import { duration, type SearchResult, type Summary } from "./api";
+import { DataTable, type DataTableColumn, type DataTableMenuAction, type DataTableProps } from "../../DataTable";
+import { UiFileSpreadsheet, UiJson } from "../../../icons";
+import { downloadText } from "../../../jvm/threads/download-text";
+import { TagActionsProvider } from "../../cells/TagList";
+import { tagActionsFromRecord } from "../../cells/tag-utils";
+import { duration, type Modes, type SearchResult, type Summary } from "./api";
 import { shortOperation } from "./query";
 
 const startMs = (trace: Summary) => Date.parse(trace.startedAt);
@@ -68,28 +71,35 @@ export function Scatter({ traces, onOpen }: { traces: Summary[]; onOpen: (id: st
   );
 }
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+const CSV_COLUMNS = ["traceId", "operation", "service", "scope", "startedAt", "durationMs", "spanCount", "errors", "services", "tags", "processTags"] as const;
 
-/** One AI session's calls together under the session, and every other trace under one header. */
-const sessionGrouping: DataTableGrouping<Summary> = {
-  getGroupKey: trace => trace.session ?? "",
-  getGroupLabel: session => session
-    ? <span title={session}>AI session <code className="text-xs">{session.slice(0, 8)}</code></span>
-    : "Outside AI sessions",
-  getGroupMeta: (session, traces) => {
-    if (!session) return plural(traces.length, "trace", "traces");
-    const errors = traces.reduce((total, trace) => total + trace.errors, 0);
-    return [
-      plural(traces.length, "AI call", "AI calls"),
-      duration(traces.reduce((total, trace) => total + trace.durationMs, 0)),
-      ...(errors > 0 ? [plural(errors, "error", "errors")] : []),
-    ].join(" · ");
-  },
-  metaAlign: "start",
-};
+/** RFC 4180 CSV of the traces; a list cell joins its entries with `;`, a tag cell as `key=value`. */
+export function tracesCsv(traces: Summary[]): string {
+  const cell = (value: unknown) => {
+    const text = Array.isArray(value) ? value.join(";")
+      : value && typeof value === "object" ? Object.entries(value).map(([key, entry]) => `${key}=${entry}`).join(";")
+      : value === undefined ? "" : String(value);
+    return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  };
+  return [CSV_COLUMNS.join(","), ...traces.map(trace => CSV_COLUMNS.map(column => cell(trace[column])).join(","))].join("\n");
+}
 
-/** The traces, newest first: what ran, when, how long against the slowest, and its span count. */
-export function ResultTable({ traces, href, onOpen, now, tableProps = {} }: { traces: Summary[]; href: (id: string) => string; onOpen: (id: string) => void; now: number; tableProps?: Pick<DataTableProps<Summary>, "externalFilters" | "externalSearch" | "externalTimeRange" | "pagination" | "infinite" | "loading"> }) {
+/** The column menu's downloads of the listed traces. */
+const downloadActions = (traces: Summary[]): DataTableMenuAction[] => [
+  { id: "download-json", label: "JSON", icon: UiJson, onSelect: () => downloadText("traces.json", JSON.stringify(traces, null, 2)) },
+  { id: "download-csv", label: "CSV", icon: UiFileSpreadsheet, onSelect: () => downloadText("traces.csv", tracesCsv(traces)) },
+];
+
+/**
+ * The traces, newest first: what ran, in which service and scope, its root span's tags, when, how long against the
+ * slowest, and its span count. The root's process tags are a column the menu reveals. Given `attributeFilter`, including
+ * or excluding a tag filters the search by that `key=value`, beside the attributes it already filters by.
+ */
+export function ResultTable({ traces, href, onOpen, now, attributeFilter, tableProps = {} }: {
+  traces: Summary[]; href: (id: string) => string; onOpen: (id: string) => void; now: number;
+  attributeFilter?: { attributes: Modes; onChange: (attributes: Modes) => void };
+  tableProps?: Pick<DataTableProps<Summary>, "externalFilters" | "externalSearch" | "externalTimeRange" | "pagination" | "infinite" | "loading">;
+}) {
   const slowest = Math.max(1, ...traces.map(trace => trace.durationMs));
   const columns: DataTableColumn<Summary>[] = [
     {
@@ -106,6 +116,10 @@ export function ResultTable({ traces, href, onOpen, now, tableProps = {} }: { tr
         </span>
       ),
     },
+    { key: "service", label: "Service" },
+    { key: "scope", label: "Scope" },
+    { key: "tags", label: "Tags", kind: "tags", minWidth: 240 },
+    { key: "processTags", label: "Process tags", kind: "tags", minWidth: 240 },
     {
       key: "startedAt",
       label: "Started",
@@ -125,19 +139,25 @@ export function ResultTable({ traces, href, onOpen, now, tableProps = {} }: { tr
     },
     { key: "spanCount", label: "Spans", align: "right" },
   ];
-  return (
-    <div className="flex min-h-[28rem] min-w-0 flex-1 flex-col">
+  const table = (
       <DataTable
         {...tableProps}
-        {...(traces.some(trace => trace.session) ? { grouping: sessionGrouping } : {})}
         data={traces}
         columns={columns}
+        defaultHiddenColumns={["processTags"]}
+        menuActions={downloadActions(traces)}
         getRowId={trace => trace.traceId}
         autoFilter={false}
         getRowHref={trace => href(trace.traceId)}
         onRowClick={trace => onOpen(trace.traceId)}
         emptyMessage="No traces match. Widen the time range, clear the duration or attribute filters, or show single-span traces."
       />
+  );
+  return (
+    <div className="flex min-h-[28rem] min-w-0 flex-1 flex-col">
+      {attributeFilter
+        ? <TagActionsProvider value={tagActionsFromRecord(attributeFilter.attributes, attributeFilter.onChange)}>{table}</TagActionsProvider>
+        : table}
     </div>
   );
 }

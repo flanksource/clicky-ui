@@ -1,8 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ago, niceStep } from "./result-model";
 import { ResultTable } from "./TraceResults";
-import type { Summary } from "./api";
-import { expect, it } from "vitest";
+import type { Modes, Summary } from "./api";
+import { expect, it, vi } from "vitest";
+
+const { downloadText } = vi.hoisted(() => ({ downloadText: vi.fn() }));
+vi.mock("../../../jvm/threads/download-text", () => ({ downloadText }));
 
 it.each([
   [4_000, "4s ago"],
@@ -25,27 +28,59 @@ const SESSION = "58373481-3d25-4773-af3e-7bbfc284b47c";
 const trace = (traceId: string, operation: string, extra: Partial<Summary> = {}): Summary => ({
   traceId, operation, service: "gavel", startedAt: "2026-11-30T12:08:30Z", durationMs: 1_000, spanCount: 3, errors: 0, services: ["gavel"], ...extra,
 });
-const renderTable = (traces: Summary[]) =>
-  render(<ResultTable traces={traces} href={id => `/t/${id}`} onOpen={() => {}} now={Date.parse("2026-11-30T12:10:00Z")} />);
+const renderTable = (traces: Summary[], attributes: Modes = {}, onAttributesChange = vi.fn()) =>
+  render(<ResultTable traces={traces} href={id => `/t/${id}`} onOpen={() => {}} now={Date.parse("2026-11-30T12:10:00Z")} attributeFilter={{ attributes, onChange: onAttributesChange }} />);
 
-it("groups the AI calls of one session under that session, and the other traces under their own header", () => {
-  renderTable([
-    trace("a1", "invoke_agent review", { session: SESSION, durationMs: 2_000, errors: 1 }),
-    trace("h1", "GET /health"),
-    trace("a2", "invoke_agent review", { session: SESSION, durationMs: 3_000 }),
-  ]);
-  const session = screen.getByRole("button", { name: /AI session 58373481/ });
-  expect(session).toHaveAttribute("aria-expanded", "true");
-  expect(session.closest("td")).toHaveTextContent("2 AI calls · 5.00 s · 1 error");
-  expect(screen.getByRole("button", { name: /Outside AI sessions/ }).closest("td")).toHaveTextContent("1 trace");
-  const rows = screen.getAllByRole("row").map(row => row.textContent ?? "");
-  const sessionRow = rows.findIndex(text => text.includes("AI session 58373481"));
-  const outsideRow = rows.findIndex(text => text.includes("Outside AI sessions"));
-  expect(rows.slice(sessionRow + 1, outsideRow).map(text => text.match(/a\d|h\d/)?.[0])).toEqual(["a1", "a2"]);
+const tagged = trace("t1", "GET /orders", {
+  service: "checkout", scope: "example-http",
+  tags: { "http.method": "GET" }, processTags: { "host.name": "web-0" },
 });
 
-it("keeps the traces ungrouped when none belongs to an AI session", () => {
-  renderTable([trace("h1", "GET /health"), trace("h2", "GET /orders")]);
-  expect(screen.queryByRole("button", { name: /Outside AI sessions/ })).not.toBeInTheDocument();
-  expect(within(screen.getByRole("table")).getByText("GET /orders")).toBeInTheDocument();
+it("shows each trace's root service, scope and span tags, keeping process tags hidden until chosen in the column menu", async () => {
+  renderTable([tagged]);
+  const table = within(screen.getByRole("table"));
+  expect(table.getAllByRole("columnheader").map(header => header.textContent?.replace("↕", ""))).toEqual(["Trace", "Service", "Scope", "Tags", "Started", "Duration", "Spans"]);
+  const row = within(table.getAllByRole("row")[1]!);
+  expect([row.getByText("checkout"), row.getByText("example-http"), row.getByText("http.method")].every(Boolean)).toBe(true);
+  expect(table.queryByText("host.name")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Open column menu" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Process tags" }));
+  expect(within(screen.getByRole("table")).getByText("host.name")).toBeInTheDocument();
+});
+
+const quoted = trace("q1", 'SELECT "a", b');
+it.each([
+  ["JSON", "traces.json", JSON.stringify([tagged, quoted], null, 2)],
+  ["CSV", "traces.csv", [
+    "traceId,operation,service,scope,startedAt,durationMs,spanCount,errors,services,tags,processTags",
+    "t1,GET /orders,checkout,example-http,2026-11-30T12:08:30Z,1000,3,0,gavel,http.method=GET,host.name=web-0",
+    'q1,"SELECT ""a"", b",gavel,,2026-11-30T12:08:30Z,1000,3,0,gavel,,',
+  ].join("\n")],
+])("downloads the listed traces as %s from the column menu", async (label, fileName, text) => {
+  downloadText.mockClear();
+  renderTable([tagged, quoted]);
+  fireEvent.click(screen.getByRole("button", { name: "Open column menu" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: label }));
+  expect(downloadText).toHaveBeenCalledExactlyOnceWith(fileName, text);
+});
+
+it("filters the search by a tag's key=value when its include action is chosen, keeping the attributes already filtered", async () => {
+  const onAttributesChange = vi.fn();
+  renderTable([tagged], { "db.system=postgresql": "exclude" }, onAttributesChange);
+  fireEvent.mouseEnter(screen.getByText("http.method"));
+  fireEvent.click(await screen.findByRole("button", { name: "Include http.method=GET" }));
+  expect(onAttributesChange).toHaveBeenLastCalledWith({ "db.system=postgresql": "exclude", "http.method=GET": "include" });
+});
+
+it("lists traces in the given order without grouping them by AI session", () => {
+  renderTable([
+    trace("a1", "invoke_agent review", { session: SESSION }),
+    trace("h1", "GET /health"),
+    trace("a2", "invoke_agent review", { session: SESSION }),
+  ]);
+  const table = within(screen.getByRole("table"));
+  expect(table.queryAllByText(/AI session/)).toEqual([]);
+  expect(table.queryAllByRole("button", { expanded: true })).toEqual([]);
+  const ids = screen.getAllByRole("row").map(row => row.querySelector("code")?.textContent).filter(Boolean);
+  expect(ids).toEqual(["a1", "h1", "a2"]);
 });

@@ -1,5 +1,5 @@
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MultiGaugeBar } from "./MultiGaugeBar";
 
 describe("MultiGaugeBar", () => {
@@ -199,6 +199,94 @@ describe("MultiGaugeBar", () => {
       container.querySelector<HTMLElement>("[data-gauge-max]")?.style
         .paddingTop,
     ).toBe("0px");
+  });
+  describe("tick marker shape", () => {
+    const trackHeightPx = 24;
+    const tickOverhangPx = 2;
+    const renderTicks = (props: Partial<Parameters<typeof MultiGaugeBar>[0]> = {}) =>
+      render(
+        <MultiGaugeBar
+          label="Lag"
+          average={30}
+          max={100}
+          variant="cell"
+          markers={[
+            { label: "Warn", value: 33, shape: "tick", tone: "warning" },
+            { label: "Breach", value: 66, shape: "tick", tone: "danger" },
+          ]}
+          {...props}
+        />,
+      ).container;
+    const tick = (container: HTMLElement, label: string) =>
+      container.querySelector<HTMLElement>(`[data-gauge-marker="${label}"]`);
+
+    it("draws a thin line crossing the track with no pointer triangle and no reserved marker band", () => {
+      const container = renderTicks();
+
+      expect(tick(container, "Warn")).toHaveAttribute("data-gauge-shape", "tick");
+      expect(tick(container, "Warn")?.querySelector("svg")).toBeNull();
+      expect(tick(container, "Warn")?.style.left).toBe("33%");
+      expect(tick(container, "Warn")?.style.top).toBe(`-${tickOverhangPx}px`);
+      expect(tick(container, "Warn")?.style.height).toBe(`${trackHeightPx + tickOverhangPx * 2}px`);
+      expect(container.querySelector<HTMLElement>("[data-gauge-track]")?.parentElement?.style.paddingTop).toBe("0px");
+    });
+
+    it("keeps ticks at the same value on one line instead of stacking them in lanes", () => {
+      const container = renderTicks({
+        markers: [
+          { label: "Warn", value: 50, shape: "tick" },
+          { label: "Breach", value: 50, shape: "tick" },
+        ],
+      });
+
+      expect(tick(container, "Warn")?.style.top).toBe(tick(container, "Breach")?.style.top);
+    });
+
+    it("keeps the pointer band when pointers are mixed with ticks", () => {
+      const container = renderTicks({
+        markers: [
+          { label: "Warn", value: 33, shape: "tick" },
+          { label: "Limit", value: 100, shape: "pointer" },
+        ],
+      });
+
+      expect(container.querySelector<HTMLElement>("[data-gauge-track]")?.parentElement?.style.paddingTop).toBe("8px");
+    });
+  });
+  describe("usage label placement", () => {
+    const labelWidthPx = 40;
+    let fillWidthPx = 0;
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
+        function (this: HTMLElement) {
+          if (this.hasAttribute("data-gauge-fill")) return fillWidthPx;
+          if (this.hasAttribute("data-gauge-usage")) return labelWidthPx;
+          return 0;
+        },
+      );
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const renderUsage = () =>
+      render(<MultiGaugeBar label="Lag" average={25} max={100} variant="cell" />)
+        .container.querySelector<HTMLElement>("[data-gauge-usage]");
+
+    it("keeps the value inside the fill when it fits", () => {
+      fillWidthPx = labelWidthPx + 1;
+      const usage = renderUsage();
+      expect(usage).toHaveAttribute("data-gauge-usage", "inside");
+      expect(usage).toHaveClass("text-white");
+      expect(usage?.style.left).toBe("0%");
+    });
+
+    it("moves the value after the fill when it does not fit inside", () => {
+      fillWidthPx = labelWidthPx - 1;
+      const usage = renderUsage();
+      expect(usage).toHaveAttribute("data-gauge-usage", "outside");
+      expect(usage).not.toHaveClass("text-white");
+      expect(usage?.style.left).toBe("25%");
+      expect(usage).toHaveTextContent("25");
+    });
   });
   it("rejects invalid observations", () => {
     expect(() =>
