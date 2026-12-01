@@ -54,6 +54,8 @@ export type FileFindingsViewProps = {
   onSelect: (selection: FileTreeSelection) => void;
   /** Line to reveal in the open file. Controlled. */
   line?: number | undefined;
+  /** 1-based column on `line` to place the editor cursor at, e.g. a compile error's position. */
+  column?: number | undefined;
   onLineChange: (line: number | undefined) => void;
   /**
    * The open node's tab: a built-in or host file tab, or a folder tab. One value
@@ -248,6 +250,7 @@ function Placeholder({ children }: { children: ReactNode }) {
 type FileViewerProps = Pick<
   FileFindingsViewProps,
   | "line"
+  | "column"
   | "onLineChange"
   | "onViewChange"
   | "problemFilters"
