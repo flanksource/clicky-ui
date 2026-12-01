@@ -47,31 +47,8 @@ export function ErrorDetails({
   announce = false,
   className,
 }: ErrorDetailsProps) {
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  const scalarContext = diagnostics.context.filter(
-    ([, value]) => !parseInlineJsonContextValue(value),
-  );
-  const jsonContext = diagnostics.context
-    .map(([label, value]) => ({
-      label,
-      value,
-      data: parseInlineJsonContextValue(value),
-    }))
-    .filter(
-      (entry): entry is { label: string; value: string; data: unknown } => entry.data !== null,
-    );
-  const copyDiagnostics = async (event: MouseEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    try {
-      await copyToClipboard(diagnosticReport(diagnostics, title));
-      setCopyState("copied");
-    } catch {
-      setCopyState("failed");
-    }
-  };
   // A message-only error has nothing to expand, so it renders without the toggle.
-  const expandable = !!(diagnostics.trace || diagnostics.time || diagnostics.stacktrace || diagnostics.context.length > 0 || diagnostics.details?.length);
+  const expandable = hasExpandableContent(diagnostics);
   const Root = expandable ? "details" : "div";
   const Summary = expandable ? "summary" : "div";
   return (
@@ -91,28 +68,7 @@ export function ErrorDetails({
               {actions}
             </span>
           )}
-          <button
-            type="button"
-            aria-label={
-              copyState === "copied"
-                ? "Copied"
-                : copyState === "failed"
-                  ? "Copy failed"
-                  : "Copy error details"
-            }
-            title="Copy message, trace, time, context, and stack trace"
-            className="inline-flex items-center gap-1 hover:text-foreground"
-            onClick={(event) => void copyDiagnostics(event)}
-          >
-            <Icon icon={copyState === "copied" ? UiCheck : UiCopy} />
-            <span aria-live="polite">
-              {copyState === "copied"
-                ? "Copied"
-                : copyState === "failed"
-                  ? "Copy failed"
-                  : "Copy"}
-            </span>
-          </button>
+          <CopyDiagnosticsButton diagnostics={diagnostics} title={title} />
           {expandable && (
             <span className="inline-flex items-center gap-1 hover:text-foreground">
               <span className="group-open:hidden">More details</span>
@@ -125,95 +81,155 @@ export function ErrorDetails({
           )}
         </div>
       </Summary>
-      {expandable && <div className="grid gap-3 border-t border-destructive/20 p-3 pt-2">
-        {(diagnostics.trace || diagnostics.time) && (
-          <div className="flex min-w-0 flex-wrap gap-2">
-            {diagnostics.trace && (
-              <CopyBadge label="Trace" value={diagnostics.trace} className="max-w-full" />
-            )}
-            {diagnostics.time && (
-              <span className="inline-flex max-w-full items-center overflow-hidden rounded-md border border-border bg-background/80 text-xs">
-                <span className="shrink-0 bg-muted px-2 py-1 font-medium text-muted-foreground">
-                  Time
-                </span>
-                <span className="min-w-0 truncate px-2 py-1 font-mono text-foreground">
-                  {diagnostics.time}
-                </span>
-              </span>
-            )}
-          </div>
-        )}
-        {diagnostics.context.length > 0 && (
-          <div className="min-w-0">
-            <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Context
-            </div>
-            {scalarContext.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {scalarContext.map(([label, value]) => (
-                  <CopyBadge key={`${label}:${value}`} label={label} value={value} />
-                ))}
-              </div>
-            )}
-            {jsonContext.length > 0 && (
-              <div className="mt-2 grid gap-2">
-                {jsonContext.map((entry) =>
-                  renderJsonContext ? (
-                    <span key={`${entry.label}:${entry.value}`}>{renderJsonContext(entry)}</span>
-                  ) : (
-                    <CopyBadge
-                      key={`${entry.label}:${entry.value}`}
-                      label={entry.label}
-                      value={entry.value}
-                    />
-                  ),
-                )}
-              </div>
-            )}
-          </div>
-        )}
-        {diagnostics.details?.map((detail) => (
-          <div key={detail.label} className="min-w-0">
-            <div className="mb-1.5 flex min-w-0 items-center justify-between gap-3">
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {detail.label}
-              </div>
-              <button
-                type="button"
-                onClick={() => copyText(detail.value)}
-                className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-              >
-                <Icon icon={UiCopy} />
-                copy
-              </button>
-            </div>
-            {/* break-all because a response body is one long token as often
-                as not, and pre-wrap alone only breaks on whitespace. */}
-            <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-2 font-mono text-xs leading-5 text-foreground">
-              {detail.value}
-            </pre>
-          </div>
-        ))}
-        {diagnostics.stacktrace && (
-          <div className="min-w-0">
-            <div className="mb-1.5 flex min-w-0 items-center justify-between gap-3">
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Stack trace
-              </div>
-              <button
-                type="button"
-                onClick={() => copyText(diagnostics.stacktrace ?? "")}
-                className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-              >
-                <Icon icon={UiCopy} />
-                copy
-              </button>
-            </div>
-            <PrettyStackTrace stacktrace={diagnostics.stacktrace} />
-          </div>
-        )}
-      </div>}
+      {expandable && <ErrorDetailsBody diagnostics={diagnostics} renderJsonContext={renderJsonContext} />}
     </Root>
+  );
+}
+
+function hasExpandableContent(d: ErrorDiagnostics): boolean {
+  return !!(d.trace || d.time || d.stacktrace || d.context.length > 0 || d.details?.length);
+}
+
+function CopyDiagnosticsButton({ diagnostics, title }: { diagnostics: ErrorDiagnostics; title: string }) {
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const copyDiagnostics = async (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      await copyToClipboard(diagnosticReport(diagnostics, title));
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+  };
+  return (
+    <button
+      type="button"
+      aria-label={COPY_ARIA_LABEL[copyState]}
+      title="Copy message, trace, time, context, and stack trace"
+      className="inline-flex items-center gap-1 hover:text-foreground"
+      onClick={(event) => void copyDiagnostics(event)}
+    >
+      <Icon icon={copyState === "copied" ? UiCheck : UiCopy} />
+      <span aria-live="polite">{COPY_TEXT[copyState]}</span>
+    </button>
+  );
+}
+
+const COPY_ARIA_LABEL = { idle: "Copy error details", copied: "Copied", failed: "Copy failed" } as const;
+const COPY_TEXT = { idle: "Copy", copied: "Copied", failed: "Copy failed" } as const;
+
+function ErrorDetailsBody({
+  diagnostics,
+  renderJsonContext,
+}: {
+  diagnostics: ErrorDiagnostics;
+  renderJsonContext: ErrorDetailsProps["renderJsonContext"];
+}) {
+  return (
+    <div className="grid gap-3 border-t border-destructive/20 p-3 pt-2">
+      {(diagnostics.trace || diagnostics.time) && (
+        <div className="flex min-w-0 flex-wrap gap-2">
+          {diagnostics.trace && (
+            <CopyBadge label="Trace" value={diagnostics.trace} className="max-w-full" />
+          )}
+          {diagnostics.time && (
+            <span className="inline-flex max-w-full items-center overflow-hidden rounded-md border border-border bg-background/80 text-xs">
+              <span className="shrink-0 bg-muted px-2 py-1 font-medium text-muted-foreground">
+                Time
+              </span>
+              <span className="min-w-0 truncate px-2 py-1 font-mono text-foreground">
+                {diagnostics.time}
+              </span>
+            </span>
+          )}
+        </div>
+      )}
+      {diagnostics.context.length > 0 && (
+        <ErrorContext context={diagnostics.context} renderJsonContext={renderJsonContext} />
+      )}
+      {diagnostics.details?.map((detail) => (
+        <DetailSection key={detail.label} label={detail.label} copyValue={detail.value}>
+          {/* break-all because a response body is one long token as often
+              as not, and pre-wrap alone only breaks on whitespace. */}
+          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-2 font-mono text-xs leading-5 text-foreground">
+            {detail.value}
+          </pre>
+        </DetailSection>
+      ))}
+      {diagnostics.stacktrace && (
+        <DetailSection label="Stack trace" copyValue={diagnostics.stacktrace}>
+          <PrettyStackTrace stacktrace={diagnostics.stacktrace} />
+        </DetailSection>
+      )}
+    </div>
+  );
+}
+
+function ErrorContext({
+  context,
+  renderJsonContext,
+}: {
+  context: ErrorDiagnostics["context"];
+  renderJsonContext: ErrorDetailsProps["renderJsonContext"];
+}) {
+  const scalarContext = context.filter(([, value]) => !parseInlineJsonContextValue(value));
+  const jsonContext = context
+    .map(([label, value]) => ({ label, value, data: parseInlineJsonContextValue(value) }))
+    .filter((entry): entry is { label: string; value: string; data: unknown } => entry.data !== null);
+  return (
+    <div className="min-w-0">
+      <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        Context
+      </div>
+      {scalarContext.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {scalarContext.map(([label, value]) => (
+            <CopyBadge key={`${label}:${value}`} label={label} value={value} />
+          ))}
+        </div>
+      )}
+      {jsonContext.length > 0 && (
+        <div className="mt-2 grid gap-2">
+          {jsonContext.map((entry) =>
+            renderJsonContext ? (
+              <span key={`${entry.label}:${entry.value}`}>{renderJsonContext(entry)}</span>
+            ) : (
+              <CopyBadge key={`${entry.label}:${entry.value}`} label={entry.label} value={entry.value} />
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DetailSection({
+  label,
+  copyValue,
+  children,
+}: {
+  label: string;
+  copyValue: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="min-w-0">
+      <div className="mb-1.5 flex min-w-0 items-center justify-between gap-3">
+        <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {label}
+        </div>
+        <button
+          type="button"
+          onClick={() => copyText(copyValue)}
+          className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+        >
+          <Icon icon={UiCopy} />
+          copy
+        </button>
+      </div>
+      {children}
+    </div>
   );
 }
 
@@ -263,8 +279,8 @@ export function PrettyStackTrace({ stacktrace }: { stacktrace: string }) {
         </div>
       )}
       <div className="space-y-0.5">
-        {parsed.frames.map((frame, index) => (
-          <StackFrameRow key={`${frame.file}:${frame.line}:${index}`} frame={frame} index={index} />
+        {keyStackFrames(parsed.frames).map(({ key, frame, position }) => (
+          <StackFrameRow key={key} frame={frame} index={position} />
         ))}
       </div>
       {parsed.unparsed.length > 0 && (
@@ -274,6 +290,17 @@ export function PrettyStackTrace({ stacktrace }: { stacktrace: string }) {
       )}
     </div>
   );
+}
+
+// Recursive stacks repeat identical frames, so the key carries the occurrence count rather than the array index.
+function keyStackFrames(frames: ErrorStackFrame[]) {
+  const seen = new Map<string, number>();
+  return frames.map((frame, position) => {
+    const base = `${frame.file}:${frame.line}:${frame.functionName}`;
+    const occurrence = seen.get(base) ?? 0;
+    seen.set(base, occurrence + 1);
+    return { key: `${base}#${occurrence}`, frame, position };
+  });
 }
 
 function StackFrameRow({ frame, index }: { frame: ErrorStackFrame; index: number }) {
