@@ -1,9 +1,10 @@
 import { parse } from "sucrase/dist/parser";
 import { TokenType } from "sucrase/dist/parser/tokenizer/types";
+import type { Edit } from "./edits.ts";
 
 // Carry original component positions through Sucrase's prop/key reordering, then move them into
-// React's source argument. The temporary property never reaches a component or the DOM.
-export function completeCompositeSources(options: { code: string; sourceProperty: string }): string {
+// React's source argument. The temporary property never reaches a component or the DOM. Returns the edits that do so.
+export function compositeSourceEdits(options: { code: string; sourceProperty: string }): Edit[] {
   const { code, sourceProperty } = options;
   const { tokens } = parse(code, false, false, false);
   const stack: number[] = [];
@@ -18,7 +19,7 @@ export function completeCompositeSources(options: { code: string; sourceProperty
       ends.set(start, index);
     }
   });
-  const edits: Array<{ start: number; end: number; text: string }> = [];
+  const edits: Edit[] = [];
   tokens.forEach((token, index) => {
     if (code.slice(token.start, token.end) !== sourceProperty || tokens[index + 1]?.type !== TokenType.colon) return;
     const props = parents.get(index);
@@ -40,5 +41,5 @@ export function completeCompositeSources(options: { code: string; sourceProperty
     if (comma?.type !== TokenType.comma) throw new Error("compiled JSX source property has no separator");
     edits.push({ start: token.start, end: comma.end, text: "" });
   });
-  return edits.sort((a, b) => b.start - a.start).reduce((output, edit) => `${output.slice(0, edit.start)}${edit.text}${output.slice(edit.end)}`, code);
+  return edits;
 }

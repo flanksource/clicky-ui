@@ -1,6 +1,7 @@
 import { parse } from "sucrase/dist/parser";
 import { TokenType } from "sucrase/dist/parser/tokenizer/types";
 import { formatEditableSource, parseEditableSource } from "../markers.ts";
+import { spliceEdits, type Edit } from "./edits.ts";
 import { editableTags, openingEnd } from "./editable-sites.ts";
 import { sourceHash } from "./source-hash.ts";
 
@@ -52,7 +53,7 @@ export function hostSites(code: string, typescript: boolean): Array<MarkerSite &
 }
 
 /** Writes `data-source` into every host JSX opening tag of a module. */
-export function insertSourceMarkers(code: string, path: string, typescript: boolean): { code: string; sites: MarkerSite[]; sourceProperty: string } {
+export function insertSourceMarkers(code: string, path: string, typescript: boolean): { code: string; edits: Edit[]; sites: MarkerSite[]; sourceProperty: string } {
   const sites = hostSites(code, typescript);
   let sourceProperty = "__pageRuntimeSource";
   while (code.includes(sourceProperty)) sourceProperty += "_";
@@ -79,11 +80,8 @@ export function insertSourceMarkers(code: string, path: string, typescript: bool
     if (/^[a-z]/.test(tag) && tokens[index + 2]?.type !== TokenType.dot) return;
     insertions.push({ at: afterTypeArguments(tokens, end - 1), text: ` ${sourceProperty}={{fileName:${JSON.stringify(path)},lineNumber:${line},columnNumber:${column}}}` });
   });
-  let marked = code;
-  for (const insertion of insertions.sort((a, b) => b.at - a.at)) {
-    marked = `${marked.slice(0, insertion.at)}${insertion.text}${marked.slice(insertion.at)}`;
-  }
-  return { code: marked, sites: sites.map(({ line, column, tag }) => ({ line, column, tag })), sourceProperty };
+  const edits = insertions.sort((a, b) => b.at - a.at).map(({ at, text }) => ({ start: at, end: at, text }));
+  return { code: spliceEdits(code, edits), edits, sites: sites.map(({ line, column, tag }) => ({ line, column, tag })), sourceProperty };
 }
 
 export type MarkerCheck = { valid: number; invalid: string[] };

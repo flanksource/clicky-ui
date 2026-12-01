@@ -6,14 +6,18 @@ import remarkGfm from "remark-gfm";
 import { remarkAlert } from "remark-github-blockquote-alert";
 import type { PageLock } from "../schema.ts";
 import { compileMdx, compileSource, DEV_SHIM_URL, type MdxPlugins } from "./compile.ts";
-import { CANONICAL_CANDIDATES, defineNodeEnv, specifierKind, stylesheetModule, transformModule } from "./module-transform.ts";
+import { CANONICAL_CANDIDATES, nodeEnvEdits, specifierKind, stylesheetModule, transformModule } from "./module-transform.ts";
+import type { Edit } from "./edits.ts";
+import { edited, fromInlineSourceMap, original, withInlineSourceMap, type Mapped } from "./source-map.ts";
 import { resolveSpecifier } from "./composition.ts";
 import { RuntimeFailure } from "./errors.ts";
 import { sourceCandidates } from "./candidates.ts";
 import type { WorkerActivity } from "../activity-schema.ts";
 import { RUNTIME_MODULES } from "./runtime-module.ts";
 
-export type CompilerOptions = { path: string; code: string; lock: PageLock; sources: string[]; plugins: MdxPlugins; remark?: unknown[]; activity?: WorkerActivity; transpile?: (compile: () => Promise<string>) => Promise<string> };
+export type CompilerOptions = { path: string; code: string; lock: PageLock; sources: string[]; plugins: MdxPlugins; remark?: unknown[]; activity?: WorkerActivity; transpile?: (compile: () => Promise<string>) => Promise<string>;
+  /** Append an inline source map to a compiled page module, so devtools and runtime errors point at the author's source. */
+  sourceMap?: boolean };
 export const BASE_PLUGINS: MdxPlugins = { remarkFrontmatter, remarkGfm, remarkAlert, rehypeRaw };
 export const moduleUrl = (url: string): string => {
   const parsed = new URL(url, "https://runtime.invalid");
@@ -50,44 +54,64 @@ function canonical(specifier: string, options: { path: string; lock: PageLock; s
   return target;
 }
 
-export async function rewriteImports(options: { code: string; path: string; lock: PageLock; sources: string[]; activity?: WorkerActivity }): Promise<string> {
+type LinkOptions = { path: string; lock: PageLock; sources: string[]; activity?: WorkerActivity };
+
+/** Links a module's imports to the runtime's canonical URLs, recording each rewrite so the result still maps back to `source`. */
+export async function linkImports(options: LinkOptions & { source: Mapped }): Promise<Mapped> {
   const started = performance.now();
   try {
     await init();
-    let code = transformModule(options.code, { url: options.path, known: (p) => Object.hasOwn(options.lock.integrity, p), resolveBare: (s, r) => resolveSpecifier(options.lock.map, s, r), barrels: options.path.startsWith("/esm/") ? null : options.lock.barrels }).code;
-    const [imports] = parse(code);
-    for (const item of [...imports].reverse()) {
+    const barrels = options.path.startsWith("/esm/") ? null : options.lock.barrels;
+    let linked = edited({ from: options.source, edits: transformModule(options.source.code, { url: options.path, known: (p) => Object.hasOwn(options.lock.integrity, p), resolveBare: (s, r) => resolveSpecifier(options.lock.map, s, r), barrels }).edits });
+    const [imports] = parse(linked.code);
+    const revision = new URL(options.path, "https://runtime.invalid").searchParams.get("revision");
+    const edits: Edit[] = [];
+    for (const item of imports) {
       if (item.type === "import-meta") continue;
-      if (item.specifier === undefined) throw new RuntimeFailure({ phase: "link", file: options.path, line: code.slice(0, item.start).split("\n").length, message: `${options.path}: dynamic imports must name a literal module` });
-      const target = canonical(item.specifier, { ...options, line: code.slice(0, item.start).split("\n").length });
-      const quoted = /^['"`]/.test(code.slice(item.start, item.end));
-      const revision = new URL(options.path, "https://runtime.invalid").searchParams.get("revision");
+      const line = linked.code.slice(0, item.start).split("\n").length;
+      if (item.specifier === undefined) throw new RuntimeFailure({ phase: "link", file: options.path, line, message: `${options.path}: dynamic imports must name a literal module` });
+      const target = canonical(item.specifier, { ...options, line });
+      const quoted = /^['"`]/.test(linked.code.slice(item.start, item.end));
       const revised = new URL(target, "https://runtime.invalid");
       if (revision && (revised.pathname.startsWith("/src/") || (revised.pathname.endsWith(".css") && revised.searchParams.has("module")))) revised.searchParams.set("revision", revision);
       const text = moduleUrl(revised.href);
-      code = `${code.slice(0, item.start)}${quoted ? JSON.stringify(text) : text}${code.slice(item.end)}`;
+      edits.push({ start: item.start, end: item.end, text: quoted ? JSON.stringify(text) : text });
     }
-    return defineNodeEnv(code).code;
+    linked = edited({ from: linked, edits });
+    return edited({ from: linked, edits: nodeEnvEdits(linked.code) });
   } finally { if (options.activity) options.activity.rewriteMs += performance.now() - started; }
+}
+
+export async function rewriteImports(options: LinkOptions & { code: string }): Promise<string> {
+  return (await linkImports({ ...options, source: original({ code: options.code, file: options.path }) })).code;
 }
 
 export async function compilePage(options: CompilerOptions): Promise<{ code: string; candidates: string[] }> {
   const url = new URL(options.path, "https://runtime.invalid");
   const extension = url.pathname.slice(url.pathname.lastIndexOf("."));
-  let code: string;
-  if (url.searchParams.has("raw")) code = `export default ${JSON.stringify(options.code)};`;
-  else if (url.searchParams.has("url")) code = `export default ${JSON.stringify(moduleUrl(url.pathname))};`;
-  else if (extension === ".json") code = `export default ${JSON.stringify(JSON.parse(options.code))};`;
-  else if (extension === ".css") { const stylesheet = new URL(url); stylesheet.searchParams.delete("module"); code = stylesheetModule(options.code, moduleUrl(stylesheet.href)); }
+  const file = url.pathname.startsWith("/src/") ? url.pathname.slice("/src/".length) : url.pathname;
+  const generated = (code: string) => original({ code, file });
+  let source: Mapped;
+  /** Whether the module is the author's own code (not a generated wrapper), so its runtime positions map to a source file. */
+  let authored = false;
+  if (url.searchParams.has("raw")) source = generated(`export default ${JSON.stringify(options.code)};`);
+  else if (url.searchParams.has("url")) source = generated(`export default ${JSON.stringify(moduleUrl(url.pathname))};`);
+  else if (extension === ".json") source = generated(`export default ${JSON.stringify(JSON.parse(options.code))};`);
+  else if (extension === ".css") { const stylesheet = new URL(url); stylesheet.searchParams.delete("module"); source = generated(stylesheetModule(options.code, moduleUrl(stylesheet.href))); }
   else if ([".ts", ".tsx", ".jsx", ".mdx", ".md"].includes(extension)) {
     const started = performance.now();
-    const input = { path: url.pathname.slice("/src/".length), extension, code: options.code };
+    const input = { path: file, extension, code: options.code };
     const transpile = () => options.remark && /^\.mdx?$/.test(extension)
       ? compileMdx(input, compile, options.plugins, options.remark)
       : compileSource(input, { compile, plugins: options.plugins });
-    try { code = await (options.transpile ? options.transpile(transpile) : transpile()); }
-    finally { if (options.activity) options.activity.compileMs += performance.now() - started; }
-  } else if ([".js", ".mjs"].includes(extension)) code = options.code;
+    try {
+      source = options.transpile
+        ? fromInlineSourceMap({ text: await options.transpile(async () => withInlineSourceMap(await transpile())), file, original: options.code })
+        : await transpile();
+    } finally { if (options.activity) options.activity.compileMs += performance.now() - started; }
+    authored = true;
+  } else if ([".js", ".mjs"].includes(extension)) { source = generated(options.code); authored = true; }
   else throw new Error(`${options.path}: unsupported source extension ${extension}`);
-  return { code: await rewriteImports({ code, path: options.path, lock: options.lock, sources: options.sources, ...(options.activity ? { activity: options.activity } : {}) }), candidates: sourceCandidates({ path: url.pathname, code: options.code }) };
+  const linked = await linkImports({ path: options.path, lock: options.lock, sources: options.sources, source, ...(options.activity ? { activity: options.activity } : {}) });
+  return { code: options.sourceMap === true && authored ? withInlineSourceMap(linked) : linked.code, candidates: sourceCandidates({ path: url.pathname, code: options.code }) };
 }

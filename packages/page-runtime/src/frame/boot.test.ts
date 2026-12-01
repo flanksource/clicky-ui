@@ -22,9 +22,20 @@ import { exampleLock } from "../link/testing-fixtures.ts";
 import { workerRequest } from "./bridge.ts";
 
 function command(message: HostMessage) { fixture.receive!({ bridge: "page-runtime-v1", session: "test", message }); }
+/** The frame document the worker would serve for another page of the same folder; `importMap` overrides the one the frame booted with. */
+const served = { importMap: '{"imports":{}}' };
+function otherFrame(url: string): string {
+  const current = JSON.parse(document.getElementById("page-runtime-config")!.textContent!) as FrameConfig;
+  const page = decodeURIComponent(url.slice("/frame/".length));
+  const config = { ...current, page, entry: pathToFileURL(resolve("src/frame/testing/boot-page-other.ts")).href };
+  return `<!doctype html><html><head><script type="importmap">${served.importMap}</script><script type="application/json" id="page-runtime-config">${JSON.stringify(config)}</script></head><body><div id="root"></div></body></html>`;
+}
+const openOther = (page: string): HostMessage => ({ type: "open", page, manifest: { dependencies: {} }, files: { [page]: "export default () => null;" } });
+const statuses = () => fixture.send.mock.calls.map(([message]) => message).filter((message) => message.type === "status").map((message) => message.state);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  served.importMap = '{"imports":{}}';
   performance.clearMarks();
   vi.stubGlobal("requestAnimationFrame", vi.fn());
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
@@ -36,7 +47,7 @@ beforeEach(() => {
   const config = { profile, lock: exampleLock(), page: "report.tsx", entry: pathToFileURL(resolve("src/frame/testing/boot-page.ts")).href } as FrameConfig;
   document.body.innerHTML = '<div id="root"></div><script id="page-runtime-config" type="application/json"></script><script type="importmap">{"imports":{}}</script>';
   document.getElementById("page-runtime-config")!.textContent = JSON.stringify(config);
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, json: async () => url === "/profile.json" ? profile : [] })));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.startsWith("/frame/") ? new Response(otherFrame(url)) : ({ ok: true, json: async () => url === "/profile.json" ? profile : [] })));
   fixture.prepare.mockImplementation(async () => { fixture.mounted("styles"); return { stop: fixture.stopStyles, ready: async () => {} }; });
   fixture.start.mockImplementation(() => { fixture.mounted("agent"); return { receive: fixture.receiveAgent, dispose: fixture.disposeAgent }; });
   fixture.ready.mockImplementation(async ({ mounted }: { mounted: Promise<void> }) => { await mounted; fixture.mounted("ready"); });
@@ -154,4 +165,57 @@ it("retains worker diagnostics until after the first paint instead of delivering
   callbacks[0]![0](0);
   callbacks[1]![0](0);
   expect(workerRequest).toHaveBeenCalledWith(expect.objectContaining({ message: "subscribe-activity" }), 15000);
+});
+
+it("renders another opened page in the live document: new agent and styles, a new lock, the page's own URL, no reload", async () => {
+  const boot = bootFrame(); command({ type: "data", data: null }); await boot;
+  const root = document.getElementById("root");
+  fixture.send.mockClear();
+  const open = openOther("other.tsx");
+  command(open);
+  await vi.waitFor(() => expect(statuses()).toEqual(["booting"]));
+  command({ type: "data", data: { title: "other" } });
+  await vi.waitFor(() => expect(statuses()).toEqual(["booting", "ready"]));
+  expect({
+    sameDocument: document.getElementById("root") === root, text: root!.textContent, path: location.pathname, opened: new URL(location.href).searchParams.get("runtime-opened"), hash: location.hash.includes("host="),
+    worker: vi.mocked(workerRequest).mock.calls.filter(([message]) => (message as { activate?: boolean }).activate).map(([message]) => message),
+    agents: { started: fixture.start.mock.calls.length, disposed: fixture.disposeAgent.mock.calls.length }, styles: fixture.stopStyles.mock.calls.length,
+    lock: fixture.send.mock.calls.filter(([message]) => message.type === "lock").map(([message]) => message.lock.page),
+    errors: fixture.send.mock.calls.filter(([message]) => message.type === "error"),
+  }).toEqual({ sameDocument: true, text: "Other report", path: "/frame/other.tsx", opened: "1", hash: true, worker: [{ message: open, activate: true }], agents: { started: 2, disposed: 1 }, styles: 1, lock: [exampleLock().page], errors: [] });
+});
+
+it("renders a later data update into the page that replaced the first one", async () => {
+  const boot = bootFrame(); command({ type: "data", data: null }); await boot;
+  fixture.send.mockClear();
+  command(openOther("other.tsx"));
+  await vi.waitFor(() => expect(statuses()).toEqual(["booting"]));
+  command({ type: "data", data: { title: "other" } });
+  await vi.waitFor(() => expect(statuses()).toEqual(["booting", "ready"]));
+  fixture.send.mockClear();
+  fixture.receive!({ bridge: "page-runtime-v1", session: "test", id: "update", message: { type: "data", data: { title: "later" } } });
+  await vi.waitFor(() => expect(fixture.send).toHaveBeenCalledWith({ type: "status", state: "ready" }, { re: "update" }));
+  expect(document.getElementById("root")!.textContent).toBe("Other report");
+});
+
+it("does not mount a page in place when the document it would load has a different import map", async () => {
+  const boot = bootFrame(); command({ type: "data", data: null }); await boot;
+  const before = { path: location.pathname, text: document.getElementById("root")!.textContent };
+  served.importMap = '{"imports":{"react":"/npm/react@19.0.0/index.js"}}';
+  fixture.send.mockClear();
+  command(openOther("other.tsx"));
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith("/frame/other.tsx", expect.anything()));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect({ path: location.pathname, text: document.getElementById("root")!.textContent, agents: fixture.start.mock.calls.length, statuses: statuses(), errors: fixture.send.mock.calls.filter(([message]) => message.type === "error") }).toEqual({ ...before, agents: 1, statuses: [], errors: [] });
+});
+
+it("reports a page that fails to mount in place and leaves the frame unready", async () => {
+  const boot = bootFrame(); command({ type: "data", data: null }); await boot;
+  fixture.send.mockClear();
+  fixture.prepare.mockRejectedValueOnce(new Error("styles for other.tsx failed"));
+  command(openOther("other.tsx"));
+  await vi.waitFor(() => expect(statuses()).toEqual(["booting"]));
+  command({ type: "data", data: null });
+  await vi.waitFor(() => expect(fixture.send.mock.calls.some(([message]) => message.type === "error")).toBe(true));
+  expect({ errors: fixture.send.mock.calls.filter(([message]) => message.type === "error").map(([message]) => message.error.message), statuses: statuses(), agentsDisposed: fixture.disposeAgent.mock.calls.length }).toEqual({ errors: ["styles for other.tsx failed"], statuses: ["booting"], agentsDisposed: 1 });
 });

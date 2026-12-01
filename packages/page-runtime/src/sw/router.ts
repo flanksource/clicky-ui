@@ -170,7 +170,7 @@ export function createRouter(options: RouterOptions) {
       await cache.put(url, new Response(source));
       return source;
     } : undefined;
-    try { result = await compilePage({ path: `${url.pathname}${url.search}`, code, lock: saved.lock, sources: paths, plugins: options.plugins, activity, ...(transpile ? { transpile } : {}) }); }
+    try { result = await compilePage({ path: `${url.pathname}${url.search}`, code, lock: saved.lock, sources: paths, plugins: options.plugins, activity, sourceMap: true, ...(transpile ? { transpile } : {}) }); }
     catch (error) { throw error instanceof RuntimeFailure ? error : new RuntimeFailure(runtimeError({ error, phase: "compile", file: path })); }
     activity.outputBytes = byteLength(result.code);
     if (/\.(css|json)$/.test(path) || url.searchParams.has("raw") || url.searchParams.has("url")) { activity.source = "generated"; activity.generated = extensionOf(path) + " module"; }

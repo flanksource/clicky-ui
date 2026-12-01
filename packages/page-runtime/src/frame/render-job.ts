@@ -6,7 +6,8 @@ import { exportPageModule } from "./export-page.ts";
 import { loadPageStyles, preparePageStyles } from "./boot-styles.ts";
 import { mountPage, type PageModule, type PageLayout, type ReactRuntime } from "./mount-page.ts";
 import { waitForReadiness } from "./readiness.ts";
-import { RuntimeFailure, runtimeError } from "../sw/errors.ts";
+import { RuntimeFailure } from "../sw/errors.ts";
+import { locateRuntimeError } from "./source-position.ts";
 
 export function renderLibraryKey(lock: PageLock): string {
   const { page: _page, ...libraries } = lock;
@@ -91,7 +92,7 @@ async function renderDocument(options: { config: FrameConfig; runtime: Promise<R
     const html = await exportHtml();
     return { type: "rendered", html, modulesMs, readinessMs: ready - started - modulesMs, snapshotMs: performance.now() - ready };
   } catch (error) {
-    throw new RuntimeFailure(runtimeError({ error, phase, file: config.page }));
+    throw new RuntimeFailure(await locateRuntimeError({ error, phase, file: config.page }));
   } finally {
     mounted?.unmount();
     styles?.stop();

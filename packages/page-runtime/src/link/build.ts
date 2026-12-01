@@ -47,7 +47,7 @@ export async function buildLinkRuntime(options: LinkBuildOptions): Promise<LinkB
       const file = realpathSync(join(directory, path));
       if (relative(directory, file).startsWith("../")) throw new Error(`Source ${path} escapes the checkout`);
       const text = readFileSync(file, "utf8");
-      code = [".ts", ".tsx", ".jsx"].includes(extname(path)) ? compileScript({ path, extension: extname(path), code: text }) : text;
+      code = [".ts", ".tsx", ".jsx"].includes(extname(path)) ? compileScript({ path, extension: extname(path), code: text }).code : text;
       compiled.set(path, code);
     }
     return code;

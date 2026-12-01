@@ -1,4 +1,5 @@
 import type { FrameConfig } from "../schema.ts";
+import { LINK_CONTEXT_HEADER } from "./link-context.ts";
 import type { StoredLink, LinkCommand } from "../link/types.ts";
 import { assertLinksAllowed, linkUrl, validateLink } from "../link/validation.ts";
 import { linksInLock } from "../link/overrides.ts";
@@ -25,7 +26,7 @@ import { cachedLinkActivity, createLinkActivity, linkActivityResponse, type Link
 import { readLinkedSource } from "./link-source.ts";
 
 type Page = { lock: PageSourceLock; files: Record<string, string> };
-export const LINK_CONTEXT_HEADER = "x-link-context";
+export { LINK_CONTEXT_HEADER };
 const FLATTENED_HEADER = "x-link-flattened";
 type Options = RouterOptions & { load(page: string): Promise<Page>; store?: ReturnType<typeof createLinkStore>; database?: () => Promise<IDBDatabase> };
 

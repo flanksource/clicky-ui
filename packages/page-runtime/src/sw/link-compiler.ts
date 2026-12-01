@@ -175,7 +175,7 @@ export async function compileLinkSource(options: LinkCompileOptions): Promise<{ 
     const start = performance.now();
     if (options.metrics) options.metrics.source = "compiled";
     try {
-      code = commonjs ? compileCommonJsSource({ path: options.path, code, conversion: { ...commonjs, target: linkUrl(owner!.id, commonjs.target) } }) : await compileSource({ path: options.path, extension, code, ...(sourcePath ? { sourcePath } : {}) }, { compile, plugins: options.plugins });
+      code = commonjs ? compileCommonJsSource({ path: options.path, code, conversion: { ...commonjs, target: linkUrl(owner!.id, commonjs.target) } }) : (await compileSource({ path: options.path, extension, code, ...(sourcePath ? { sourcePath } : {}) }, { compile, plugins: options.plugins })).code;
     } finally { if (options.metrics) options.metrics.compileMs += performance.now() - start; }
   }
   if (owner && checkoutSource && !commonjs) code = Object.entries(owner.build.defines).map(([name, value]) => `const ${name} = ${JSON.stringify(value)};`).join("\n") + "\n" + code;
