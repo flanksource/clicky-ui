@@ -46,6 +46,7 @@ describe("worker + frame + boot in real Chromium", () => {
     expect(result.before?.html).toContain("First:shared-first:Report");
     expect(result.snapshot?.html).toContain("Second:shared-second:Report");
     expect(result.snapshot?.html).not.toContain("First:");
+    expect({ before: result.before?.html.includes("rgb(1, 2, 3)"), after: result.snapshot?.html.includes("rgb(1, 2, 3)") }).toEqual({ before: true, after: false });
   });
   it("uses one React, installs the hook first, and waits for every readiness state", async () => {
     const result = await run("ready");
