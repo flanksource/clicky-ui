@@ -144,9 +144,15 @@ export const InAFormWithInlineCreate: Story = {
   decorators: [withFakeConnectionsApi],
   render: () => <FormField connectionApiBase={API_BASE} />,
   play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await within(canvasElement).findByRole("combobox"));
-    await userEvent.click(await within(canvasElement.ownerDocument.body).findByRole("button", { name: "New Postgres connection…" }));
-    await expect(await within(canvasElement.ownerDocument.body).findByRole("dialog", { name: /New Postgres connection/ })).toBeInTheDocument();
+    await userEvent.click(await body.findByRole("button", { name: "New Postgres connection…" }));
+    await expect(await body.findByRole(
+      "dialog",
+      { name: "New Postgres connection" },
+      // The first opening loads the dialog module and fetches its form schema.
+      { timeout: 10_000 },
+    )).toBeInTheDocument();
   },
 };
 
