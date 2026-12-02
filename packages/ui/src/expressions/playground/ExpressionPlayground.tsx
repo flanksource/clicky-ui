@@ -141,13 +141,11 @@ export function ExpressionPlayground({
   });
 
   const [resultView, setResultView] = useState<ResultViewId>("input");
-  const sampleRuns = useSampleRuns(apiBase, {
-    language: language.evalLanguage,
-    source: state.source,
-    samples,
-  }, {
-    ...(evaluate ? { evaluate } : {}),
-  });
+  const sampleRuns = useSampleRuns(
+    apiBase,
+    { language: language.evalLanguage, source: state.source, samples },
+    evaluate ? { evaluate } : undefined,
+  );
   // Run, its shortcut and the Monaco action all drive whichever result view is
   // showing, so "run" never means evaluating something the author cannot see.
   const showingSamples = samples.length > 1 && outputTab === "result" && resultView === "samples";

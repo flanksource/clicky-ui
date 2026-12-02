@@ -107,8 +107,13 @@ export function processSeries(samples: ProcessSampleRow[], key: string): { cpu: 
  * each sampling tick (one tick is one sampling round across every process), in
  * tick order, so the peak of a series is the most the subtree used at once. A
  * tick's CPU sums the known readings and is left out when none is known.
+ * The latest tick retains its CPU and RSS totals even when CPU is unknown.
  */
-export function subtreeSeries(rows: ProcessNodeRow[], samples: ProcessSampleRow[], key: string): { cpu: number[]; rss: number[] } {
+export function subtreeSeries(rows: ProcessNodeRow[], samples: ProcessSampleRow[], key: string): {
+  cpu: number[];
+  rss: number[];
+  latest: { cpu: number | null; rss: number } | undefined;
+} {
   const keys = new Set([key]);
   for (let grew = true; grew; ) {
     grew = false;
@@ -128,7 +133,11 @@ export function subtreeSeries(rows: ProcessNodeRow[], samples: ProcessSampleRow[
     ticks.set(sample.tick, total);
   }
   const ordered = [...ticks].sort(([a], [b]) => a - b).map(([, total]) => total);
-  return { cpu: ordered.flatMap((total) => (total.cpu === null ? [] : [total.cpu])), rss: ordered.map((total) => total.rss) };
+  return {
+    cpu: ordered.flatMap((total) => (total.cpu === null ? [] : [total.cpu])),
+    rss: ordered.map((total) => total.rss),
+    latest: ordered.at(-1),
+  };
 }
 
 /** SVG polyline points for `values` in a `width` x `height` box, zero at the bottom and the maximum at the top. */

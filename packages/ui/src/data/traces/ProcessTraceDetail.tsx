@@ -4,31 +4,26 @@ import { Select } from "../../components/select";
 import { Switch } from "../../components/Switch";
 import { UiDebug, UiDebugSmall, UiLoader, UiServerProcess } from "../../icons";
 import { Tabs, type TabItem } from "../../layout/Tabs";
-import { formatBytes, formatDuration } from "../../lib/format";
+import { formatDuration } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { ConfirmDialog } from "../../overlay/ConfirmDialog";
-import { MetricTile } from "../diagnostics/MetricTile";
-import { cpuTone } from "../diagnostics/metric-tone";
 import { StackDumpView } from "../diagnostics/StackDumpView";
 import { processLabel, processStateColor, processStateIcon } from "../diagnostics/utils";
 import { Icon } from "../Icon";
 import {
   SAMPLE_FACETS,
   armedFacets,
-  diskSeries,
   facetCountSeries,
   latestFacetReading,
 } from "./process-facets";
 import {
-  formatCpuPercent,
   formatProcessTimestamp,
   isProcessExited,
   processLifetimeMs,
-  processSeries,
-  subtreeSeries,
 } from "./process-tree";
 import { ProcessFacetTable } from "./ProcessFacetTable";
-import { stackCheckpoints } from "./stack-checkpoints";
+import { ProcessResourceMetrics } from "./ProcessResourceMetrics";
+import { stackCheckpoints, type StackCheckpoint } from "./stack-checkpoints";
 import { LabeledSparkline } from "./Sparkline";
 import type { ProcessNodeRow, ProcessSampleFacet, ProcessSampleRow, ProcessStackTransport, StackRecord } from "./types";
 
@@ -188,6 +183,48 @@ function CollectButtons({
   );
 }
 
+function StackCheckpointView({
+  nodeKey,
+  checkpoints,
+  selected,
+  onPick,
+  buttons,
+}: {
+  nodeKey: string;
+  checkpoints: StackCheckpoint[];
+  selected: StackCheckpoint;
+  onPick: (checkpointId: string) => void;
+  buttons: ReactNode;
+}) {
+  return (
+    <div className="space-y-density-1">
+      {checkpoints.length > 1 && (
+        <div className="max-w-md">
+          <Select
+            aria-label="Stack checkpoint"
+            value={selected.checkpointId}
+            onChange={(event) => onPick(event.target.value)}
+            options={checkpoints.toReversed().map((checkpoint) => ({
+              value: checkpoint.checkpointId,
+              label: [
+                formatProcessTimestamp(checkpoint.takenAt),
+                checkpoint.reason,
+                checkpoint.transport,
+                checkpoint.failed ? "failed" : "",
+              ].filter(Boolean).join(" · "),
+            }))}
+          />
+        </div>
+      )}
+      <StackDumpView
+        key={`${nodeKey}:${selected.checkpointId}`}
+        records={selected.records}
+        headerActions={buttons}
+      />
+    </div>
+  );
+}
+
 function StackSection({
   node,
   stacks,
@@ -202,16 +239,16 @@ function StackSection({
   const [picked, setPicked] = useState<string | null>(null);
   const checkpoints = useMemo(() => stackCheckpoints(stacks, node.key), [stacks, node.key]);
   const transports = node.stackTransports ?? [];
-  const canCollect = Boolean(onCollectStack) && transports.length > 0;
+  const canCollect = onCollectStack && transports.length > 0;
   if (checkpoints.length === 0 && !canCollect) return null;
 
-  const selected = checkpoints.find((checkpoint) => checkpoint.checkpointId === picked) ?? checkpoints[checkpoints.length - 1];
+  const selected = checkpoints.find((checkpoint) => checkpoint.checkpointId === picked) ?? checkpoints.at(-1);
   const buttons = canCollect ? (
     <CollectButtons
       transports={transports}
       hasStack={Boolean(selected)}
       collecting={Boolean(collecting)}
-      onCollect={(transport) => (transport.destructive ? setConfirming(transport) : void onCollectStack?.(node.key, transport.transport))}
+      onCollect={(transport) => (transport.destructive ? setConfirming(transport) : void onCollectStack(node.key, transport.transport))}
     />
   ) : null;
   const confirmingSpec = confirming ? transportSpec(confirming.transport) : null;
@@ -224,33 +261,7 @@ function StackSection({
         </div>
       )}
       {selected ? (
-        <div className="space-y-density-1">
-          {checkpoints.length > 1 && (
-            <div className="max-w-md">
-              <Select
-                aria-label="Stack checkpoint"
-                value={selected.checkpointId}
-                onChange={(event) => setPicked(event.target.value)}
-                options={[...checkpoints].reverse().map((checkpoint) => ({
-                  value: checkpoint.checkpointId,
-                  label: [
-                    formatProcessTimestamp(checkpoint.takenAt),
-                    checkpoint.reason,
-                    checkpoint.transport,
-                    checkpoint.failed ? "failed" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · "),
-                }))}
-              />
-            </div>
-          )}
-          <StackDumpView
-            key={`${node.key}:${selected.checkpointId}`}
-            records={selected.records}
-            {...(buttons ? { headerActions: buttons } : {})}
-          />
-        </div>
+        <StackCheckpointView nodeKey={node.key} checkpoints={checkpoints} selected={selected} onPick={setPicked} buttons={buttons} />
       ) : (
         <div className="flex items-center justify-between gap-3">
           <div className="text-xs text-muted-foreground">
@@ -280,6 +291,14 @@ function StackSection({
   );
 }
 
+type OverviewProps = Pick<ProcessTraceDetailProps, "samples" | "links" | "onCollectStack" | "collecting" | "collectError"> & {
+  node: ProcessNodeRow;
+  nodes: ProcessNodeRow[];
+  stacks: StackRecord[];
+  includeChildren: boolean;
+  onIncludeChildren: (include: boolean) => void;
+};
+
 function Overview({
   node,
   nodes,
@@ -288,27 +307,9 @@ function Overview({
   includeChildren,
   onIncludeChildren,
   ...stack
-}: Pick<ProcessTraceDetailProps, "samples" | "links" | "onCollectStack" | "collecting" | "collectError"> & {
-  node: ProcessNodeRow;
-  nodes: ProcessNodeRow[];
-  stacks: StackRecord[];
-  includeChildren: boolean;
-  onIncludeChildren: (include: boolean) => void;
-}) {
+}: OverviewProps) {
   const exited = isProcessExited(node);
   const hasChildren = nodes.some((row) => row.parentKey === node.key);
-  const summed = hasChildren && includeChildren;
-  const series = summed ? subtreeSeries(nodes, samples, node.key) : processSeries(samples, node.key);
-  const usage = summed
-    ? {
-        cpu: series.cpu.at(-1) ?? null,
-        rss: series.rss.at(-1) ?? 0,
-        peakCpu: series.cpu.length > 0 ? Math.max(...series.cpu) : null,
-        peakRss: series.rss.length > 0 ? Math.max(...series.rss) : 0,
-      }
-    : { cpu: node.cpuPercent ?? null, rss: node.rssBytes, peakCpu: node.peakCpuPercent ?? null, peakRss: node.peakRssBytes };
-  const disk = diskSeries(samples, node.key);
-  const lastDisk = { read: disk.read[disk.read.length - 1], write: disk.write[disk.write.length - 1] };
   return (
     <div className="space-y-density-3">
       {links}
@@ -347,25 +348,7 @@ function Overview({
           ) : undefined
         }
       >
-        <div className="grid grid-cols-2 gap-density-1 sm:grid-cols-4">
-          <MetricTile
-            label="CPU"
-            value={formatCpuPercent(usage.cpu)}
-            barPct={Math.min(100, usage.cpu ?? 0)}
-            tone={cpuTone(usage.cpu ?? 0)}
-          />
-          <MetricTile label="RSS" value={formatBytes(usage.rss)} />
-          <MetricTile label="Peak CPU" value={formatCpuPercent(usage.peakCpu)} tone={cpuTone(usage.peakCpu ?? 0)} />
-          <MetricTile label="Peak RSS" value={formatBytes(usage.peakRss)} />
-          {lastDisk.read !== undefined && <MetricTile label="Disk read" value={formatBytes(lastDisk.read)} />}
-          {lastDisk.write !== undefined && <MetricTile label="Disk write" value={formatBytes(lastDisk.write)} />}
-        </div>
-        <div className="mt-2 grid grid-cols-2 gap-density-2">
-          <LabeledSparkline label="CPU %" values={series.cpu} format={(value) => `${value.toFixed(1)}%`} />
-          <LabeledSparkline label="RSS" values={series.rss} format={formatBytes} />
-          {disk.read.length > 0 && <LabeledSparkline label="Disk read" values={disk.read} format={formatBytes} />}
-          {disk.write.length > 0 && <LabeledSparkline label="Disk write" values={disk.write} format={formatBytes} />}
-        </div>
+        <ProcessResourceMetrics node={node} nodes={nodes} samples={samples} includeChildren={hasChildren && includeChildren} />
       </Section>
 
       <StackSection key={node.key} node={node} {...stack} />
@@ -391,6 +374,21 @@ function FacetTab({
   );
 }
 
+function DetailContent({ active, ...overview }: OverviewProps & { active: DetailTab }) {
+  if (active === "overview") return <Overview {...overview} />;
+  const { node, samples } = overview;
+  if (active === "env") {
+    return (
+      <ProcessFacetTable
+        facet="env"
+        {...(node.environment ? { environment: node.environment } : {})}
+        {...(node.environmentError ? { error: node.environmentError } : {})}
+      />
+    );
+  }
+  return <FacetTab key={`${node.key}:${active}`} node={node} samples={samples} facet={active} />;
+}
+
 /**
  * Everything the trace knows about one process: its command and lifetime,
  * resource usage (CPU, RSS, disk IO) and sparklines, and its stack with a
@@ -406,10 +404,8 @@ export function ProcessTraceDetail({
   nodes = NO_NODES,
   stacks = NO_STACKS,
   links,
-  onCollectStack,
-  collecting,
-  collectError,
   className,
+  ...stack
 }: ProcessTraceDetailProps) {
   const [tab, setTab] = useState<DetailTab>("overview");
   const [includeChildren, setIncludeChildren] = useState(false);
@@ -437,28 +433,17 @@ export function ProcessTraceDetail({
     <div className={cn("h-full space-y-density-3 overflow-y-auto p-density-4", className)} data-process-detail={node.key}>
       <Header node={node} />
       {tabs.length > 1 && <Tabs tabs={tabs} value={active} onChange={(id) => setTab(id as DetailTab)} />}
-      {active === "overview" ? (
-        <Overview
-          node={node}
-          nodes={nodes}
-          samples={samples}
-          stacks={stacks}
-          links={links}
-          includeChildren={includeChildren}
-          onIncludeChildren={setIncludeChildren}
-          {...(onCollectStack ? { onCollectStack } : {})}
-          {...(collecting !== undefined ? { collecting } : {})}
-          {...(collectError ? { collectError } : {})}
-        />
-      ) : active === "env" ? (
-        <ProcessFacetTable
-          facet="env"
-          {...(node.environment ? { environment: node.environment } : {})}
-          {...(node.environmentError ? { error: node.environmentError } : {})}
-        />
-      ) : (
-        <FacetTab key={`${node.key}:${active}`} node={node} samples={samples} facet={active} />
-      )}
+      <DetailContent
+        active={active}
+        node={node}
+        nodes={nodes}
+        samples={samples}
+        stacks={stacks}
+        links={links}
+        includeChildren={includeChildren}
+        onIncludeChildren={setIncludeChildren}
+        {...stack}
+      />
     </div>
   );
 }
