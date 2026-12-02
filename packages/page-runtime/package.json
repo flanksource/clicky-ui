@@ -77,6 +77,7 @@
       "default": "./dist/build/dependencies.mjs"
     },
     "./sw": "./src/sw/index.ts",
+    "./composition": "./src/composition.ts",
     "./frame": "./src/frame/index.ts",
     "./frame/agent": "./src/frame/agent.ts",
     "./form": "./src/form/index.ts",
