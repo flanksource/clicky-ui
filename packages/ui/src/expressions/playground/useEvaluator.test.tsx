@@ -32,4 +32,21 @@ describe("useEvaluator explicit execution", () => {
     await act(async () => { await result.current.run(); });
     expect(result.current.response?.error?.message).toContain("server unavailable");
   });
+
+  it("discards a late response after switching away and back to that language", async () => {
+    let finish: ((value: EvalResponse) => void) | undefined;
+    const evaluate = vi.fn(() => new Promise<EvalResponse>((resolve) => { finish = resolve; }));
+    const { result, rerender } = renderHook(
+      (payload: EvalRequest) => useEvaluator("/unused", payload, { mode: "explicit", evaluate }),
+      { initialProps: request },
+    );
+    await act(async () => { void result.current.run(); });
+
+    rerender({ ...request, language: "cel" });
+    rerender(request);
+    await act(async () => { finish?.(answer); });
+
+    expect({ response: result.current.response, pending: result.current.pending, stale: result.current.stale })
+      .toEqual({ response: null, pending: false, stale: true });
+  });
 });
