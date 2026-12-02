@@ -14,7 +14,7 @@ export type ProgressBarsOrientation = "horizontal" | "vertical";
 export interface ProgressBarsUnit {
   /** Raw value that fills one bar, in the domain of `usage`/`max`. Default 1000 (millicores → 1 core). */
   perBar?: number;
-  /** Caption/tooltip suffix naming the unit, plural. Default "cores". */
+  /** Caption/tooltip suffix naming the unit, plural. Default "cores". Empty when `format` already carries the unit (e.g. "125%"). */
   label?: string;
   /** Per-bar hover tooltip noun, singular. Default "core". */
   barLabel?: string;
@@ -153,16 +153,13 @@ export function ProgressBars({
   const usageText = formatUnits(model.usageUnits);
   const capacityText =
     model.limitUnits !== undefined ? formatUnits(model.limitUnits) : "?";
+  const withUnit = (text: string) => (unitLabel ? `${text} ${unitLabel}` : text);
   const caption = !model.hasUsage
     ? "—"
-    : showCapacity
-      ? `${usageText} / ${capacityText} ${unitLabel}`
-      : `${usageText} ${unitLabel}`;
+    : withUnit(showCapacity ? `${usageText} / ${capacityText}` : usageText);
   const compactCaption = !model.hasUsage
     ? "—"
-    : showCapacity
-      ? `${usageText}/${capacityText} ${unitLabel}`
-      : `${usageText} ${unitLabel}`;
+    : withUnit(showCapacity ? `${usageText}/${capacityText}` : usageText);
   const titleText = `${title}: ${error ? error.message : compactCaption}`;
   const isCell = variant === "cell";
 
@@ -177,7 +174,7 @@ export function ProgressBars({
         : model.pct >= thresholds[0]
           ? "text-amber-500"
           : "text-emerald-500";
-  const fmt = (n: number) => `${formatUnits(n)} ${unitLabel}`;
+  const fmt = (n: number) => withUnit(formatUnits(n));
   const hoverRows: GaugeHoverRow[] = error
     ? [{ label: "Error", value: error.message, tone: "text-red-500" }]
     : model.hasUsage

@@ -124,6 +124,7 @@ export const BesideTheTree: Story = {
           <ProcessTraceDetail
             {...args}
             node={processDetailRows.find((row) => row.key === selectedKey) ?? null}
+            nodes={processDetailRows}
             samples={processFacetSampleRows}
             onCollectStack={async () => {}}
           />

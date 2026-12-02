@@ -12,18 +12,20 @@ const processRow = (key: string) => {
 const itemOf = (key: string) => processRow(key).closest<HTMLElement>('[role="treeitem"]')!;
 
 describe("ProcessTraceTree", () => {
-  it("updates inline usage bars in place, preserving measured CPU above one core and unknown RAM", () => {
-    const node = { ...processNodeRows[1]!, cpuPercent: 125 };
-    const sample = { ...processSampleRows[0]!, key: node.key, pid: node.pid, memoryPercent: 8 };
-    const { rerender } = render(<ProcessTraceTree nodes={[node]} samples={[sample]} showUsageBars onSelect={() => {}} />);
+  it("draws usage as vertical bars, one per core of CPU % and one per GB of RSS, updating in place", () => {
+    const GiB = 1024 ** 3;
+    const node = { ...processNodeRows[1]!, cpuPercent: 125, rssBytes: 1.5 * GiB };
+    const { rerender } = render(<ProcessTraceTree nodes={[node]} samples={[]} showUsageBars onSelect={() => {}} />);
     const row = processRow(node.key);
-    expect(screen.getByRole("progressbar", { name: `CPU for pid ${node.pid}` })).toHaveAttribute("aria-valuenow", "100");
-    expect(screen.getByText("125.0%")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: `RAM for pid ${node.pid}` })).toHaveAttribute("aria-valuenow", "8");
+    const fills = (label: string) => {
+      const bars = screen.getByLabelText(label).querySelector('[data-orientation="vertical"]')!;
+      return [...bars.querySelectorAll("[data-fill]")].map((bar) => Number(bar.getAttribute("data-fill")));
+    };
+    expect(fills(`CPU for pid ${node.pid}: 125.0%`)).toEqual([1, 0.25]);
+    expect(fills(`RAM for pid ${node.pid}: 1.5 GB`)).toEqual([1, 0.5]);
     rerender(<ProcessTraceTree nodes={[{ ...node, cpuPercent: null }]} samples={[]} showUsageBars onSelect={() => {}} />);
     expect(processRow(node.key)).toBe(row);
-    expect(screen.getByRole("progressbar", { name: `CPU for pid ${node.pid}` })).not.toHaveAttribute("aria-valuenow");
-    expect(screen.getByRole("progressbar", { name: `RAM for pid ${node.pid}` })).not.toHaveAttribute("aria-valuenow");
+    expect(fills(`CPU for pid ${node.pid}: —`)).toEqual([0]);
   });
 
   it("renders the forest, with orphans as roots and children under their parent", () => {

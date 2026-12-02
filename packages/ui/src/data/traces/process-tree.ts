@@ -102,6 +102,35 @@ export function processSeries(samples: ProcessSampleRow[], key: string): { cpu: 
   return { cpu: knownCpu(own), rss: own.map((sample) => sample.rssBytes) };
 }
 
+/**
+ * The combined CPU % and RSS bytes of a process and all its descendants at
+ * each sampling tick (one tick is one sampling round across every process), in
+ * tick order, so the peak of a series is the most the subtree used at once. A
+ * tick's CPU sums the known readings and is left out when none is known.
+ */
+export function subtreeSeries(rows: ProcessNodeRow[], samples: ProcessSampleRow[], key: string): { cpu: number[]; rss: number[] } {
+  const keys = new Set([key]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const row of rows) {
+      if (row.parentKey && keys.has(row.parentKey) && !keys.has(row.key)) {
+        keys.add(row.key);
+        grew = true;
+      }
+    }
+  }
+  const ticks = new Map<number, { cpu: number | null; rss: number }>();
+  for (const sample of samples) {
+    if (!keys.has(sample.key)) continue;
+    const total = ticks.get(sample.tick) ?? { cpu: null, rss: 0 };
+    total.rss += sample.rssBytes;
+    if (sample.cpuPercent != null) total.cpu = (total.cpu ?? 0) + sample.cpuPercent;
+    ticks.set(sample.tick, total);
+  }
+  const ordered = [...ticks].sort(([a], [b]) => a - b).map(([, total]) => total);
+  return { cpu: ordered.flatMap((total) => (total.cpu === null ? [] : [total.cpu])), rss: ordered.map((total) => total.rss) };
+}
+
 /** SVG polyline points for `values` in a `width` x `height` box, zero at the bottom and the maximum at the top. */
 export function sparklinePoints(values: number[], width: number, height: number): string | undefined {
   if (values.length < 2) return undefined;

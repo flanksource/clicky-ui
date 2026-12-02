@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Button } from "../../components/button";
 import { Select } from "../../components/select";
+import { Switch } from "../../components/Switch";
 import { UiDebug, UiDebugSmall, UiLoader, UiServerProcess } from "../../icons";
 import { Tabs, type TabItem } from "../../layout/Tabs";
 import { formatBytes, formatDuration } from "../../lib/format";
@@ -24,6 +25,7 @@ import {
   isProcessExited,
   processLifetimeMs,
   processSeries,
+  subtreeSeries,
 } from "./process-tree";
 import { ProcessFacetTable } from "./ProcessFacetTable";
 import { stackCheckpoints } from "./stack-checkpoints";
@@ -73,6 +75,7 @@ function transportSpec(transport: string): TransportSpec {
 type DetailTab = "overview" | "env" | ProcessSampleFacet;
 
 const NO_STACKS: StackRecord[] = [];
+const NO_NODES: ProcessNodeRow[] = [];
 
 export type ProcessTraceDetailProps = {
   /** The selected `process_tree` record; null renders the empty selection state. */
@@ -84,6 +87,12 @@ export type ProcessTraceDetailProps = {
    * armed it.
    */
   samples: ProcessSampleRow[];
+  /**
+   * Every `process_tree` record of the trace. With it, a process that has
+   * children offers to show its resources summed over itself and all its
+   * descendants per sample, so the peak is the most the subtree used at once.
+   */
+  nodes?: ProcessNodeRow[];
   /** `stacks` records; those of other processes are ignored. */
   stacks?: StackRecord[];
   /** Host content at the top of Overview, for example a link to the fixture step that started the process. */
@@ -101,10 +110,18 @@ export type ProcessTraceDetailProps = {
   className?: string;
 };
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+  const heading = <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{title}</div>;
   return (
     <section>
-      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{title}</div>
+      {actions ? (
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          {heading}
+          {actions}
+        </div>
+      ) : (
+        <div className="mb-1.5">{heading}</div>
+      )}
       {children}
     </section>
   );
@@ -265,15 +282,31 @@ function StackSection({
 
 function Overview({
   node,
+  nodes,
   samples,
   links,
+  includeChildren,
+  onIncludeChildren,
   ...stack
 }: Pick<ProcessTraceDetailProps, "samples" | "links" | "onCollectStack" | "collecting" | "collectError"> & {
   node: ProcessNodeRow;
+  nodes: ProcessNodeRow[];
   stacks: StackRecord[];
+  includeChildren: boolean;
+  onIncludeChildren: (include: boolean) => void;
 }) {
   const exited = isProcessExited(node);
-  const series = processSeries(samples, node.key);
+  const hasChildren = nodes.some((row) => row.parentKey === node.key);
+  const summed = hasChildren && includeChildren;
+  const series = summed ? subtreeSeries(nodes, samples, node.key) : processSeries(samples, node.key);
+  const usage = summed
+    ? {
+        cpu: series.cpu.at(-1) ?? null,
+        rss: series.rss.at(-1) ?? 0,
+        peakCpu: series.cpu.length > 0 ? Math.max(...series.cpu) : null,
+        peakRss: series.rss.length > 0 ? Math.max(...series.rss) : 0,
+      }
+    : { cpu: node.cpuPercent ?? null, rss: node.rssBytes, peakCpu: node.peakCpuPercent ?? null, peakRss: node.peakRssBytes };
   const disk = diskSeries(samples, node.key);
   const lastDisk = { read: disk.read[disk.read.length - 1], write: disk.write[disk.write.length - 1] };
   return (
@@ -301,21 +334,29 @@ function Overview({
         </div>
       </Section>
 
-      <Section title="Resources">
+      <Section
+        title="Resources"
+        actions={
+          hasChildren ? (
+            <Switch
+              label="Include children"
+              checked={includeChildren}
+              onChange={onIncludeChildren}
+              className="text-xs text-muted-foreground"
+            />
+          ) : undefined
+        }
+      >
         <div className="grid grid-cols-2 gap-density-1 sm:grid-cols-4">
           <MetricTile
             label="CPU"
-            value={formatCpuPercent(node.cpuPercent)}
-            barPct={Math.min(100, node.cpuPercent ?? 0)}
-            tone={cpuTone(node.cpuPercent ?? 0)}
+            value={formatCpuPercent(usage.cpu)}
+            barPct={Math.min(100, usage.cpu ?? 0)}
+            tone={cpuTone(usage.cpu ?? 0)}
           />
-          <MetricTile label="RSS" value={formatBytes(node.rssBytes)} />
-          <MetricTile
-            label="Peak CPU"
-            value={formatCpuPercent(node.peakCpuPercent)}
-            tone={cpuTone(node.peakCpuPercent ?? 0)}
-          />
-          <MetricTile label="Peak RSS" value={formatBytes(node.peakRssBytes)} />
+          <MetricTile label="RSS" value={formatBytes(usage.rss)} />
+          <MetricTile label="Peak CPU" value={formatCpuPercent(usage.peakCpu)} tone={cpuTone(usage.peakCpu ?? 0)} />
+          <MetricTile label="Peak RSS" value={formatBytes(usage.peakRss)} />
           {lastDisk.read !== undefined && <MetricTile label="Disk read" value={formatBytes(lastDisk.read)} />}
           {lastDisk.write !== undefined && <MetricTile label="Disk write" value={formatBytes(lastDisk.write)} />}
         </div>
@@ -362,6 +403,7 @@ function FacetTab({
 export function ProcessTraceDetail({
   node,
   samples,
+  nodes = NO_NODES,
   stacks = NO_STACKS,
   links,
   onCollectStack,
@@ -370,6 +412,7 @@ export function ProcessTraceDetail({
   className,
 }: ProcessTraceDetailProps) {
   const [tab, setTab] = useState<DetailTab>("overview");
+  const [includeChildren, setIncludeChildren] = useState(false);
 
   if (!node) {
     return (
@@ -397,9 +440,12 @@ export function ProcessTraceDetail({
       {active === "overview" ? (
         <Overview
           node={node}
+          nodes={nodes}
           samples={samples}
           stacks={stacks}
           links={links}
+          includeChildren={includeChildren}
+          onIncludeChildren={setIncludeChildren}
           {...(onCollectStack ? { onCollectStack } : {})}
           {...(collecting !== undefined ? { collecting } : {})}
           {...(collectError ? { collectError } : {})}
