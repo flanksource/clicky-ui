@@ -503,7 +503,7 @@ export {
   type ConfirmDialogProps,
   type ConfirmOptions,
 } from "./overlay/ConfirmDialog";
-export { useConfirm, useConfirmMemory } from "./overlay/useConfirm";
+export { useConfirm } from "./overlay/useConfirm";
 export {
   useModalStack,
   useEscapeLayer,

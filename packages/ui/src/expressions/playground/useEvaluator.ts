@@ -24,8 +24,6 @@ type Payload = Pick<EvalRequest, "language" | "source" | "input">;
 export interface EvaluatorOptions {
   mode?: "automatic" | "explicit";
   evaluate?: (request: EvalRequest, signal: AbortSignal) => Promise<EvalResponse>;
-  /** Every evaluation a run is about to make; one call covers a whole batch. */
-  beforeRun?: (requests: EvalRequest[]) => boolean | Promise<boolean>;
 }
 
 /**
@@ -70,9 +68,6 @@ export function useEvaluator(apiBase: string, payload: Payload, options: Evaluat
     abortRef.current = controller;
     if (explicit) runningRef.current = true;
     try {
-      // Pending starts once the run is confirmed: while a confirmation is on
-      // screen nothing is evaluating, and the result panel must not say so.
-      if (optionsRef.current.beforeRun && !(await optionsRef.current.beforeRun([current]))) return;
       setPending(true);
       const next = await (optionsRef.current.evaluate ?? ((request, signal) => evaluate(apiBase, request, signal)))(current, controller.signal);
       if (!controller.signal.aborted) {

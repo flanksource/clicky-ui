@@ -56,7 +56,6 @@ Renders the expression editor, the input document, and the Result / Object graph
 
 A host whose evaluation has side effects or a typed destination can also pass:
 
-- `beforeRun(requests)`: receives every evaluation a run is about to make, one per sample for **All samples**, so a single `useConfirm` prompt covers the batch. Return `false` to cancel.
 - `expectation`: `{ options, rules, validate }`. The Result tab shows the allowed values and rules above the result, highlights the option the result names, and reports `validate`'s issues or **Valid**.
 - `samples`: with two or more, the Result tab offers **All samples**. It evaluates the expression against each sample one after another, lists the outcome of each (valid / empty / invalid / failed), and **Next failure** steps through the broken ones.
 
