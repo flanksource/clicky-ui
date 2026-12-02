@@ -115,7 +115,7 @@ describe("PromptCatalogTable", () => {
     expect(onSelect).toHaveBeenCalledWith(lint);
   });
 
-  it("preserves controlled filters when the catalog unmounts for a detail page", async () => {
+  it("preserves controlled filters when the catalog unmounts for a detail page", () => {
     function Host() {
       const [showCatalog, setShowCatalog] = useState(true);
       const [filterState, setFilterState] = useState<PromptCatalogFilterState>({
@@ -146,17 +146,16 @@ describe("PromptCatalogTable", () => {
     }
 
     render(<Host />);
+    expect(screen.getByText("Commit message")).toBeInTheDocument();
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search prompts" }),
       {
         target: { value: "lint" },
       },
     );
-    await waitFor(() =>
-      expect(screen.queryByText("Commit message")).not.toBeInTheDocument(),
-    );
-
     fireEvent.click(screen.getByRole("button", { name: "Toggle catalog" }));
+    expect(screen.queryByRole("searchbox", { name: "Search prompts" }))
+      .not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Toggle catalog" }));
 
     expect(

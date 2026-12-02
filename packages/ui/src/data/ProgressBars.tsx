@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { Icon, type StaticIconComponent } from "./Icon";
-import { deriveProgressBars } from "./ProgressBars.model";
+import { deriveProgressBars, type ProgressBarsModel } from "./ProgressBars.model";
 import { GaugeHoverCard, type GaugeHoverRow } from "./GaugeHoverCard";
 
 export type ProgressBarsVariant = "default" | "cell";
@@ -116,6 +116,206 @@ function defaultFormatUnits(units: number): string {
   return Number.isInteger(units) ? String(units) : units.toFixed(1);
 }
 
+function progressBarsHoverRows({
+  model,
+  thresholds,
+  stats,
+  perBar,
+  format,
+  error,
+}: {
+  model: ProgressBarsModel;
+  thresholds: NonNullable<ProgressBarsProps["thresholds"]>;
+  stats: ProgressBarsStats | null | undefined;
+  perBar: number;
+  format: (units: number) => string;
+  error: Error | null;
+}): GaugeHoverRow[] {
+  if (error) return [{ label: "Error", value: error.message, tone: "text-red-500" }];
+  if (!model.hasUsage) return [];
+
+  const current: GaugeHoverRow = { label: "Current", value: format(model.usageUnits) };
+  if (model.limitUnits !== undefined) {
+    const [warning, danger] = thresholds;
+    current.tone = model.pct >= danger
+      ? "text-red-500"
+      : model.pct >= warning ? "text-amber-500" : "text-emerald-500";
+  }
+  const rows = [current];
+  if (stats) {
+    rows.push(
+      { label: "Min", value: format(stats.min / perBar) },
+      { label: "Max", value: format(stats.max / perBar) },
+      { label: "Avg", value: format(stats.avg / perBar) },
+    );
+  }
+  if (model.limitUnits !== undefined) {
+    rows.push({ label: "Capacity", value: format(model.limitUnits) });
+  }
+  return rows;
+}
+
+function ProgressBarsTrack({
+  model,
+  orientation,
+  variant,
+  barLabel,
+  tone,
+}: {
+  model: ProgressBarsModel;
+  orientation: ProgressBarsOrientation;
+  variant: ProgressBarsVariant;
+  barLabel: string;
+  tone: string;
+}) {
+  const isCell = variant === "cell";
+  const vertical = orientation === "vertical";
+  const isDense = model.barCount > 4;
+  const trackLayout = vertical ? "items-end" : "flex-col justify-center";
+  const trackWidth = vertical ? undefined : isCell ? "w-10" : "w-16";
+  const trackHeight = isCell ? "h-4 gap-px" : "h-10 gap-0.5";
+  const verticalBarWidth = isCell
+    ? (isDense ? "w-[3px]" : "w-1.5")
+    : (isDense ? "w-1" : "w-2");
+  const barClass = vertical
+    ? cn("h-full", verticalBarWidth, isCell ? "rounded-[2px]" : "rounded-sm")
+    : "min-h-px w-full flex-1 rounded-[2px]";
+
+  return (
+    <span
+      className={cn("flex shrink-0", trackLayout, trackWidth, trackHeight)}
+      aria-hidden={isCell ? "true" : undefined}
+      data-orientation={orientation}
+      data-bar-count={model.barCount}
+      data-bar-density={isDense ? "compact" : "default"}
+    >
+      {model.bars.map((bar, i) => {
+        const barPct = `${Math.round(bar.fill * 100)}%`;
+        const title = `${barLabel} ${i + 1}: ${barPct}`;
+        return (
+          <span
+            key={i}
+            className={cn("relative overflow-hidden bg-muted", barClass)}
+            title={title}
+            aria-label={isCell ? undefined : title}
+            data-fill={bar.fill}
+          >
+            <span
+              className={cn("absolute bottom-0 left-0 transition-all duration-300", tone)}
+              style={vertical ? { height: barPct, right: 0 } : { width: barPct, top: 0 }}
+            />
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function ProgressBarsLabel({ title, icon, showLabel }: {
+  title: string;
+  icon: ProgressBarsProps["icon"];
+  showLabel: boolean;
+}) {
+  if (!icon && !showLabel) return null;
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+      {icon ? <ProgressBarsIcon icon={icon} /> : null}
+      {showLabel && <span className="min-w-0 truncate">{title}</span>}
+    </span>
+  );
+}
+
+function ProgressBarsValue({ text, error, isCell }: { text: string; error: Error | null; isCell: boolean }) {
+  return error ? (
+    <span className={cn("min-w-0 max-w-full truncate text-red-500", !isCell && "text-xs")} title={error.message}>
+      {error.message}
+    </span>
+  ) : (
+    <span className={cn("shrink-0 font-semibold tabular-nums text-foreground", !isCell && "text-xs")}>
+      {text}
+    </span>
+  );
+}
+
+function progressBarsCaptions({
+  model,
+  showCapacity,
+  formatUnits,
+  withUnit,
+}: {
+  model: ProgressBarsModel;
+  showCapacity: boolean;
+  formatUnits: (units: number) => string;
+  withUnit: (text: string) => string;
+}) {
+  if (!model.hasUsage) return { caption: "—", compact: "—" };
+  const usage = formatUnits(model.usageUnits);
+  if (!showCapacity) return { caption: withUnit(usage), compact: withUnit(usage) };
+  const capacity = model.limitUnits === undefined ? "?" : formatUnits(model.limitUnits);
+  return { caption: withUnit(`${usage} / ${capacity}`), compact: withUnit(`${usage}/${capacity}`) };
+}
+
+function ProgressBarsLayout({
+  title,
+  titleText,
+  isCell,
+  showAccessibleLabel,
+  bars,
+  value,
+  label,
+  hoverRows,
+  hoverFooter,
+  className,
+}: {
+  title: string;
+  titleText: string;
+  isCell: boolean;
+  showAccessibleLabel: boolean;
+  bars: ReactNode;
+  value: ReactNode;
+  label: ReactNode;
+  hoverRows: GaugeHoverRow[];
+  hoverFooter: ReactNode;
+  className: string | undefined;
+}) {
+  const useHover = hoverRows.length > 0;
+  const accessibleLabel = useHover || showAccessibleLabel ? titleText : undefined;
+  const trigger = isCell ? (
+    <span
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap align-middle text-xs",
+        className,
+      )}
+      title={useHover ? undefined : titleText}
+      aria-label={accessibleLabel}
+    >
+      {label}
+      {bars}
+      {value}
+    </span>
+  ) : (
+    <div
+      className={cn("flex flex-col items-center gap-1", className)}
+      title={useHover ? undefined : accessibleLabel}
+      aria-label={accessibleLabel}
+    >
+      {bars}
+      {value}
+      {label}
+    </div>
+  );
+  if (!useHover) return trigger;
+  return (
+    <GaugeHoverCard
+      title={title}
+      rows={hoverRows}
+      footer={hoverFooter}
+      trigger={trigger}
+      {...(!isCell && { className: "w-full justify-center" })}
+    />
+  );
+}
+
 /**
  * ProgressBars renders quantised utilisation as a row of bars — one bar per unit
  * of capacity (the ceiling of the limit) — filled left to right by the usage. The
@@ -136,196 +336,54 @@ export function ProgressBars({
   showLabel = true,
   showValue = true,
   showCapacity = false,
-  orientation,
+  orientation = "vertical",
   stats,
   hoverCard = true,
   hoverFooter,
   error = null,
   className,
 }: ProgressBarsProps) {
-  const perBar = unit?.perBar ?? 1000;
-  const unitLabel = unit?.label ?? "cores";
-  const barLabel = unit?.barLabel ?? "core";
-  const formatUnits = unit?.format ?? defaultFormatUnits;
+  const {
+    perBar = 1000,
+    label: unitLabel = "cores",
+    barLabel = "core",
+    format: formatUnits = defaultFormatUnits,
+  } = unit ?? {};
 
   const model = deriveProgressBars(usage, max, perBar);
-  const tone = toneClass(model.pct, thresholds);
-  const usageText = formatUnits(model.usageUnits);
-  const capacityText =
-    model.limitUnits !== undefined ? formatUnits(model.limitUnits) : "?";
   const withUnit = (text: string) => (unitLabel ? `${text} ${unitLabel}` : text);
-  const caption = !model.hasUsage
-    ? "—"
-    : withUnit(showCapacity ? `${usageText} / ${capacityText}` : usageText);
-  const compactCaption = !model.hasUsage
-    ? "—"
-    : withUnit(showCapacity ? `${usageText}/${capacityText}` : usageText);
-  const titleText = `${title}: ${error ? error.message : compactCaption}`;
+  const { caption, compact } = progressBarsCaptions({ model, showCapacity, formatUnits, withUnit });
+  const titleText = `${title}: ${error ? error.message : compact}`;
   const isCell = variant === "cell";
 
-  // Hover card: surface current/min/max/avg/capacity in bar-units (stats are in
-  // the raw domain, so divide by perBar) so they read in the same unit as the
-  // caption. A bounded reading colours the current row by its threshold.
-  const pctTone =
-    model.limitUnits === undefined
-      ? undefined
-      : model.pct >= thresholds[1]
-        ? "text-red-500"
-        : model.pct >= thresholds[0]
-          ? "text-amber-500"
-          : "text-emerald-500";
-  const fmt = (n: number) => withUnit(formatUnits(n));
-  const hoverRows: GaugeHoverRow[] = error
-    ? [{ label: "Error", value: error.message, tone: "text-red-500" }]
-    : model.hasUsage
-    ? [
-        { label: "Current", value: fmt(model.usageUnits), ...(pctTone ? { tone: pctTone } : {}) },
-        ...(stats
-          ? [
-              { label: "Min", value: fmt(stats.min / perBar) },
-              { label: "Max", value: fmt(stats.max / perBar) },
-              { label: "Avg", value: fmt(stats.avg / perBar) },
-            ]
-          : []),
-        ...(model.limitUnits !== undefined
-          ? [{ label: "Capacity", value: fmt(model.limitUnits) }]
-          : []),
-      ]
+  const hoverRows = hoverCard
+    ? progressBarsHoverRows({
+        model, thresholds, error, stats, perBar,
+        format: (units) => withUnit(formatUnits(units)),
+      })
     : [];
-
-  const resolvedOrientation = orientation ?? "vertical";
-  const isDense = model.barCount > 4;
-  const valueText = isCell ? compactCaption : caption;
-  const hiddenAccessibleText = !showLabel || !showValue ? titleText : undefined;
-  const bars = (
-    <span
-      className={cn(
-        "flex shrink-0",
-        resolvedOrientation === "vertical"
-          ? cn("items-end", isCell ? "h-4 gap-px" : "h-10 gap-0.5")
-          : cn(
-              "flex-col justify-center",
-              isCell ? "h-4 w-10 gap-px" : "h-10 w-16 gap-0.5",
-            ),
-      )}
-      aria-hidden={isCell ? "true" : undefined}
-      data-orientation={resolvedOrientation}
-      data-bar-count={model.barCount}
-      data-bar-density={isDense ? "compact" : "default"}
-    >
-      {model.bars.map((bar, i) => {
-        const barPct = Math.round(bar.fill * 100);
-        return (
-          <span
-            key={i}
-            className={cn(
-              "relative overflow-hidden bg-muted",
-              resolvedOrientation === "vertical"
-                ? cn(
-                    "h-full",
-                    isCell
-                      ? isDense
-                        ? "w-[3px] rounded-[2px]"
-                        : "w-1.5 rounded-[2px]"
-                      : isDense
-                        ? "w-1 rounded-sm"
-                        : "w-2 rounded-sm",
-                  )
-                : cn("min-h-px w-full flex-1 rounded-[2px]"),
-            )}
-            title={`${barLabel} ${i + 1}: ${barPct}%`}
-            aria-label={!isCell ? `${barLabel} ${i + 1}: ${barPct}%` : undefined}
-            data-fill={bar.fill}
-          >
-            <span
-              className={cn(
-                "absolute bottom-0 left-0 transition-all duration-300",
-                tone,
-              )}
-              style={
-                resolvedOrientation === "vertical"
-                  ? { height: `${barPct}%`, right: 0 }
-                  : { width: `${barPct}%`, top: 0 }
-              }
-            />
-          </span>
-        );
-      })}
-    </span>
-  );
-  const valueNode = !showValue ? null : error ? (
-    <span
-      className={cn("min-w-0 max-w-full truncate text-red-500", isCell ? null : "text-xs")}
-      title={error.message}
-    >
-      {error.message}
-    </span>
-  ) : (
-    <span
-      className={cn(
-        "shrink-0 font-semibold tabular-nums text-foreground",
-        isCell ? null : "text-xs",
-      )}
-    >
-      {valueText}
-    </span>
-  );
-  const label =
-    icon || showLabel ? (
-      <span
-        className={cn(
-          "inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground",
-        )}
-      >
-        {icon ? <ProgressBarsIcon icon={icon} /> : null}
-        {showLabel ? <span className="min-w-0 truncate">{title}</span> : null}
-      </span>
-    ) : null;
-
-  const useHover = hoverCard && hoverRows.length > 0;
-
-  if (isCell) {
-    const cell = (
-      <span
-        className={cn(
-          "inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap align-middle text-xs",
-          className,
-        )}
-        {...(useHover ? {} : { title: titleText })}
-        aria-label={useHover ? titleText : hiddenAccessibleText}
-      >
-        {label}
-        {bars}
-        {valueNode}
-      </span>
-    );
-    return useHover ? (
-      <GaugeHoverCard title={title} rows={hoverRows} footer={hoverFooter} trigger={cell} />
-    ) : (
-      cell
-    );
-  }
-
-  const block = (
-    <div
-      className={cn("flex flex-col items-center gap-1", className)}
-      {...(useHover ? {} : { title: hiddenAccessibleText })}
-      aria-label={useHover ? titleText : hiddenAccessibleText}
-    >
-      {bars}
-      {valueNode}
-      {label}
-    </div>
-  );
-  return useHover ? (
-    <GaugeHoverCard
+  return (
+    <ProgressBarsLayout
       title={title}
-      rows={hoverRows}
-      footer={hoverFooter}
-      trigger={block}
-      className="w-full justify-center"
+      titleText={titleText}
+      isCell={isCell}
+      showAccessibleLabel={!showLabel || !showValue}
+      bars={
+        <ProgressBarsTrack
+          model={model}
+          orientation={orientation}
+          variant={variant}
+          barLabel={barLabel}
+          tone={toneClass(model.pct, thresholds)}
+        />
+      }
+      value={showValue && (
+        <ProgressBarsValue text={isCell ? compact : caption} error={error} isCell={isCell} />
+      )}
+      label={<ProgressBarsLabel title={title} icon={icon} showLabel={showLabel} />}
+      hoverRows={hoverRows}
+      hoverFooter={hoverFooter}
+      className={className}
     />
-  ) : (
-    block
   );
 }

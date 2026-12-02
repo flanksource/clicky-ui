@@ -201,10 +201,14 @@ describe("subtreeSeries", () => {
   ];
 
   it("sums the process and every descendant per sampling tick, skipping unknown CPU and other processes", () => {
-    expect(subtreeSeries(rows, samples, "1")).toEqual({ cpu: [60, 40, 10], rss: [300, 450, 100] });
+    expect(subtreeSeries(rows, samples, "1")).toEqual({
+      cpu: [60, 40, 10], rss: [300, 450, 100], latest: { cpu: 10, rss: 100 },
+    });
   });
 
   it("is the process's own series for a leaf", () => {
-    expect(subtreeSeries(rows, samples, "3")).toEqual({ cpu: [30], rss: [50] });
+    expect(subtreeSeries(rows, samples, "3")).toEqual({
+      cpu: [30], rss: [50], latest: { cpu: 30, rss: 50 },
+    });
   });
 });

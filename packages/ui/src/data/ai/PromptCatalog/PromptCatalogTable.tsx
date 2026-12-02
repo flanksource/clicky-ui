@@ -328,6 +328,8 @@ export function PromptCatalogTable({
       externalSearch={{
         value: query,
         onChange: (value) => updateFilter("query", value),
+        // The parent needs the latest query before navigation unmounts the table.
+        ...(filterState !== undefined ? { debounceMs: 0 } : {}),
         placeholder: "Search prompts, commands, body…",
         ariaLabel: "Search prompts",
       }}

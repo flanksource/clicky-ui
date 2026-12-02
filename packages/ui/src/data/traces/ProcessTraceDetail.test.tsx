@@ -101,7 +101,7 @@ describe("ProcessTraceDetail", () => {
     describe("including children", () => {
       const parent: ProcessNodeRow = { ...plain, key: "p", pid: 1, cpuPercent: 10, rssBytes: 100, peakCpuPercent: 10, peakRssBytes: 100 };
       const child: ProcessNodeRow = { ...plain, key: "c", pid: 2, parentKey: "p" };
-      const sample = (key: string, tick: number, cpuPercent: number, rssBytes: number): ProcessSampleRow => ({
+      const sample = (key: string, tick: number, cpuPercent: number | null, rssBytes: number): ProcessSampleRow => ({
         sampledAt: `2026-10-01T09:00:0${tick}.000Z`, tick, key, pid: 0, cpuPercent, memoryPercent: 0, rssBytes,
       });
       const samples = [sample("p", 1, 10, 100), sample("c", 1, 50, 200), sample("p", 2, 10, 100), sample("c", 2, 70, 900), sample("p", 3, 10, 100)];
@@ -124,6 +124,36 @@ describe("ProcessTraceDetail", () => {
         fireEvent.click(screen.getByRole("switch", { name: "Include children" }));
         expect(tiles()).toEqual(["CPU10.0%", "RSS100 B", "Peak CPU80.0%", "Peak RSS1000 B"]);
         expect(screen.getByText("max 80.0%")).toBeInTheDocument();
+      });
+
+      it("uses only the latest subtree tick for current CPU and keeps known readings for history", () => {
+        const history = [
+          sample("c", 2, null, 200),
+          sample("p", 1, 10, 100),
+          sample("p", 2, null, 100),
+          sample("c", 1, 50, 200),
+          sample("other", 3, 90, 900),
+        ];
+        const nodes = [parent, child];
+        const { rerender } = render(<ProcessTraceDetail node={parent} nodes={nodes} samples={history} />);
+        fireEvent.click(screen.getByRole("switch", { name: "Include children" }));
+        expect(tiles()).toEqual(["CPU—", "RSS300 B", "Peak CPU60.0%", "Peak RSS300 B"]);
+        expect(screen.getByText("60.0% (1 sample)")).toBeInTheDocument();
+
+        rerender(<ProcessTraceDetail node={parent} nodes={nodes} samples={[
+          ...history, sample("p", 4, 0, 100), sample("c", 4, 20, 200),
+        ]} />);
+        expect(tiles()).toEqual(["CPU20.0%", "RSS300 B", "Peak CPU60.0%", "Peak RSS300 B"]);
+      });
+
+      it("distinguishes unavailable subtree RSS from a measured zero", () => {
+        const nodes = [parent, child];
+        const { rerender } = render(<ProcessTraceDetail node={parent} nodes={nodes} samples={[]} />);
+        fireEvent.click(screen.getByRole("switch", { name: "Include children" }));
+        expect(tiles()).toEqual(["CPU—", "RSS—", "Peak CPU—", "Peak RSS—"]);
+
+        rerender(<ProcessTraceDetail node={parent} nodes={nodes} samples={[sample("p", 1, 0, 0)]} />);
+        expect(tiles()).toEqual(["CPU0.0%", "RSS0 B", "Peak CPU0.0%", "Peak RSS0 B"]);
       });
     });
 
