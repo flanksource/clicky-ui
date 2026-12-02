@@ -12,6 +12,12 @@ Toolchain: Vite + Vitest + Storybook + Astro Starlight + Playwright + pnpm works
 
 ## Quick start
 
+If you use Corepack, enable its pnpm shim so workspace scripts can run `pnpm` in child shells.
+
+```bash
+corepack enable pnpm
+```
+
 ```bash
 pnpm install
 pnpm run build
