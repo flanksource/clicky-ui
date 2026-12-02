@@ -11,9 +11,10 @@ const OPTIONS: ConfirmOptions = {
 
 function Harness({ options, onResult }: { options: ConfirmOptions; onResult: (ok: boolean) => void }) {
   const { confirm, dialog } = useConfirm();
+  const ask = async () => onResult(await confirm(options));
   return (
     <>
-      <button type="button" onClick={() => void confirm(options).then(onResult)}>
+      <button type="button" onClick={ask}>
         ask
       </button>
       {dialog}

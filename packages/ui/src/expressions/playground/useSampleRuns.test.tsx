@@ -53,6 +53,23 @@ describe("useSampleRuns", () => {
     ]);
   });
 
+  it("waits for each sample before starting the next", async () => {
+    let finishFirst: ((response: EvalResponse) => void) | undefined;
+    const first = new Promise<EvalResponse>((resolve) => { finishFirst = resolve; });
+    const response = { result: "ok", durationMs: 1 };
+    const evaluate = vi.fn()
+      .mockReturnValueOnce(first)
+      .mockResolvedValue(response);
+    const { result } = renderHook(() => useSampleRuns("/unused", payload, { evaluate }));
+
+    let run: Promise<void> | undefined;
+    await act(async () => { run = result.current.run(); });
+    expect(evaluate.mock.calls.map(([request]) => request)).toEqual([requestFor(SAMPLES[0]!)]);
+    await act(async () => { finishFirst?.(response); await run; });
+
+    expect(evaluate.mock.calls.map(([request]) => request)).toEqual(SAMPLES.map(requestFor));
+  });
+
   it("marks the results stale once the source or the samples change", async () => {
     const evaluate = vi.fn(async (): Promise<EvalResponse> => ({ result: "F", durationMs: 1 }));
     const { result, rerender } = renderHook((props: SampleRunsPayload) => useSampleRuns("/unused", props, { evaluate }), {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLatest } from "../../hooks/use-latest";
 import { evaluate, type EvalRequest, type EvalResponse } from "./api.ts";
 
 const AUTO_RUN_STORAGE_KEY = "expressions:auto-run";
@@ -21,6 +22,10 @@ export interface Evaluator {
 
 type Payload = Pick<EvalRequest, "language" | "source" | "input">;
 
+type LanguageSession = { language: Payload["language"] };
+type Evaluation = { session: LanguageSession; payload: Payload; response: EvalResponse | null };
+type EvaluationRequest = { session: LanguageSession; controller: AbortController; explicit: boolean };
+
 export interface EvaluatorOptions {
   mode?: "automatic" | "explicit";
   evaluate?: (request: EvalRequest, signal: AbortSignal) => Promise<EvalResponse>;
@@ -37,68 +42,56 @@ export interface EvaluatorOptions {
  */
 export function useEvaluator(apiBase: string, payload: Payload, options: EvaluatorOptions = {}): Evaluator {
   const explicit = options.mode === "explicit";
-  const [response, setResponse] = useState<EvalResponse | null>(null);
-  const [pending, setPending] = useState(false);
   const [autoRun, setAutoRunState] = useState(readAutoRun);
-  const [evaluated, setEvaluated] = useState<Payload | null>(null);
+  const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
+  const [request, setRequest] = useState<EvaluationRequest | null>(null);
+  const [session, setSession] = useState<LanguageSession>(() => ({ language: payload.language }));
+  if (session.language !== payload.language) setSession({ language: payload.language });
 
-  const abortRef = useRef<AbortController | undefined>(undefined);
-  const runningRef = useRef(false);
-  const optionsRef = useRef(options);
-  optionsRef.current = options;
-  // The current payload, so `run` stays referentially stable: it is wired into
-  // a Monaco action registered once at mount, which would otherwise capture the
-  // payload from the first render forever.
-  const payloadRef = useRef(payload);
-  payloadRef.current = payload;
+  const activeRequest = useRef<EvaluationRequest | null>(null);
+  const latest = useLatest({ payload, session, evaluate: options.evaluate });
+
+  useEffect(() => () => {
+    const active = activeRequest.current;
+    if (active?.session === session) active.controller.abort();
+  }, [session]);
 
   const evaluateNow = useCallback(async () => {
-    const current = payloadRef.current;
-    if (explicit && runningRef.current) return;
+    const { payload: current, session, evaluate: evaluateLocally } = latest.current;
+    const active = activeRequest.current;
+    if (explicit && active?.explicit && active.session === session) return;
+    active?.controller.abort();
     if (!current.source.trim()) {
-      if (!explicit) abortRef.current?.abort();
-      setResponse(null);
-      setEvaluated(current);
-      setPending(false);
+      activeRequest.current = null;
+      setRequest(null);
+      setEvaluation({ session, payload: current, response: null });
       return;
     }
 
-    if (!explicit) abortRef.current?.abort();
     const controller = new AbortController();
-    abortRef.current = controller;
-    if (explicit) runningRef.current = true;
+    const next = { session, controller, explicit };
+    activeRequest.current = next;
+    setRequest(next);
     try {
-      setPending(true);
-      const next = await (optionsRef.current.evaluate ?? ((request, signal) => evaluate(apiBase, request, signal)))(current, controller.signal);
+      const response = await (evaluateLocally ?? ((request, signal) => evaluate(apiBase, request, signal)))(current, controller.signal);
       if (!controller.signal.aborted) {
-        setResponse(next);
-        setEvaluated(current);
+        setEvaluation({ session, payload: current, response });
       }
     } catch (cause) {
       if (!controller.signal.aborted) {
-        setResponse({ result: "", durationMs: 0, error: { message: String(cause) } });
-        setEvaluated(current);
+        setEvaluation({ session, payload: current, response: { result: "", durationMs: 0, error: { message: String(cause) } } });
       }
     } finally {
-      if (abortRef.current === controller) {
-        runningRef.current = false;
-        setPending(false);
-      }
+      if (activeRequest.current === next) activeRequest.current = null;
+      setRequest((current) => current === next ? null : current);
     }
-  }, [apiBase, explicit]);
+  }, [apiBase, explicit, latest]);
 
   useEffect(() => {
     if (explicit || !autoRun) return;
     const timer = setTimeout(() => { void evaluateNow(); }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [payload.language, payload.source, payload.input, autoRun, explicit, evaluateNow]);
-
-  // Switching language changes what the source even means, so show nothing
-  // rather than the previous language's result.
-  useEffect(() => {
-    setResponse(null);
-    setEvaluated(null);
-  }, [payload.language]);
 
   const setAutoRun = useCallback(
     (next: boolean) => {
@@ -109,10 +102,11 @@ export function useEvaluator(apiBase: string, payload: Payload, options: Evaluat
     [evaluateNow, explicit],
   );
 
+  const current = evaluation?.session === session ? evaluation : null;
   return {
-    response,
-    pending,
-    stale: isStale(evaluated, payload),
+    response: current?.response ?? null,
+    pending: request?.session === session,
+    stale: isStale(current?.payload ?? null, payload),
     autoRun: explicit ? false : autoRun,
     explicit,
     setAutoRun,

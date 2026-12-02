@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLatest } from "../../hooks/use-latest";
 import { evaluate as evaluateRemote, type EvalRequest, type EvalResponse, type PlaygroundSample } from "./api.ts";
 import type { EvalLanguage } from "./languages.ts";
 import type { EvaluatorOptions } from "./useEvaluator.ts";
@@ -40,10 +41,7 @@ export function useSampleRuns(
   const [progress, setProgress] = useState<SampleRuns["progress"]>(null);
   const [evaluated, setEvaluated] = useState<string | null>(null);
 
-  const payloadRef = useRef(payload);
-  payloadRef.current = payload;
-  const optionsRef = useRef(options);
-  optionsRef.current = options;
+  const latest = useLatest({ payload, evaluate: options.evaluate });
   const runningRef = useRef(false);
   const abortRef = useRef<AbortController | undefined>(undefined);
 
@@ -51,7 +49,7 @@ export function useSampleRuns(
 
   const run = useCallback(async () => {
     if (runningRef.current) return;
-    const current = payloadRef.current;
+    const { payload: current, evaluate } = latest.current;
     if (!current.source.trim() || current.samples.length === 0) {
       setResults([]);
       setEvaluated(fingerprint(current));
@@ -61,21 +59,22 @@ export function useSampleRuns(
     runningRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
-    const requests: EvalRequest[] = current.samples.map((sample) => ({
-      language: current.language,
-      source: current.source,
-      input: sample.input,
+    const requests = current.samples.map((sample) => ({
+      sample,
+      request: { language: current.language, source: current.source, input: sample.input },
     }));
+    const total = requests.length;
     try {
-      const evaluateOne = optionsRef.current.evaluate ?? ((request: EvalRequest, signal: AbortSignal) => evaluateRemote(apiBase, request, signal));
+      const evaluateOne = evaluate ?? ((request: EvalRequest, signal: AbortSignal) => evaluateRemote(apiBase, request, signal));
 
       // The results shown from here on belong to this payload, so they are
       // current while they arrive and go stale only once it is edited.
       const collected: SampleResult[] = [];
       setResults([]);
       setEvaluated(fingerprint(current));
-      setProgress({ done: 0, total: requests.length });
-      for (const [index, request] of requests.entries()) {
+      setProgress({ done: 0, total });
+      const runSample = async ({ sample, request }: (typeof requests)[number], index: number) => {
+        if (controller.signal.aborted) return;
         let response: EvalResponse;
         try {
           response = await evaluateOne(request, controller.signal);
@@ -84,15 +83,19 @@ export function useSampleRuns(
           response = { result: "", durationMs: 0, error: { message: String(cause) } };
         }
         if (controller.signal.aborted) return;
-        collected.push({ sample: current.samples[index]!, response });
+        collected.push({ sample, response });
         setResults([...collected]);
-        setProgress({ done: index + 1, total: requests.length });
-      }
+        setProgress({ done: index + 1, total });
+      };
+      await requests.reduce(
+        (previous, entry, index) => previous.then(() => runSample(entry, index)),
+        Promise.resolve(),
+      );
     } finally {
       runningRef.current = false;
       if (!controller.signal.aborted) setProgress(null);
     }
-  }, [apiBase]);
+  }, [apiBase, latest]);
 
   return {
     results,

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { Combobox } from "../../components/Combobox";
+import { useLatest } from "../../hooks/use-latest";
 import { Tabs } from "../../layout/Tabs";
 import { MonacoEditor } from "../../monaco/MonacoEditor";
 import type { Monaco } from "@monaco-editor/react";
@@ -82,6 +83,8 @@ const SOURCE_MODEL_PATH = "inmemory://expressions/source";
 const INPUT_MODEL_PATH = "inmemory://expressions/input.yaml";
 
 const EMPTY_STATE: PlaygroundState = { language: "cel", source: "", input: "" };
+const NO_SAMPLES: PlaygroundSample[] = [];
+const NO_EXAMPLES: Example[] = [];
 
 /**
  * An editor for one expression, the document it runs against, and its result.
@@ -101,7 +104,7 @@ export function ExpressionPlayground({
   examples,
   spec,
   evaluate,
-  samples = [],
+  samples = NO_SAMPLES,
   expectation,
   executionMode,
   formatPath,
@@ -111,25 +114,14 @@ export function ExpressionPlayground({
   defaultValue,
   className,
 }: ExpressionPlaygroundProps) {
-  const [uncontrolled, setUncontrolled] = useState<PlaygroundState>(
-    () => defaultValue ?? { ...EMPTY_STATE, language: offered[0]?.id ?? "cel" },
-  );
-  const state = value ?? uncontrolled;
-
-  const update = useCallback(
-    (patch: Partial<PlaygroundState>) => {
-      const next = { ...state, ...patch };
-      if (!value) setUncontrolled(next);
-      onChange?.(next);
-    },
-    [state, value, onChange],
-  );
-
+  const { state, update } = usePlaygroundState({ value, onChange, defaultValue, offered });
   const language = useMemo(
     () => languageById(state.language, offered),
     [state.language, offered],
   );
-  const [outputTab, setOutputTab] = useState("result");
+  const [selectedTab, setOutputTab] = useState("result");
+  const outputTab = selectedTab === "spec" && !language.catalogue ? "result" : selectedTab;
+  if (outputTab !== selectedTab) setOutputTab(outputTab);
 
   const evaluator = useEvaluator(apiBase, {
     language: language.evalLanguage,
@@ -153,97 +145,13 @@ export function ExpressionPlayground({
     ? { ...evaluator, explicit: true, autoRun: false, run: sampleRuns.run, pending: sampleRuns.pending, stale: sampleRuns.stale }
     : evaluator;
 
-  // Completion reads the document through a ref: languages are registered once,
-  // before the first editor mounts, while the input keeps being edited after.
   const parsedInput = useParsedInput(state.input);
-  const environmentRef = useRef<unknown>(undefined);
-  environmentRef.current = parsedInput.value;
-
-  const [served, setServed] = useState<GomplateSpec>();
-  const servedRef = useRef<GomplateSpec>(undefined);
-  servedRef.current = served;
-  const activeSpec = useMemo(() => mergeSpec(packagedSpec, spec ?? served), [spec, served]);
-
-  const [fetched, setFetched] = useState<Example[]>();
-  const available = examples ?? fetched ?? [];
-  const forLanguage = available.filter(
+  const { activeSpec, registerLanguages } = usePlaygroundCatalogue({ apiBase, spec, environment: parsedInput.value });
+  const forLanguage = usePlaygroundExamples(apiBase, examples).filter(
     (example) => example.language === language.evalLanguage,
   );
-
-  // Registration must happen before the first model is created, or Monaco
-  // resolves the language id to plaintext and never revisits it. Which of the
-  // two lands first is a race -- Monaco loads slowly, the fetch returns fast --
-  // so both paths apply the catalogue.
-  const registered = useRef<RegisteredLanguages | null>(null);
-  const registerLanguages = useCallback((monaco: Monaco) => {
-    const current = spec ?? servedRef.current;
-    registered.current = registerGomplateLanguages(monaco, {
-      environment: () => environmentRef.current,
-      ...(current ? { spec: current } : {}),
-    });
-  }, [spec]);
-
-  useEffect(() => {
-    if (spec) return;
-    const controller = new AbortController();
-    void fetchSpec(apiBase, controller.signal).then((next) => {
-      if (!controller.signal.aborted) setServed(next);
-    });
-    return () => controller.abort();
-  }, [apiBase, spec]);
-
-  useEffect(() => {
-    if (spec ?? served) registered.current?.setSpec(spec ?? served);
-  }, [spec, served]);
-
-  useEffect(() => {
-    if (examples) return;
-    const controller = new AbortController();
-    void fetchExamples(apiBase, controller.signal).then((next) => {
-      if (!controller.signal.aborted && next) setFetched(next);
-    });
-    return () => controller.abort();
-  }, [apiBase, examples]);
-
+  const { onEditorMount, insertExpression } = usePlaygroundEditors({ run: runner.run, pathInsertion });
   useMarkers(evaluator.response);
-  const applyTheme = useEditorTheme();
-
-  useEffect(() => {
-    if (outputTab === "spec" && !language.catalogue) setOutputTab("result");
-  }, [language.catalogue, outputTab]);
-
-  // The Monaco action is registered once per editor, so it has to reach the
-  // current `run` through a ref rather than capturing it.
-  const runRef = useRef(runner.run);
-  runRef.current = runner.run;
-  const sourceEditor = useRef<Parameters<typeof registerRunAction>[0] | null>(
-    null,
-  );
-  const onEditorMount = useCallback(
-    (editor: Parameters<typeof registerRunAction>[0], monaco: Monaco) => {
-      applyTheme();
-      registerRunAction(editor, monaco, () => runRef.current());
-      if (editor.getModel()?.uri.toString() === SOURCE_MODEL_PATH)
-        sourceEditor.current = editor;
-    },
-    [applyTheme],
-  );
-
-  /** Writes a path from the object graph where the author last left the caret, or over the whole expression. */
-  const insertExpression = useCallback((expression: string) => {
-    const editor = sourceEditor.current;
-    const range =
-      pathInsertion === "replace" ? editor?.getModel()?.getFullModelRange() : editor?.getSelection();
-    if (!editor || !range) return;
-    editor.executeEdits("object-graph", [
-      { range, text: expression, forceMoveMarkers: true },
-    ]);
-    editor.focus();
-  }, [pathInsertion]);
-
-  const catalogue = language.catalogue
-    ? activeSpec[language.catalogue].functions
-    : [];
 
   return (
     <div className={`flex h-full min-h-0 ${className ?? ""}`}>
@@ -256,29 +164,7 @@ export function ExpressionPlayground({
               label="Expression"
               actions={<RunControls evaluator={runner} label={showingSamples ? "Run all" : "Run"} />}
               hint={
-                forLanguage.length > 0 ? (
-                  <Combobox
-                    options={forLanguage.map((example) => ({
-                      value: example.name,
-                      label: example.name,
-                    }))}
-                    value=""
-                    allowCustomValue={false}
-                    placeholder="Load an example…"
-                    ariaLabel="Load an example"
-                    className="w-56"
-                    onChange={(name) => {
-                      const example = forLanguage.find(
-                        (candidate) => candidate.name === name,
-                      );
-                      if (example)
-                        update({
-                          source: example.source,
-                          input: example.input,
-                        });
-                    }}
-                  />
-                ) : undefined
+                <ExamplePicker examples={forLanguage} onPick={({ source, input }) => update({ source, input })} />
               }
             >
               <MonacoEditor
@@ -321,55 +207,196 @@ export function ExpressionPlayground({
         />
       </div>
 
-      <div className="flex min-h-0 w-1/2 flex-col">
-        <div className="border-b border-border px-4">
-          <Tabs
-            tabs={[
-              { id: "result", label: "Result" },
-              { id: "graph", label: "Object graph" },
-              { id: "tokens", label: "Tokens" },
-              ...(language.catalogue
-                ? [{ id: "spec", label: "Functions", count: catalogue.length }]
-                : []),
-            ]}
-            value={outputTab}
-            onChange={setOutputTab}
-          />
-        </div>
+      <PlaygroundOutput
+        tab={outputTab}
+        onTabChange={setOutputTab}
+        language={language}
+        spec={activeSpec}
+        document={parsedInput.value}
+        source={state.source}
+        onInsert={insertExpression}
+        formatPath={formatPath}
+        result={{
+          view: resultView,
+          onViewChange: setResultView,
+          evaluator,
+          sampleRuns,
+          samples,
+          expectation,
+          onUseInput: (input) => update({ input }),
+        }}
+      />
+    </div>
+  );
+}
 
-        <div className="min-h-0 flex-1">
-          {outputTab === "result" ? (
-            <ResultView
-              view={resultView}
-              onViewChange={setResultView}
-              evaluator={evaluator}
-              sampleRuns={sampleRuns}
-              samples={samples}
-              expectation={expectation}
-              onUseInput={(input) => update({ input })}
-            />
-          ) : null}
-          {outputTab === "graph" ? (
-            <GraphPanel
-              document={parsedInput.value}
-              languageId={language.editorLanguage}
-              onInsert={insertExpression}
-              {...(formatPath ? { formatPath } : {})}
-            />
-          ) : null}
-          {outputTab === "tokens" ? (
-            <TokensPanel
-              source={state.source}
-              languageId={language.editorLanguage}
-            />
-          ) : null}
-          {outputTab === "spec" && language.catalogue ? (
-            <SpecPanel flavour={language.catalogue} spec={activeSpec} />
-          ) : null}
-        </div>
+function ExamplePicker({ examples, onPick }: { examples: Example[]; onPick: (example: Example) => void }) {
+  if (examples.length === 0) return null;
+  return (
+    <Combobox
+      options={examples.map(({ name }) => ({ value: name, label: name }))}
+      value=""
+      allowCustomValue={false}
+      placeholder="Load an example…"
+      ariaLabel="Load an example"
+      className="w-56"
+      onChange={(name) => {
+        const example = examples.find((candidate) => candidate.name === name);
+        if (example) onPick(example);
+      }}
+    />
+  );
+}
+
+function PlaygroundOutput({
+  tab,
+  onTabChange,
+  language,
+  spec,
+  document,
+  source,
+  onInsert,
+  formatPath,
+  result,
+}: {
+  tab: string;
+  onTabChange: (tab: string) => void;
+  language: PlaygroundLanguage;
+  spec: GomplateSpec;
+  document: unknown;
+  source: string;
+  onInsert: (expression: string) => void;
+  formatPath: FormatPath | undefined;
+  result: ComponentProps<typeof ResultView>;
+}) {
+  const { catalogue, editorLanguage } = language;
+  return (
+    <div className="flex min-h-0 w-1/2 flex-col">
+      <div className="border-b border-border px-4">
+        <Tabs
+          tabs={[
+            { id: "result", label: "Result" },
+            { id: "graph", label: "Object graph" },
+            { id: "tokens", label: "Tokens" },
+            ...(catalogue
+              ? [{ id: "spec", label: "Functions", count: spec[catalogue].functions.length }]
+              : []),
+          ]}
+          value={tab}
+          onChange={onTabChange}
+        />
+      </div>
+
+      <div className="min-h-0 flex-1">
+        {tab === "result" && <ResultView {...result} />}
+        {tab === "graph" && (
+          <GraphPanel
+            document={document}
+            languageId={editorLanguage}
+            onInsert={onInsert}
+            {...(formatPath ? { formatPath } : {})}
+          />
+        )}
+        {tab === "tokens" && <TokensPanel source={source} languageId={editorLanguage} />}
+        {tab === "spec" && catalogue && <SpecPanel flavour={catalogue} spec={spec} />}
       </div>
     </div>
   );
+}
+
+function usePlaygroundState({ value, onChange, defaultValue, offered }: {
+  value: PlaygroundState | undefined;
+  onChange: ExpressionPlaygroundProps["onChange"];
+  defaultValue: PlaygroundState | undefined;
+  offered: PlaygroundLanguage[];
+}) {
+  const [uncontrolled, setUncontrolled] = useState<PlaygroundState>(
+    () => defaultValue ?? { ...EMPTY_STATE, language: offered[0]?.id ?? "cel" },
+  );
+  const state = value ?? uncontrolled;
+  const update = useCallback((patch: Partial<PlaygroundState>) => {
+    const next = { ...state, ...patch };
+    if (!value) setUncontrolled(next);
+    onChange?.(next);
+  }, [state, value, onChange]);
+  return { state, update };
+}
+
+function usePlaygroundCatalogue({ apiBase, spec, environment }: {
+  apiBase: string;
+  spec: GomplateSpec | undefined;
+  environment: unknown;
+}) {
+  const [served, setServed] = useState<GomplateSpec>();
+  const catalogue = spec ?? served;
+  const activeSpec = useMemo(() => mergeSpec(packagedSpec, catalogue), [catalogue]);
+  const latest = useLatest({ environment, catalogue });
+
+  // Monaco registers languages before creating the first model. The catalogue
+  // fetch and editor mount can finish in either order.
+  const registered = useRef<RegisteredLanguages | null>(null);
+  const registerLanguages = useCallback((monaco: Monaco) => {
+    const current = latest.current.catalogue;
+    registered.current = registerGomplateLanguages(monaco, {
+      environment: () => latest.current.environment,
+      ...(current ? { spec: current } : {}),
+    });
+  }, [latest]);
+
+  useEffect(() => {
+    if (spec) return;
+    const controller = new AbortController();
+    void fetchSpec(apiBase, controller.signal).then((next) => {
+      if (!controller.signal.aborted) setServed(next);
+    });
+    return () => controller.abort();
+  }, [apiBase, spec]);
+
+  useEffect(() => {
+    if (catalogue) registered.current?.setSpec(catalogue);
+  }, [catalogue]);
+
+  return { activeSpec, registerLanguages };
+}
+
+function usePlaygroundExamples(apiBase: string, examples: Example[] | undefined) {
+  const [fetched, setFetched] = useState<Example[]>();
+  useEffect(() => {
+    if (examples) return;
+    const controller = new AbortController();
+    void fetchExamples(apiBase, controller.signal).then((next) => {
+      if (!controller.signal.aborted && next) setFetched(next);
+    });
+    return () => controller.abort();
+  }, [apiBase, examples]);
+  return examples ?? fetched ?? NO_EXAMPLES;
+}
+
+function usePlaygroundEditors({ run, pathInsertion }: { run: Evaluator["run"]; pathInsertion: "caret" | "replace" }) {
+  const applyTheme = useEditorTheme();
+  const runRef = useLatest(run);
+  const sourceEditor = useRef<Parameters<typeof registerRunAction>[0] | null>(null);
+  const onEditorMount = useCallback(
+    (editor: Parameters<typeof registerRunAction>[0], monaco: Monaco) => {
+      applyTheme();
+      registerRunAction(editor, monaco, () => runRef.current());
+      if (editor.getModel()?.uri.toString() === SOURCE_MODEL_PATH)
+        sourceEditor.current = editor;
+    },
+    [applyTheme, runRef],
+  );
+
+  const insertExpression = useCallback((expression: string) => {
+    const editor = sourceEditor.current;
+    if (!editor) return;
+    const range = pathInsertion === "replace" ? editor.getModel()?.getFullModelRange() : editor.getSelection();
+    if (!range) return;
+    editor.executeEdits("object-graph", [
+      { range, text: expression, forceMoveMarkers: true },
+    ]);
+    editor.focus();
+  }, [pathInsertion]);
+  return { onEditorMount, insertExpression };
 }
 
 function EditorPane({
