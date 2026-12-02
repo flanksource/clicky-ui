@@ -53,11 +53,6 @@ export interface ExpressionPlaygroundProps {
   /** Host evaluator for runtimes beyond the packaged playground API. */
   evaluate?: (request: EvalRequest, signal: AbortSignal) => Promise<EvalResponse>;
   /**
-   * Runs before every run with the evaluations it is about to make -- one for
-   * the current input, one per sample for "All samples". Return false to cancel.
-   */
-  beforeRun?: (requests: EvalRequest[]) => boolean | Promise<boolean>;
-  /**
    * Inputs the expression should hold for. With two or more, the Result tab
    * offers "All samples", which evaluates the expression against each in turn.
    */
@@ -106,7 +101,6 @@ export function ExpressionPlayground({
   examples,
   spec,
   evaluate,
-  beforeRun,
   samples = [],
   expectation,
   executionMode,
@@ -144,7 +138,6 @@ export function ExpressionPlayground({
   }, {
     ...(executionMode ? { mode: executionMode } : {}),
     ...(evaluate ? { evaluate } : {}),
-    ...(beforeRun ? { beforeRun } : {}),
   });
 
   const [resultView, setResultView] = useState<ResultViewId>("input");
@@ -154,7 +147,6 @@ export function ExpressionPlayground({
     samples,
   }, {
     ...(evaluate ? { evaluate } : {}),
-    ...(beforeRun ? { beforeRun } : {}),
   });
   // Run, its shortcut and the Monaco action all drive whichever result view is
   // showing, so "run" never means evaluating something the author cannot see.

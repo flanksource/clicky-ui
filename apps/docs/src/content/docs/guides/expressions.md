@@ -96,44 +96,29 @@ The host owns navigation and gives the playground a bounded height. If the appli
 | `spec` | Host function catalog. When supplied, the playground does not request `/spec`. |
 | `evaluate` | Host evaluator used instead of `POST /eval`. |
 | `executionMode` | `"explicit"` evaluates only on Run; `"automatic"` (default) also evaluates as the author types. |
-| `beforeRun` | Receives every evaluation a run is about to make (one per sample for **All samples**); return `false` to cancel. |
 | `samples` | Inputs the expression should hold for. With two or more, the Result tab offers **All samples**. |
 | `expectation` | Allowed values, rules and a `validate` function for the result. Shown above the result with a verdict. |
 | `formatPath` | Host syntax for paths inserted from the object graph. |
 | `value`, `onChange` | Controlled editing state and its change callback. |
 | `defaultValue` | Initial state for an uncontrolled playground. |
 
-### Confirm runs, check results, cover every sample
+### Check results, cover every sample
 
-When evaluation has side effects, confirm the whole run once with `useConfirm`. When the result feeds a typed field, pass its allowed values and a validator. When several inputs exist, pass them as `samples`:
+When evaluation has side effects, use `executionMode="explicit"` so it runs only on **Run**. When the result feeds a typed field, pass its allowed values and a validator. When several inputs exist, pass them as `samples`:
 
 ```tsx
-import { useConfirm } from "@flanksource/clicky-ui";
 import { ExpressionPlayground } from "@flanksource/clicky-ui/expressions/playground";
 
-const { confirm, dialog } = useConfirm();
-
-<>
-  <ExpressionPlayground
-    executionMode="explicit"
-    evaluate={evaluateOnServer}
-    beforeRun={(requests) =>
-      confirm({
-        title: "Run against staging?",
-        warning: "Custom functions may change data.",
-        confirmLabel: requests.length > 1 ? `Run ${requests.length} samples` : "Run",
-        remember: { key: "expression-run:staging" },
-      })
-    }
-    expectation={{
-      options: [{ value: "F", label: "Female" }, { value: "M", label: "Male" }],
-      rules: ["String", "Required"],
-      validate: (response) => (["F", "M"].includes(response.result) ? [] : ["Not an allowed value"]),
-    }}
-    samples={rows.map((row) => ({ id: row.id, label: `Row ${row.id}`, input: JSON.stringify(row) }))}
-  />
-  {dialog}
-</>;
+<ExpressionPlayground
+  executionMode="explicit"
+  evaluate={evaluateOnServer}
+  expectation={{
+    options: [{ value: "F", label: "Female" }, { value: "M", label: "Male" }],
+    rules: ["String", "Required"],
+    validate: (response) => (["F", "M"].includes(response.result) ? [] : ["Not an allowed value"]),
+  }}
+  samples={rows.map((row) => ({ id: row.id, label: `Row ${row.id}`, input: JSON.stringify(row) }))}
+/>;
 ```
 
 **All samples** evaluates the samples one after another, never in parallel, so functions with side effects see them in order. It lists each sample's outcome (valid, empty, invalid or failed), and **Next failure** steps through the broken ones.

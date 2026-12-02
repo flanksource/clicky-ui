@@ -16,40 +16,26 @@ function requestFor(sample: PlaygroundSample): EvalRequest {
 }
 
 describe("useSampleRuns", () => {
-  it("asks once for the whole batch, then evaluates every sample in order", async () => {
+  it("evaluates every sample in order", async () => {
     const order: string[] = [];
     const evaluate = vi.fn(async (request: EvalRequest): Promise<EvalResponse> => {
       order.push(request.input ?? "");
       return { result: String(order.length), durationMs: 1 };
     });
-    const beforeRun = vi.fn(async () => true);
-    const { result } = renderHook(() => useSampleRuns("/unused", payload, { evaluate, beforeRun }));
+    const { result } = renderHook(() => useSampleRuns("/unused", payload, { evaluate }));
 
     await act(async () => { await result.current.run(); });
 
     expect({
-      asked: beforeRun.mock.calls,
       order,
       results: result.current.results.map((entry) => [entry.sample.id, entry.response.result]),
       stale: result.current.stale,
       pending: result.current.pending,
     }).toEqual({
-      asked: [[SAMPLES.map(requestFor)]],
-      order: SAMPLES.map((sample) => sample.input),
+      order: SAMPLES.map((sample) => requestFor(sample).input),
       results: [["2", "1"], ["3", "2"], ["4", "3"]],
       stale: false,
       pending: false,
-    });
-  });
-
-  it("evaluates nothing when the batch is declined", async () => {
-    const evaluate = vi.fn();
-    const { result } = renderHook(() => useSampleRuns("/unused", payload, { evaluate, beforeRun: async () => false }));
-    await act(async () => { await result.current.run(); });
-    expect({ calls: evaluate.mock.calls.length, results: result.current.results, stale: result.current.stale }).toEqual({
-      calls: 0,
-      results: [],
-      stale: true,
     });
   });
 
@@ -90,8 +76,7 @@ describe("useSampleRuns", () => {
     const evaluate = vi.fn(() => new Promise<EvalResponse>((resolve) => {
       finish = () => resolve({ result: "F", durationMs: 1 });
     }));
-    const beforeRun = vi.fn(async () => true);
-    const { result } = renderHook(() => useSampleRuns("/unused", { ...payload, samples: SAMPLES.slice(0, 1) }, { evaluate, beforeRun }));
+    const { result } = renderHook(() => useSampleRuns("/unused", { ...payload, samples: SAMPLES.slice(0, 1) }, { evaluate }));
 
     let first: Promise<void> | undefined;
     await act(async () => { first = result.current.run(); });
@@ -99,8 +84,7 @@ describe("useSampleRuns", () => {
     await act(async () => { await result.current.run(); });
     await act(async () => { finish?.(); await first; });
 
-    expect({ asked: beforeRun.mock.calls.length, calls: evaluate.mock.calls.length, progress: result.current.progress }).toEqual({
-      asked: 1,
+    expect({ calls: evaluate.mock.calls.length, progress: result.current.progress }).toEqual({
       calls: 1,
       progress: null,
     });
