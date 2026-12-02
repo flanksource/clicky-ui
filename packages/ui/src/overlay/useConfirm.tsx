@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ConfirmDialog, type ConfirmOptions } from "./ConfirmDialog";
-import { forgetConfirm, isConfirmRemembered, subscribeConfirmMemory } from "./confirmMemory";
 
 type PendingConfirm = { options: ConfirmOptions; resolve: (confirmed: boolean) => void };
 
 /**
  * Promise-returning confirmation, for call sites that need an answer inline —
- * a `beforeRun` hook, a guard before a mutation. Render `dialog` once.
+ * a guard before a mutation. Render `dialog` once.
  */
 export function useConfirm(): {
   confirm: (options: ConfirmOptions) => Promise<boolean>;
@@ -18,7 +17,6 @@ export function useConfirm(): {
   useEffect(() => () => pendingRef.current?.resolve(false), []);
 
   const confirm = useCallback((options: ConfirmOptions) => {
-    if (options.remember && isConfirmRemembered(options.remember.key)) return Promise.resolve(true);
     // A newer request supersedes one still on screen.
     pendingRef.current?.resolve(false);
     return new Promise<boolean>((resolve) => {
@@ -38,20 +36,4 @@ export function useConfirm(): {
     <ConfirmDialog {...pending.options} open onConfirm={() => settle(true)} onCancel={() => settle(false)} />
   ) : null;
   return { confirm, dialog };
-}
-
-/**
- * Whether `key` holds a remembered confirmation, live, and a way to clear it —
- * for the "you will not be asked" banner a remembered choice owes the user.
- */
-export function useConfirmMemory(key: string | undefined): { remembered: boolean; forget: () => void } {
-  const remembered = useSyncExternalStore(
-    subscribeConfirmMemory,
-    () => key !== undefined && isConfirmRemembered(key),
-    () => false,
-  );
-  const forget = useCallback(() => {
-    if (key !== undefined) forgetConfirm(key);
-  }, [key]);
-  return { remembered, forget };
 }
