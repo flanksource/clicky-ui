@@ -10,8 +10,9 @@ import {
   processSeries,
   pruneExitedProcesses,
   sparklinePoints,
+  subtreeSeries,
 } from "./process-tree";
-import type { ProcessNodeRow } from "./types";
+import type { ProcessNodeRow, ProcessSampleRow } from "./types";
 
 const node = (key: string, parentKey?: string, startedAt = "2026-10-01T09:00:00.000Z"): ProcessNodeRow => ({
   ...processNodeRows[0]!,
@@ -184,5 +185,26 @@ describe("sparklinePoints", () => {
 
   it("needs two points to draw a line", () => {
     expect(sparklinePoints([5], 40, 10)).toBeUndefined();
+  });
+});
+
+describe("subtreeSeries", () => {
+  const rows = [node("1"), node("2", "1"), node("3", "2"), node("9")];
+  const sample = (key: string, tick: number, cpuPercent: number | null, rssBytes: number): ProcessSampleRow => ({
+    sampledAt: `2026-10-01T09:00:0${tick}.000Z`, tick, key, pid: Number(key), cpuPercent, memoryPercent: 0, rssBytes,
+  });
+  const samples = [
+    sample("1", 1, 10, 100), sample("2", 1, 50, 200),
+    sample("1", 2, 10, 100), sample("2", 2, null, 300), sample("3", 2, 30, 50),
+    sample("1", 3, 10, 100),
+    sample("9", 1, 900, 9_000), sample("9", 2, 900, 9_000),
+  ];
+
+  it("sums the process and every descendant per sampling tick, skipping unknown CPU and other processes", () => {
+    expect(subtreeSeries(rows, samples, "1")).toEqual({ cpu: [60, 40, 10], rss: [300, 450, 100] });
+  });
+
+  it("is the process's own series for a leaf", () => {
+    expect(subtreeSeries(rows, samples, "3")).toEqual({ cpu: [30], rss: [50] });
   });
 });

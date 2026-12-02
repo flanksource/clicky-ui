@@ -22,6 +22,21 @@ describe("ProgressBars", () => {
     expect(bars).toHaveAttribute("data-bar-density", "default");
   });
 
+  it("lets a unit without a label carry its suffix in the formatted value", () => {
+    render(
+      <ProgressBars
+        variant="cell"
+        title="CPU"
+        hoverCard={false}
+        usage={125}
+        unit={{ perBar: 100, label: "", format: (units) => `${(units * 100).toFixed(1)}%` }}
+      />,
+    );
+
+    expect(screen.getByText("125.0%").textContent).toBe("125.0%");
+    expect(screen.getByTitle("CPU: 125.0%")).toBeInTheDocument();
+  });
+
   it("appends the capacity to the caption when showCapacity is set", () => {
     render(
       <ProgressBars

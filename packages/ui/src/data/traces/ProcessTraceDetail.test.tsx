@@ -98,6 +98,35 @@ describe("ProcessTraceDetail", () => {
       expect(screen.queryByText("Disk write")).not.toBeInTheDocument();
     });
 
+    describe("including children", () => {
+      const parent: ProcessNodeRow = { ...plain, key: "p", pid: 1, cpuPercent: 10, rssBytes: 100, peakCpuPercent: 10, peakRssBytes: 100 };
+      const child: ProcessNodeRow = { ...plain, key: "c", pid: 2, parentKey: "p" };
+      const sample = (key: string, tick: number, cpuPercent: number, rssBytes: number): ProcessSampleRow => ({
+        sampledAt: `2026-10-01T09:00:0${tick}.000Z`, tick, key, pid: 0, cpuPercent, memoryPercent: 0, rssBytes,
+      });
+      const samples = [sample("p", 1, 10, 100), sample("c", 1, 50, 200), sample("p", 2, 10, 100), sample("c", 2, 70, 900), sample("p", 3, 10, 100)];
+      const tiles = () => {
+        const resources = section("Resources");
+        // The tiles come before the sparklines, which reuse the RSS label.
+        return ["CPU", "RSS", "Peak CPU", "Peak RSS"].map((label) => resources.getAllByText(label)[0]!.parentElement!.textContent);
+      };
+
+      it("starts with the process's own figures and offers the toggle only when it has children", () => {
+        const { rerender } = render(<ProcessTraceDetail node={parent} nodes={[parent, child]} samples={samples} />);
+        expect(screen.getByRole("switch", { name: "Include children" })).toHaveAttribute("aria-checked", "false");
+        expect(tiles()).toEqual(["CPU10.0%", "RSS100 B", "Peak CPU10.0%", "Peak RSS100 B"]);
+        rerender(<ProcessTraceDetail node={child} nodes={[parent, child]} samples={samples} />);
+        expect(screen.queryByRole("switch", { name: "Include children" })).not.toBeInTheDocument();
+      });
+
+      it("shows the latest and the peak of the per-sample sums over the process and its children once toggled", () => {
+        render(<ProcessTraceDetail node={parent} nodes={[parent, child]} samples={samples} />);
+        fireEvent.click(screen.getByRole("switch", { name: "Include children" }));
+        expect(tiles()).toEqual(["CPU10.0%", "RSS100 B", "Peak CPU80.0%", "Peak RSS1000 B"]);
+        expect(screen.getByText("max 80.0%")).toBeInTheDocument();
+      });
+    });
+
     it("shows the latest cumulative disk read and write as tiles, with sparklines over the samples", () => {
       render(<ProcessTraceDetail node={busyChild} samples={processFacetSampleRows} />);
       const resources = section("Resources");

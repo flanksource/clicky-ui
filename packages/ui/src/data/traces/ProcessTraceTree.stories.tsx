@@ -21,7 +21,7 @@ const meta: Meta<typeof ProcessTraceTree> = {
 export default meta;
 type Story = StoryObj<typeof ProcessTraceTree>;
 
-function Selectable({ withSamples }: { withSamples: boolean }) {
+function Selectable({ withSamples, showUsageBars = false }: { withSamples: boolean; showUsageBars?: boolean }) {
   const [selectedKey, setSelectedKey] = useState<string | null>("101:100");
   return (
     <div className="max-w-3xl rounded-md border border-border">
@@ -29,11 +29,19 @@ function Selectable({ withSamples }: { withSamples: boolean }) {
         nodes={processNodeRows}
         selectedKey={selectedKey}
         onSelect={setSelectedKey}
+        showUsageBars={showUsageBars}
         {...(withSamples ? { samples: processSampleRows } : {})}
       />
     </div>
   );
 }
+
+export const WithUsageBars: Story = {
+  render: () => <Selectable withSamples showUsageBars />,
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByLabelText("CPU for pid 101: 88.2%")).toBeInTheDocument();
+  },
+};
 
 export const Forest: Story = {
   render: () => <Selectable withSamples={false} />,
