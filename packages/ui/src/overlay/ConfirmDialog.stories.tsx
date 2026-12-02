@@ -2,9 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { Button } from "../components/button";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { useConfirm, useConfirmMemory } from "./useConfirm";
-
-const REMEMBER_KEY = "storybook:run-against-staging";
+import { useConfirm } from "./useConfirm";
 
 const meta: Meta<typeof ConfirmDialog> = {
   title: "Overlay/ConfirmDialog",
@@ -17,7 +15,6 @@ const meta: Meta<typeof ConfirmDialog> = {
     confirmLabel: "Run",
     cancelLabel: "Cancel",
     variant: "default",
-    remember: { key: REMEMBER_KEY, label: "Remember my choice for staging" },
     onConfirm: () => undefined,
     onCancel: () => undefined,
   },
@@ -34,19 +31,16 @@ const meta: Meta<typeof ConfirmDialog> = {
     docs: {
       description: {
         component: [
-          "A small `Modal` asking the user to confirm an action, with an optional warning banner and an optional **Remember my choice** checkbox.",
+          "A small `Modal` asking the user to confirm an action, with an optional warning banner.",
           "",
           "**Behavior**",
           "- Escape and the close button cancel.",
-          "- Only a confirmation is remembered (localStorage key `clicky-ui:confirm:<remember.key>`); a cancel never is.",
-          "- Where localStorage is unavailable the checkbox is hidden and the prompt always shows.",
           "",
           "**Usage**",
           "```tsx",
           "const { confirm, dialog } = useConfirm();",
-          "const { remembered, forget } = useConfirmMemory(key);",
-          "if (await confirm({ title: 'Run?', warning: '…', remember: { key } })) run();",
-          "return <>{remembered && <button onClick={forget}>Ask again</button>}{dialog}</>;",
+          "if (await confirm({ title: 'Delete?', warning: '…' })) remove();",
+          "return <>{dialog}</>;",
           "```",
         ].join("\n"),
       },
@@ -95,31 +89,21 @@ export const PromiseHook: Story = {
     docs: {
       description: {
         story:
-          "`useConfirm` returns a promise-based `confirm` and the dialog to render. Once the choice is remembered the promise resolves without a prompt, and `useConfirmMemory` drives the banner that offers to ask again.",
+          "`useConfirm` returns a promise-based `confirm` and the dialog to render. The promise resolves true on confirm and false on cancel, Escape or close.",
       },
     },
   },
   render: () => {
     const { confirm, dialog } = useConfirm();
-    const { remembered, forget } = useConfirmMemory(REMEMBER_KEY);
     const [runs, setRuns] = useState(0);
     return (
       <div className="space-y-3">
-        {remembered ? (
-          <p className="text-sm">
-            Runs skip confirmation.{" "}
-            <button type="button" className="underline" onClick={forget}>
-              Ask again
-            </button>
-          </p>
-        ) : null}
         <Button
           onClick={async () => {
             const confirmed = await confirm({
               title: "Run against staging?",
               warning: "Custom SQL functions may change data or consume a generated value.",
               confirmLabel: "Run",
-              remember: { key: REMEMBER_KEY, label: "Remember my choice for staging" },
             });
             if (confirmed) setRuns((count) => count + 1);
           }}
