@@ -75,10 +75,7 @@ export function GraphPanel({
     const expression =
       formatPath && treeNode ? formatPath(segments, treeNode) : pathExpression(languageId, segments);
     if (expression === null) {
-      setNote(
-        "A go template reaches a list element or a non-identifier key through `index`, " +
-          "which is a call rather than a path — so there is nothing to insert.",
-      );
+      setNote("This language cannot address that row, so there is nothing to insert.");
       return;
     }
     if (expression === "") {
