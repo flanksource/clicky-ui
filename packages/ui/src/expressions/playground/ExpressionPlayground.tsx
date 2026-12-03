@@ -22,6 +22,7 @@ import { ReferencePanel } from "./panels/ReferencePanel.tsx";
 import { SpecPanel } from "./panels/SpecPanel.tsx";
 import { TokensPanel } from "./panels/TokensPanel.tsx";
 import { RunControls } from "./RunControls.tsx";
+import { SampleNavigator } from "./SampleNavigator.tsx";
 import { registerRunAction } from "./runAction.ts";
 import { useEditorTheme } from "./useEditorTheme.ts";
 import { useEvaluator, type Evaluator } from "./useEvaluator.ts";
@@ -200,6 +201,11 @@ export function ExpressionPlayground({
                 >
                   {parsedInput.error ?? "YAML or JSON"}
                 </span>
+              }
+              actions={
+                samples.length > 1 ? (
+                  <SampleNavigator samples={samples} input={state.input} onSelect={(input) => update({ input })} />
+                ) : undefined
               }
             >
               <MonacoEditor
