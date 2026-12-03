@@ -36,6 +36,19 @@ describe("CommentCard", () => {
   });
 
   it.each([
+    { name: "links to the session where the host opens it", identity: { sessionName: "Product review", href: "/sessions/session-review" }, want: ["A", "/sessions/session-review", "Open session @Product review"] },
+    { name: "stays plain text when the host gives the session no link", identity: { sessionName: "Product review" }, want: ["SPAN", null, null] },
+  ])("$name", ({ identity, want }) => {
+    render(
+      <AgentIdentityProvider identities={{ "session-review": identity }}>
+        <CommentCard comment={handedOff({ requestedAt: REQUESTED, state: "queued", sessionId: "session-review" })} config={config} />
+      </AgentIdentityProvider>,
+    );
+    const chip = screen.getByTestId("agent-delivery");
+    expect([chip.tagName, chip.getAttribute("href"), chip.getAttribute("aria-label")]).toEqual(want);
+  });
+
+  it.each([
     { run: { requestedAt: REQUESTED, state: "queued" as const }, stage: "queued", tick: "Queued" },
     { run: { requestedAt: REQUESTED, state: "sent" as const }, stage: "sent", tick: "Sent" },
     { run: { requestedAt: REQUESTED, state: "sent" as const, repliedAt: "2026-01-01T00:02:00.000Z" }, stage: "replied", tick: "Replied" },

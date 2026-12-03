@@ -1,5 +1,5 @@
 import { cn } from "../lib/utils";
-import { Icon, LabelIcon } from "../data/Icon";
+import { Icon, LabelIcon, type LabelIconSpec } from "../data/Icon";
 import { UiAsterisk, UiWarningCircle } from "../icons";
 import { TONE_GLYPH_CLASS } from "./json-schema-form-tone";
 import type { ArrayItemSummary } from "./json-schema-form-types";
@@ -23,6 +23,13 @@ export function ItemGlyph({ glyph }: { glyph?: ArrayItemSummary["glyph"] }) {
       {glyph.icon != null && <LabelIcon icon={glyph.icon} className="text-[13px]" />}
     </span>
   );
+}
+
+// ItemIcon leads a row with the array's itemIcon: what kind of thing the item
+// is, drawn as the consumer styled it.
+export function ItemIcon({ icon }: { icon?: LabelIconSpec | undefined }) {
+  if (icon == null) return null;
+  return <LabelIcon icon={icon} className="shrink-0 text-[15px] text-muted-foreground" />;
 }
 
 export function ItemBadge({ badge }: { badge?: ArrayItemSummary["badge"] }) {

@@ -20,9 +20,11 @@ import {
   INBOX_PHASE_OPTIONS,
   inboxProjectOptions,
   INBOX_STATUS_OPTIONS,
+  type InboxFacet,
   type InboxFilters,
   type InboxItem,
   type InboxListing,
+  type InboxOption,
   type InboxTargetKind,
 } from "./inbox-model";
 
@@ -58,21 +60,28 @@ const KIND_LABEL: Record<InboxTargetKind, string> = { file: "file", page: "page"
 
 const placeOf = (item: InboxItem) => (item.line === undefined ? item.label : `${item.label}:${item.line}`);
 
-function filterControls(filters: InboxFilters, set: (patch: Partial<InboxFilters>) => void, items: readonly InboxItem[], projects: { value: string; label: string }[], reviewCount: number): FilterBarFilter[] {
-  const choice = (key: "status" | "phase" | "author" | "project" | "kind", label: string, options: { value: string; label: string }[]): FilterBarFilter => ({
+/** `inboxAuthorOptions(items)` plus any author id already selected in `facet`, so a selected value always has an option even once the server has filtered its threads out of `items`. */
+function authorOptionsFor(items: readonly InboxItem[], facet: InboxFacet): InboxOption[] {
+  const options = inboxAuthorOptions(items);
+  const known = new Set(options.map((option) => option.value));
+  return [...options, ...Object.keys(facet).filter((id) => !known.has(id)).map((id) => ({ value: id, label: id }))];
+}
+
+function filterControls(filters: InboxFilters, set: (patch: Partial<InboxFilters>) => void, items: readonly InboxItem[], projects: InboxOption[], reviewCount: number): FilterBarFilter[] {
+  const multi = (key: "status" | "phase" | "author" | "project" | "kind", label: string, options: InboxOption[]): FilterBarFilter => ({
     key,
-    kind: "enum",
+    kind: "multi",
     label,
     value: filters[key],
     options,
     onChange: (value) => set({ [key]: value }),
   });
   return [
-    choice("status", "Status", INBOX_STATUS_OPTIONS),
-    choice("phase", "Phase", INBOX_PHASE_OPTIONS),
-    choice("author", "Author", inboxAuthorOptions(items)),
-    choice("project", "Project", projects),
-    choice("kind", "Target", INBOX_KIND_OPTIONS),
+    multi("status", "Status", INBOX_STATUS_OPTIONS),
+    multi("phase", "Phase", INBOX_PHASE_OPTIONS),
+    multi("author", "Author", authorOptionsFor(items, filters.author)),
+    multi("project", "Project", projects),
+    multi("kind", "Target", INBOX_KIND_OPTIONS),
     { key: "unread", kind: "boolean", label: "Unread only", value: filters.unread, onChange: (unread) => set({ unread }) },
     { key: "review", kind: "boolean", label: `Needs review (${reviewCount})`, value: filters.review, onChange: (review) => set({ review }) },
   ];

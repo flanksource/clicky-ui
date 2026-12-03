@@ -60,20 +60,35 @@ export type InboxGroup = {
   items: InboxItem[];
 };
 
-/** Controlled filter state; an empty string or `false` is "no filter". */
+/** An include/exclude multi-select facet, keyed by value; a value absent from the map is neutral. Same shape as FilterBar's `multi` filter value. */
+export type InboxFacet = Record<string, "include" | "exclude">;
+
+/** Controlled filter state; an empty facet or `false` is "no filter". */
 export type InboxFilters = {
   q: string;
-  status: string;
-  phase: string;
-  author: string;
-  project: string;
-  kind: string;
+  status: InboxFacet;
+  phase: InboxFacet;
+  author: InboxFacet;
+  project: InboxFacet;
+  kind: InboxFacet;
   unread: boolean;
   /** Only resolved threads, awaiting a human's close or reopen. */
   review: boolean;
 };
 
-export const EMPTY_INBOX_FILTERS: InboxFilters = { q: "", status: "", phase: "", author: "", project: "", kind: "", unread: false, review: false };
+export const EMPTY_INBOX_FILTERS: InboxFilters = { q: "", status: {}, phase: {}, author: {}, project: {}, kind: {}, unread: false, review: false };
+
+/** `facet`'s values as the server's comma-separated query encoding: included keys as-is, excluded keys prefixed with `-`, in the facet's key order. */
+export function facetValues(facet: InboxFacet): string[] {
+  return Object.entries(facet).map(([value, mode]) => (mode === "exclude" ? `-${value}` : value));
+}
+
+/** Whether `value` passes `facet`: excluded values never match; with any included value, only those match; an all-neutral facet matches everything. */
+export function matchesFacet(value: string, facet: InboxFacet): boolean {
+  if (facet[value] === "exclude") return false;
+  if (Object.values(facet).includes("include")) return facet[value] === "include";
+  return true;
+}
 
 export type InboxOption = { value: string; label: string };
 
@@ -160,11 +175,11 @@ function matchesSearch({ thread, label }: InboxItem, query: string): boolean {
 export function filterInbox(items: readonly InboxItem[], filters: InboxFilters): InboxItem[] {
   return items.filter(
     (item) =>
-      (!filters.status || item.thread.status === filters.status) &&
-      (!filters.phase || item.thread.phase === filters.phase) &&
-      (!filters.author || item.thread.author.id === filters.author) &&
-      (!filters.project || item.project === filters.project) &&
-      (!filters.kind || item.kind === filters.kind) &&
+      matchesFacet(item.thread.status, filters.status) &&
+      matchesFacet(item.thread.phase, filters.phase) &&
+      matchesFacet(item.thread.author.id, filters.author) &&
+      matchesFacet(item.project, filters.project) &&
+      matchesFacet(item.kind, filters.kind) &&
       (!filters.unread || item.thread.unread) &&
       (!filters.review || item.thread.status === "resolved") &&
       matchesSearch(item, filters.q),

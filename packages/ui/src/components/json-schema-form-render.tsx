@@ -388,7 +388,13 @@ export function renderFieldRow(
   if (ctx.layout.mode === "properties" && field.kind !== "display") {
     return <PropertiesFieldRow {...built} label={opts?.labelOverride ?? built.label} ctx={ctx} />;
   }
-  if (field.kind === "object" && field.label !== "" && (field.schema["x-object-display"] ?? ctx.objectDisplay) === "accordion") {
+  // A keyed map (an entry per constrained name) is a section like an object, so
+  // its own `x-object-display: "accordion"` collapses it too; the form-wide
+  // default stays an object setting.
+  const accordion = field.kind === "object"
+    ? (field.schema["x-object-display"] ?? ctx.objectDisplay) === "accordion"
+    : field.kind === "string-map" && field.schema["x-object-display"] === "accordion";
+  if (accordion && field.label !== "") {
     const path = args.instancePath ?? appendInstancePath(ctx.instancePath, field.key);
     const hasErrors = built.messages.length > 0 || ctx.errors.some(error => error.instancePath.startsWith(`${path}/`));
     return <FormObjectSection title={built.label} actions={built.headerClear} hasErrors={hasErrors}>

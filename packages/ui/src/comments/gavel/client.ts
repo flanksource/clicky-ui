@@ -39,7 +39,11 @@ export type NativeListItem = NativeComment & { readVersion: number; unread: bool
 export type ListFilter = {
   /** One target URI. */
   target?: string;
-  phase?: string;
+  /** Already "-"-encoded for exclusion, e.g. the output of `facetValues`. */
+  phase?: readonly string[];
+  status?: readonly string[];
+  author?: readonly string[];
+  kind?: readonly string[];
   unread?: boolean;
   /** A file or directory within the scope. */
   path?: string;
@@ -235,7 +239,10 @@ export function createGavelCommentsClient(options: GavelCommentsClientOptions) {
   const listPage = async (filter: ListFilter & { limit: number; offset: number }) => {
     const query: Record<string, string> = { scope };
     if (filter.target !== undefined) query.target = filter.target;
-    if (filter.phase !== undefined) query.phase = filter.phase;
+    if (filter.phase && filter.phase.length > 0) query.phase = filter.phase.join(",");
+    if (filter.status && filter.status.length > 0) query.status = filter.status.join(",");
+    if (filter.author && filter.author.length > 0) query.author = filter.author.join(",");
+    if (filter.kind && filter.kind.length > 0) query.kind = filter.kind.join(",");
     if (filter.unread) query.unread = "true";
     if (filter.path !== undefined) query.path = filter.path;
     query.limit = String(filter.limit);

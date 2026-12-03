@@ -87,19 +87,29 @@ function AgentDeliveryChip({ assignee, run }: { assignee: CommentAuthor; run: Co
   const glyph = agentGlyph(session?.model ?? assignee.model ?? assignee.name);
   const tick = DELIVERY_TICK[stage];
   const label = run.sessionId ? `@${(session?.sessionName ?? run.sessionId).replace(/^@/, "")}` : run.target?.label ?? assignee.name;
+  const content = (
+    <>
+      <Icon icon={glyph.icon} className={cn("size-3 shrink-0", glyph.className)} />
+      <span className="max-w-40 truncate">{label}</span>
+      <span role="img" aria-label={tick.label} className="inline-flex shrink-0">
+        <Icon icon={tick.icon} className={cn("size-3.5", tick.className)} />
+      </span>
+    </>
+  );
+  const chip = { "data-testid": "agent-delivery", "data-delivery": stage, title: deliveryTitle(stage, run, label), className: "inline-flex min-w-0 items-center gap-1" };
   return (
     <Badge
       variant="soft"
       tone={stage === "failed" ? "danger" : "neutral"}
       size="xs"
     >
-      <span data-testid="agent-delivery" data-delivery={stage} title={deliveryTitle(stage, run, label)} className="inline-flex min-w-0 items-center gap-1">
-        <Icon icon={glyph.icon} className={cn("size-3 shrink-0", glyph.className)} />
-        <span className="max-w-40 truncate">{label}</span>
-        <span role="img" aria-label={tick.label} className="inline-flex shrink-0">
-          <Icon icon={tick.icon} className={cn("size-3.5", tick.className)} />
-        </span>
-      </span>
+      {session?.href ? (
+        <a {...chip} href={session.href} aria-label={`Open session ${label}`} className={cn(chip.className, "hover:underline")} onClick={(event) => event.stopPropagation()}>
+          {content}
+        </a>
+      ) : (
+        <span {...chip}>{content}</span>
+      )}
     </Badge>
   );
 }

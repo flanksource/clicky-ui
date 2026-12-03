@@ -130,10 +130,10 @@ function Controlled({ listings, initial = EMPTY_INBOX_FILTERS, withActions = fal
 export const MixedTargets: Story = { render: () => <Controlled listings={MIXED} withActions /> };
 
 /** The same inbox with the unread and Target filters held in controlled state, as a host would keep them in the URL. */
-export const FilteredUnreadFiles: Story = { render: () => <Controlled listings={MIXED} initial={{ ...EMPTY_INBOX_FILTERS, unread: true, kind: "file" }} /> };
+export const FilteredUnreadFiles: Story = { render: () => <Controlled listings={MIXED} initial={{ ...EMPTY_INBOX_FILTERS, unread: true, kind: { file: "include" } }} /> };
 
 /** Nothing matches: the result says so and every filter control stays on screen. */
-export const NoMatches: Story = { render: () => <Controlled listings={MIXED} initial={{ ...EMPTY_INBOX_FILTERS, status: "closed", q: "nothing like this" }} /> };
+export const NoMatches: Story = { render: () => <Controlled listings={MIXED} initial={{ ...EMPTY_INBOX_FILTERS, status: { closed: "include" }, q: "nothing like this" }} /> };
 
 /** The "Needs review" filter narrows the inbox to the two resolved threads; expand one to close it. */
 export const NeedsReview: Story = { render: () => <Controlled listings={MIXED} initial={{ ...EMPTY_INBOX_FILTERS, review: true }} withActions /> };

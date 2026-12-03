@@ -86,7 +86,7 @@ describe("CommentInbox", () => {
   });
 
   it("keeps every filter control visible when no thread matches, and says so", () => {
-    renderInbox({ filters: { ...EMPTY_INBOX_FILTERS, status: "closed" } });
+    renderInbox({ filters: { ...EMPTY_INBOX_FILTERS, status: { closed: "include" } } });
     expect(screen.getByText("No threads match these filters")).toBeInTheDocument();
     expect(screen.getByRole("searchbox")).toBeInTheDocument();
     for (const name of ["Status", "Phase", "Author", "Project", "Target", "Unread only"]) expect(screen.getByLabelText(name)).toBeInTheDocument();
@@ -101,16 +101,29 @@ describe("CommentInbox", () => {
   });
 
   it("shows only the threads the controlled filters select", () => {
-    renderInbox({ filters: { ...EMPTY_INBOX_FILTERS, status: "resolved", project: "docs" } });
+    renderInbox({ filters: { ...EMPTY_INBOX_FILTERS, status: { resolved: "include" }, project: { docs: "include" } } });
     expect(screen.getByText("comment docs-done")).toBeInTheDocument();
     expect(screen.queryByText("comment image-done")).not.toBeInTheDocument();
     expect(screen.queryByText("comment file-open")).not.toBeInTheDocument();
   });
 
+  it("excludes a status from the controlled filters, keeping everything else", () => {
+    renderInbox({ filters: { ...EMPTY_INBOX_FILTERS, status: { resolved: "exclude" } } });
+    expect(screen.queryByText("comment docs-done")).not.toBeInTheDocument();
+    expect(screen.queryByText("comment image-done")).not.toBeInTheDocument();
+    expect(screen.getByText("comment file-open")).toBeInTheDocument();
+  });
+
   it("reports a filter change through the controlled props, merged onto the current filters", () => {
-    const { props } = renderInbox({ filters: { ...EMPTY_INBOX_FILTERS, project: "demo" } });
+    const { props } = renderInbox({ filters: { ...EMPTY_INBOX_FILTERS, project: { demo: "include" } } });
     fireEvent.click(screen.getByLabelText("Unread only"));
-    expect(props.onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_INBOX_FILTERS, project: "demo", unread: true });
+    expect(props.onFiltersChange).toHaveBeenCalledWith({ ...EMPTY_INBOX_FILTERS, project: { demo: "include" }, unread: true });
+  });
+
+  it("offers an author already selected in the filter even once the server has filtered their threads out of the listing", () => {
+    renderInbox({ filters: { ...EMPTY_INBOX_FILTERS, author: { "user:missing": "include" } } });
+    fireEvent.focus(screen.getByRole("combobox", { name: "Author" }));
+    expect(screen.getByRole("option", { name: "user:missing, included" })).toBeInTheDocument();
   });
 
   it("opens a thread with its resolved anchor, so the host can deep-link to the resolved line", () => {
@@ -167,14 +180,14 @@ describe("CommentInbox", () => {
   it("copies agent instructions for the filtered selection, for an LLM, Claude or Codex", async () => {
     const writes: string[] = [];
     vi.spyOn(clipboard, "writeClipboard").mockImplementation(async (text) => void writes.push(await text));
-    renderInbox({ filters: { ...EMPTY_INBOX_FILTERS, status: "resolved" } });
+    renderInbox({ filters: { ...EMPTY_INBOX_FILTERS, status: { resolved: "include" } } });
     fireEvent.click(screen.getByRole("button", { name: "Copy for LLM" }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toContain("# Comment inbox for a coding agent");
     expect(writes[0]).toContain("Matching threads: 2");
-    expect(writes[0]).toContain("Filters: status resolved");
+    expect(writes[0]).toContain("Filters: status Resolved");
     expect(writes[0]).toContain("### assets/logo.png (image, demo, region x 0.1 y 0.1 w 0.2 h 0.2)");
-    expect(writes[0]).toContain(`GET http://127.0.0.1:9092/api/v1/comments?scope=${encodeURIComponent(OTHER_SCOPE)}&limit=200`);
+    expect(writes[0]).toContain(`GET http://127.0.0.1:9092/api/v1/comments?scope=${encodeURIComponent(OTHER_SCOPE)}&status=resolved&limit=200`);
   });
 
   it("surfaces a clipboard failure instead of reporting a copy", async () => {
@@ -217,7 +230,7 @@ describe("CommentInbox needs-review filter", () => {
   });
 
   it("counts within the other active filters", () => {
-    renderInbox({ filters: { ...EMPTY_INBOX_FILTERS, project: "demo" } });
+    renderInbox({ filters: { ...EMPTY_INBOX_FILTERS, project: { demo: "include" } } });
     expect(screen.getByLabelText("Needs review (1)")).toBeInTheDocument();
   });
 });

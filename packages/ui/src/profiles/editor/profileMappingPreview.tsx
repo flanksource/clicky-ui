@@ -109,6 +109,11 @@ export function ProfileMappingPreview({
   );
   const idle = !sampleId;
   const [failure, setFailure] = useState<SampleError>();
+  // An expired sample is sampled again once. The new sample expiring too,
+  // before any mapping succeeded, means the service is not keeping samples at
+  // all: sampling again would only repeat it, so that is a failure to show.
+  const resampleRequested = useRef(false);
+  const [resampling, setResampling] = useState(false);
   const [pending, setPending] = useState(false);
   const [trace, setTrace] = useState<string>();
   const [span, setSpan] = useState<string>();
@@ -145,8 +150,22 @@ export function ProfileMappingPreview({
           if (!response.ok) {
             const error = parseSampleError(await response.text());
             if (controller.signal.aborted) return;
-            setFailure(error);
-            if (error.code === SAMPLE_EXPIRED) expiredCallback.current?.();
+            const resample =
+              error.code === SAMPLE_EXPIRED &&
+              Boolean(expiredCallback.current) &&
+              !resampleRequested.current;
+            setResampling(resample);
+            if (resample) {
+              resampleRequested.current = true;
+              setFailure(error);
+              expiredCallback.current?.();
+              return;
+            }
+            setFailure(
+              error.code === SAMPLE_EXPIRED && resampleRequested.current
+                ? { ...error, hint: SAMPLE_LOST_AGAIN }
+                : error
+            );
             return;
           }
           const next = (await response.json()) as MappingResult & {
@@ -167,6 +186,8 @@ export function ProfileMappingPreview({
               `the mapping response gave column ${unknown.name} an unknown unresolved reason ${String(unknown.reason)}`
             );
           if (!controller.signal.aborted) {
+            resampleRequested.current = false;
+            setResampling(false);
             setResult(next);
             setFailure(undefined);
             normalizedCallback.current?.(
@@ -175,8 +196,10 @@ export function ProfileMappingPreview({
             );
           }
         } catch (error) {
-          if (!controller.signal.aborted)
+          if (!controller.signal.aborted) {
+            setResampling(false);
             setFailure({ message: error instanceof Error ? error.message : String(error) });
+          }
         } finally {
           if (!controller.signal.aborted) setPending(false);
         }
@@ -189,7 +212,6 @@ export function ProfileMappingPreview({
   }, [body, idle]);
   // An expired sample the caller is replacing is an update in progress, not a
   // failure the author has to act on.
-  const resampling = failure?.code === SAMPLE_EXPIRED && Boolean(onSampleExpired);
   const status: ProfileMappingPreviewStatus = idle
     ? "idle"
     : failure && !resampling
@@ -272,6 +294,9 @@ export function ProfileMappingPreview({
     );
   }
 }
+
+const SAMPLE_LOST_AGAIN =
+  "The sample taken to replace an expired one was gone before it could be previewed too, so the service is not keeping samples between requests. Sampling again would repeat this.";
 
 const FAILURE_TITLES: Record<string, string> = {
   [SAMPLE_EXPIRED]: "Sample expired",

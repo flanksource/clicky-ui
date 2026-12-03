@@ -162,6 +162,19 @@ describe("x-array-display: cards", () => {
     expect(screen.queryByRole("button", { name: "Remove namespace" })).not.toBeInTheDocument();
   });
 
+  it("leads each card's header with a pre-extension's itemIcon", () => {
+    render(
+      <JsonSchemaForm
+        schema={CARDS_SCHEMA}
+        value={{ params: SAMPLE }}
+        onChange={() => {}}
+        pre={[(field) => (field.arrayDisplay === "cards" ? { ...field, itemIcon: <svg data-testid="entity-icon" /> } : field)]}
+        showPreferencesMenu={false}
+      />,
+    );
+    expect(cards().map((card) => card.querySelector("header [data-testid='entity-icon']") !== null)).toEqual([true, true]);
+  });
+
   it("ignores the cards display for a plain string array", () => {
     // A list of bare strings has no properties to summarize, so it stays on the
     // compact tag editor rather than becoming a stack of untitled cards.

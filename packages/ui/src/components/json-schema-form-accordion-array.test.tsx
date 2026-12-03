@@ -313,6 +313,24 @@ describe("JsonSchemaForm accordion array", () => {
     expect(headerFor("Row 1")).toBeInTheDocument();
   });
 
+  it("leads every row with a pre-extension's itemIcon when the row has no tone glyph", () => {
+    const pre: PreExtension = (field) =>
+      field.arrayDisplay === "accordion"
+        ? { ...field, itemIcon: <svg data-testid="entity-icon" /> }
+        : field;
+    renderAccordion({ extras: { "x-item": { ...X_ITEM, glyph: undefined } } as Partial<JsonSchemaProperty>, pre: [pre] });
+    expect([headerFor("Service"), headerFor("Since")].map((header) => within(header).queryAllByTestId("entity-icon").length)).toEqual([1, 1]);
+  });
+
+  it("keeps a row's tone glyph in place of the itemIcon", () => {
+    const pre: PreExtension = (field) =>
+      field.arrayDisplay === "accordion"
+        ? { ...field, itemIcon: <svg data-testid="entity-icon" /> }
+        : field;
+    renderAccordion({ pre: [pre] });
+    expect(within(headerFor("Service")).queryByTestId("entity-icon")).toBeNull();
+  });
+
   it("puts help behind a ? inside the expanded body, not under every control", () => {
     // The array resolves to hover; without pushing that into the child context
     // the fields inside a row keep the form default and stack a paragraph under
