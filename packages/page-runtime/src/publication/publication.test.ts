@@ -74,6 +74,42 @@ it.each(["fail", "interrupt"])("keeps the last successful publication when a bui
   expect(await publishPackage({ libraryDir: root })).toEqual(first);
 });
 
+describe("runtime scripts after a build", () => {
+  const hook = fileURLToPath(new URL("./fixtures/runtime-hook.mjs", import.meta.url));
+  const succeed = { command: process.execPath, args: ["-e", ""] };
+  const ran = async () => (await readFile(resolve(root, "hook.log"), "utf8").catch(() => "")).split("\n").filter(Boolean);
+  beforeEach(async () => {
+    await writeFile(resolve(root, "package.json"), JSON.stringify({ ...manifest, scripts: { "runtime:link": `node ${hook} link`, "runtime:install": `node ${hook} install` } }));
+  });
+
+  it("runs runtime:link after the publication, and again after every later plain build", async () => {
+    await runPackageBuild({ libraryDir: root, ...succeed, runtime: "link" });
+    await runPackageBuild({ libraryDir: root, ...succeed });
+
+    expect(await ran()).toEqual(["link", "link"]);
+  });
+
+  it("runs runtime:install once and stops a previous link from following plain builds", async () => {
+    await runPackageBuild({ libraryDir: root, ...succeed, runtime: "link" });
+    await runPackageBuild({ libraryDir: root, ...succeed, runtime: "install" });
+    await runPackageBuild({ libraryDir: root, ...succeed });
+
+    expect(await ran()).toEqual(["link", "install"]);
+  });
+
+  it("runs no runtime script after a failed build", async () => {
+    await expect(runPackageBuild({ libraryDir: root, command: process.execPath, args: [fileURLToPath(new URL("./fixtures/build.mjs", import.meta.url)), "fail"], runtime: "link" })).rejects.toThrow(/Package build failed/);
+
+    expect(await ran()).toEqual([]);
+  });
+
+  it("names the missing script when the package defines none", async () => {
+    await writeFile(resolve(root, "package.json"), JSON.stringify(manifest));
+
+    await expect(runPackageBuild({ libraryDir: root, ...succeed, runtime: "link" })).rejects.toThrow("@acme/ui defines no runtime:link script; add one that publishes its runtime");
+  });
+});
+
 it("reclaims a lock whose owning build process has exited", async () => {
   const exited = spawn(process.execPath, ["-e", ""]);
   await new Promise(done => exited.once("exit", done));

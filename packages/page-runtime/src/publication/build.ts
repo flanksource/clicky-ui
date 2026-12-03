@@ -1,9 +1,14 @@
 import { spawn } from "node:child_process";
 import { createPublication, type Publication } from "./publish.ts";
 import { withPackageLock } from "./lock.ts";
+import { runRuntimeScript, type RuntimeMode } from "./runtime-hook.ts";
 
-export async function runPackageBuild(options: { libraryDir: string; command: string; args: string[] }): Promise<Publication> {
-  return withPackageLock({ libraryDir: options.libraryDir, run: async () => {
+/**
+ * Builds and publishes the package, then runs its runtime script: `runtime` names it explicitly, and a
+ * package that was last built with `link` runs `runtime:link` again.
+ */
+export async function runPackageBuild(options: { libraryDir: string; command: string; args: string[]; runtime?: RuntimeMode | undefined }): Promise<Publication> {
+  const publication = await withPackageLock({ libraryDir: options.libraryDir, run: async () => {
     await new Promise<void>((done, fail) => {
       const child = spawn(options.command, options.args, { cwd: options.libraryDir, stdio: "inherit", detached: process.platform !== "win32" });
       const signal = (value: NodeJS.Signals) => {
@@ -24,4 +29,6 @@ export async function runPackageBuild(options: { libraryDir: string; command: st
     });
     return createPublication({ libraryDir: options.libraryDir });
   } });
+  await runRuntimeScript({ libraryDir: options.libraryDir, mode: options.runtime });
+  return publication;
 }
