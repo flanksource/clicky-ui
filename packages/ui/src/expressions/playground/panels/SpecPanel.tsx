@@ -16,6 +16,8 @@ interface FunctionRow extends Record<string, unknown> {
   signature: string;
   kind: string;
   doc: string;
+  /** The function's section in the host's reference page, when it publishes one. */
+  docsUrl: string;
 }
 
 /**
@@ -40,6 +42,14 @@ export function SpecPanel({ flavour, spec }: SpecPanelProps) {
       sortable: true,
       grow: true,
       cellClassName: "font-mono",
+      render: (value, row) =>
+        row.docsUrl ? (
+          <a href={row.docsUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+            {String(value)}
+          </a>
+        ) : (
+          String(value)
+        ),
     },
     {
       key: "namespace",
@@ -98,6 +108,7 @@ function toRow(fn: SpecFunction): FunctionRow {
     signature: signatureOf(fn),
     kind: fn.memberOnly ? "member" : "global",
     doc: fn.doc ?? "",
+    docsUrl: fn.docsUrl ?? "",
   };
 }
 

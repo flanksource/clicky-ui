@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { spec } from "../lang/index.ts";
+import type { GomplateSpec } from "../lang/index.ts";
 import type { EvalRequest, EvalResponse, Example, FormatPath, PlaygroundSample, ResultExpectation } from "./api.ts";
 import { ExpressionPlayground } from "./ExpressionPlayground.tsx";
 import { languageById } from "./languages.ts";
@@ -24,15 +25,22 @@ export interface EmbeddedPlaygroundProps {
   formatPath: FormatPath;
   /** Explicit leaves evaluation to the Run button. */
   executionMode?: "automatic" | "explicit";
+  /**
+   * The host's catalogue (a gomplate catalog.Build spec). Omitted, the packaged
+   * one is used; a `complete` spec replaces it.
+   */
+  spec?: GomplateSpec | undefined;
+  /** The host's reference page per catalogue, shown in place of the Functions table. */
+  reference?: Partial<Record<"cel" | "gotemplate", string>> | undefined;
 }
 
 /**
  * The full expression playground, for a host that evaluates on its own engine.
  *
  * It owns the three things the playground would otherwise fetch from a gomplate
- * server: the evaluator (the host's), the catalogue (the packaged one) and the
- * examples (the host's, or none). So nothing here makes a request to an
- * endpoint the host does not serve.
+ * server: the evaluator (the host's), the catalogue (the host's, else the
+ * packaged one) and the examples (the host's, or none). So nothing here makes a
+ * request to an endpoint the host does not serve.
  */
 export function EmbeddedPlayground({
   language,
@@ -45,6 +53,8 @@ export function EmbeddedPlayground({
   expectation,
   formatPath,
   executionMode,
+  spec: hostSpec,
+  reference,
 }: EmbeddedPlaygroundProps) {
   const languages = useMemo(() => [languageById(language)], [language]);
   // The starting state only: the playground owns the text from here on, and
@@ -55,8 +65,9 @@ export function EmbeddedPlayground({
     <ExpressionPlayground
       className="h-full"
       languages={languages}
-      spec={spec}
+      spec={hostSpec ?? spec}
       examples={examples}
+      {...(reference ? { reference } : {})}
       evaluate={evaluate}
       samples={samples}
       formatPath={formatPath}
