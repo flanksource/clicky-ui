@@ -133,6 +133,21 @@ function mapValueNode(label: string, schema: JsonSchemaProperty, keyPrefix: stri
   };
 }
 
+const FIELD_DECLARING_KEYWORDS = [
+  "properties", "patternProperties", "additionalProperties", "items", "type", "const", "enum", "$ref", "title", "description",
+];
+
+// A composition branch that declares no fields of its own (only required/not/dependentRequired and
+// nested composition of the same) is a validation constraint, not a variant to render.
+function isConstraintOnly(branch: object): boolean {
+  const schema = branch as Record<string, unknown>;
+  if (FIELD_DECLARING_KEYWORDS.some((keyword) => keyword in schema)) return false;
+  return (["allOf", "anyOf", "oneOf"] as const).every((keyword) => {
+    const nested = schema[keyword];
+    return !Array.isArray(nested) || nested.every(isConstraintOnly);
+  });
+}
+
 function objectChildren(schema: JsonSchemaProperty, keyPrefix: string): SchemaViewerNode[] {
   const out: SchemaViewerNode[] = [];
   const own = effectiveSchemaProperties(asObject(schema));
@@ -155,7 +170,7 @@ function objectChildren(schema: JsonSchemaProperty, keyPrefix: string): SchemaVi
   const carrier = schema.items ?? schema;
   for (const keyword of ["oneOf", "anyOf"] as const) {
     carrier[keyword]?.forEach((branch, index) => {
-      if (Object.keys(branch).every((keyword) => keyword === "required")) return;
+      if (isConstraintOnly(branch)) return;
       const kind = branch.properties?.kind?.const;
       const label = branch.title ?? (typeof kind === "string" ? kind : `Variant ${index + 1}`);
       out.push(fieldNode(label, branch, `${keyPrefix}/${keyword}/${index}`));

@@ -40,3 +40,33 @@ it("does not turn required-only alternatives into empty variant fields", () => {
   }, anyOf: [{ required: ["exec"] }, { required: ["script"] }] });
   expect(roots.map((node) => node.label)).toEqual(["exec", "script"]);
 });
+
+it.each([
+  ["facet-style", ["format", "formats"], [
+    { not: { required: ["formats"] }, required: ["format"] },
+    { not: { required: ["format"] }, required: ["formats"] },
+  ]],
+  ["telltale-style", ["operation", "capture", "duration"], [
+    { not: { anyOf: [{ required: ["capture"] }, { required: ["duration"] }] }, required: ["operation"] },
+    { not: { required: ["operation"] }, required: ["capture", "duration"] },
+  ]],
+])("does not render %s not/required oneOf branches as variants", (_name, fields, oneOf) => {
+  const roots = buildSchemaTree({
+    type: "object",
+    properties: Object.fromEntries(fields.map((field) => [field, { type: "string" }])),
+    oneOf,
+  });
+  expect(roots.map((node) => node.label)).toEqual(fields);
+});
+
+it("still renders oneOf branches that declare properties when siblings are constraints", () => {
+  const roots = buildSchemaTree({
+    type: "object",
+    oneOf: [
+      { required: ["a"] },
+      { properties: { a: { type: "string" } } },
+    ],
+  });
+  expect(roots.map((node) => node.label)).toEqual(["Variant 2"]);
+  expect(roots[0]?.children?.map((node) => node.label)).toEqual(["a"]);
+});
