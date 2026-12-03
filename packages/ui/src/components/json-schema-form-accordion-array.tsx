@@ -26,6 +26,8 @@ import {
   seedFromSchema,
 } from "./json-schema-form-utils";
 import { cn } from "../lib/utils";
+import { setIndex } from "../lib/collections";
+import { itemMatchesFilter } from "./json-schema-form-filter";
 import { controlMinHeightClass } from "./json-schema-form-size";
 import type { FieldControl, RenderContext } from "./json-schema-form-types";
 import { useArrayRows } from "./json-schema-form-array-rows";
@@ -127,6 +129,40 @@ export function AccordionArray({
         )}
       </div>
     );
+
+  // While a field filter is active the list shows only the items that hold a
+  // match, each open on its (filtered) fields: a collapsed item would hide the
+  // very fields the filter found. Edits commit to the item's own index.
+  if (ctx.fieldFilter) {
+    return (
+      <div className="flex min-w-0 flex-col gap-2" data-jsf-filtered-items="">
+        {items.map((item, index) =>
+          itemMatchesFilter({ itemSchema, item, filter: ctx.fieldFilter }) ? (
+            <section
+              key={index}
+              aria-label={summaryFor(item, index).title}
+              className="min-w-0 rounded-md border border-border p-2"
+            >
+              <div className={cn("flex min-w-0 items-center gap-2", controlMinHeightClass[ctx.size])}>
+                {renderSummary({ item, index, open: true })}
+              </div>
+              {ctx.render.renderFieldNodes(
+                {
+                  key: `${field.key}[${index}]`,
+                  prop: itemSchema,
+                  required: false,
+                  value: item,
+                  onChange: (next) => field.onChange(setIndex(items, index, next)),
+                  instancePath: appendInstancePath(ctx.instancePath, index),
+                },
+                childCtx,
+              )?.value ?? null}
+            </section>
+          ) : null,
+        )}
+      </div>
+    );
+  }
 
   return (
     <AccordionList<unknown>

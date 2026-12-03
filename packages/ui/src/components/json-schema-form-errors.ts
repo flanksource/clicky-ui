@@ -6,7 +6,7 @@ import { applyListenerState } from "./json-schema-form-listeners";
 import { defaultArrayView } from "./json-schema-form-array-view";
 import { isPlainObject } from "../lib/collections";
 import { hasObjectItemProperties, isEmptyValue } from "./json-schema-form-utils";
-import { matchesFieldFilter } from "./json-schema-form-filter";
+import { itemMatchesFilter, matchesFieldFilter, matchesFieldLabel } from "./json-schema-form-filter";
 import type { JsonSchemaFormError } from "./json-schema-form-error-types";
 import type { ResolvedFormExtensions } from "./json-schema-form-extension-api";
 import type {
@@ -133,13 +133,18 @@ function collectObjectPaths(
     // Mirrors buildField: a hidden field renders nothing to hang an error on.
     if (prop["x-hidden"]) continue;
     if (options.root && options.hiddenKeys.has(key)) continue;
+    // Mirrors renderObjectFields: the filter narrows every level, and a field
+    // whose own name matches renders its subtree unfiltered.
     if (
-      options.root &&
       options.fieldFilter &&
       !matchesFieldFilter({ key, prop, filter: options.fieldFilter, value: value[key] })
     ) {
       continue;
     }
+    const childOptions =
+      options.fieldFilter && matchesFieldLabel({ key, prop, filter: options.fieldFilter })
+        ? withoutFieldFilter(options)
+        : options;
     if (
       discriminator &&
       (pickerPhase ? key !== discriminator : key === discriminator)
@@ -169,8 +174,13 @@ function collectObjectPaths(
 
     const path = appendInstancePath(basePath, key);
     paths.add(path);
-    collectControlPaths(field, path, paths, { ...options, root: false, viewOnly: subtreeIsView(field, options) });
+    collectControlPaths(field, path, paths, { ...childOptions, root: false, viewOnly: subtreeIsView(field, options) });
   }
+}
+
+function withoutFieldFilter(options: CollectOptions): CollectOptions {
+  const { fieldFilter: _matched, ...unfiltered } = options;
+  return unfiltered;
 }
 
 // Mirrors buildField: a writeOnly value is never shown in a view, nor by a
@@ -266,14 +276,17 @@ function collectArrayPaths(
     ? field.value
     : []
   ).entries()) {
+    // A filtered list renders only the items that hold a match.
+    if (!itemMatchesFilter({ itemSchema, item, filter: options.fieldFilter })) continue;
     const itemPath = appendInstancePath(instancePath, index);
     if (table) {
+      // A grid row shows every cell, whatever matched.
       collectObjectPaths(
         itemSchema as JsonSchemaObject,
         isPlainObject(item) ? item : {},
         itemPath,
         paths,
-        options
+        withoutFieldFilter(options)
       );
       continue;
     }
