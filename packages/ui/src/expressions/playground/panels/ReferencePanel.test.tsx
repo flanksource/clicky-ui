@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { ReferencePanel, referencePageUrl } from "./ReferencePanel.tsx";
+import { ReferencePanel } from "./ReferencePanel.tsx";
+import { referencePageUrl } from "./referencePageUrl.ts";
 
 const page = "/docs/test-guide/reference/cel/";
 
@@ -15,8 +16,16 @@ describe("referencePageUrl", () => {
     ]);
   });
 
-  it("keeps an absolute host URL absolute", () => {
-    expect(referencePageUrl("https://docs.example.com/cel/", "light")).toBe("https://docs.example.com/cel/?embed=&theme=light");
+  it("keeps each URL form as the host wrote it: absolute, root-relative and path-relative", () => {
+    expect([
+      referencePageUrl("https://docs.example.com/cel/", "light"),
+      referencePageUrl("docs/cel/", "light"),
+      referencePageUrl("../docs/cel/?embed=1#has", "dark"),
+    ]).toEqual([
+      "https://docs.example.com/cel/?embed=&theme=light",
+      "docs/cel/?embed=&theme=light",
+      "../docs/cel/?embed=&theme=dark#has",
+    ]);
   });
 });
 

@@ -1,25 +1,11 @@
-import { useResolvedTheme, type ResolvedTheme } from "../../../hooks/use-theme";
+import { useResolvedTheme } from "../../../hooks/use-theme";
+import { referencePageUrl } from "./referencePageUrl.ts";
 
 interface ReferencePanelProps {
   /** The host's reference page for the language, e.g. its CEL function docs. */
   url: string;
   /** Accessible name of the embedded page. */
   title: string;
-}
-
-// Resolves a relative host URL without a document, then drops this origin again.
-const RELATIVE_BASE = "http://relative.invalid";
-
-/**
- * The URL of a reference page in its embedded form: `embed` asks the page to
- * drop its own navigation, and `theme` matches it to the playground's.
- */
-export function referencePageUrl(url: string, theme: ResolvedTheme): string {
-  const parsed = new URL(url, RELATIVE_BASE);
-  parsed.searchParams.set("embed", "");
-  parsed.searchParams.set("theme", theme);
-  const out = parsed.toString();
-  return parsed.origin === RELATIVE_BASE ? out.slice(RELATIVE_BASE.length) : out;
 }
 
 /**
