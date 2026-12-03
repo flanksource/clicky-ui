@@ -64,9 +64,9 @@ describe("useGavelInbox", () => {
     await waitFor(() => expect(wholeHook.result.current.listings).toBeDefined());
     expect(whole.calls.list).toHaveBeenCalledWith({});
     const narrowed = fakeClient(DEMO);
-    const { result } = mount([{ project: "demo", client: narrowed.client }], { filter: { phase: "active" } });
+    const { result } = mount([{ project: "demo", client: narrowed.client }], { filter: { phase: ["active"] } });
     await waitFor(() => expect(result.current.listings).toBeDefined());
-    expect(narrowed.calls.list).toHaveBeenCalledWith({ phase: "active" });
+    expect(narrowed.calls.list).toHaveBeenCalledWith({ phase: ["active"] });
   });
 
   it("carries the anchor the server resolved for each thread, which is where the inbox gets its deep links", async () => {

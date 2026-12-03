@@ -1,19 +1,34 @@
-import { INBOX_KIND_OPTIONS, INBOX_STATUS_OPTIONS, type InboxFilters, type InboxItem } from "./inbox-model";
+import { facetValues, INBOX_KIND_OPTIONS, INBOX_STATUS_OPTIONS, type InboxFacet, type InboxFilters, type InboxItem } from "./inbox-model";
 
 export type InboxPromptTarget = "LLM" | "Claude" | "Codex";
 
 const AUDIENCE: Record<InboxPromptTarget, string> = { LLM: "a coding agent", Claude: "Claude", Codex: "Codex" };
 
-const label = (options: { value: string; label: string }[], value: string) => options.find((option) => option.value === value)?.label.toLowerCase() ?? value;
+const label = (options: { value: string; label: string }[], value: string) => options.find((option) => option.value === value)?.label ?? value;
+
+/**
+ * `facet` in words: `name a, b` for included values and `not name a, b` for
+ * excluded ones, both joined when a facet mixes modes. `name` of `""` (the
+ * target kind) drops the field word and appends "only" to the included side
+ * instead, e.g. `Files only` / `not Images`.
+ */
+function describeFacet(name: string, facet: InboxFacet, options: { value: string; label: string }[] = []): string | undefined {
+  const included = Object.keys(facet).filter((value) => facet[value] === "include");
+  const excluded = Object.keys(facet).filter((value) => facet[value] === "exclude");
+  const words = (values: string[]) => values.map((value) => label(options, value)).join(", ");
+  const prefix = name ? `${name} ` : "";
+  const suffix = name ? "" : " only";
+  return [included.length > 0 && `${prefix}${words(included)}${suffix}`, excluded.length > 0 && `not ${prefix}${words(excluded)}`].filter(Boolean).join(", ") || undefined;
+}
 
 /** The active filters in words, for the prompt; "none" when nothing is filtered. */
 export function describeInboxFilters(filters: InboxFilters): string {
   const parts = [
-    filters.status && `status ${label(INBOX_STATUS_OPTIONS, filters.status)}`,
-    filters.phase && `phase ${filters.phase}`,
-    filters.author && `author ${filters.author}`,
-    filters.project && `project ${filters.project}`,
-    filters.kind && `${label(INBOX_KIND_OPTIONS, filters.kind)} only`,
+    describeFacet("status", filters.status, INBOX_STATUS_OPTIONS),
+    describeFacet("phase", filters.phase),
+    describeFacet("author", filters.author),
+    describeFacet("project", filters.project),
+    describeFacet("", filters.kind, INBOX_KIND_OPTIONS),
     filters.unread && "unread only",
     filters.review && "needs review only",
     filters.q.trim() && `search “${filters.q.trim()}”`,
@@ -44,7 +59,19 @@ function section(item: InboxItem): string {
 
 /** Server-side filters the list route understands; the rest are restated in words. */
 function readUrl(baseUrl: string, scope: string, filters: InboxFilters): string {
-  const query = [`scope=${encodeURIComponent(scope)}`, filters.phase && `phase=${encodeURIComponent(filters.phase)}`, filters.unread && "unread=true", "limit=200"].filter(Boolean);
+  const facetParam = (key: string, facet: InboxFacet) => {
+    const values = facetValues(facet);
+    return values.length > 0 && `${key}=${encodeURIComponent(values.join(","))}`;
+  };
+  const query = [
+    `scope=${encodeURIComponent(scope)}`,
+    facetParam("status", filters.status),
+    facetParam("phase", filters.phase),
+    facetParam("author", filters.author),
+    facetParam("kind", filters.kind),
+    filters.unread && "unread=true",
+    "limit=200",
+  ].filter(Boolean);
   return `${baseUrl}/api/v1/comments?${query.join("&")}`;
 }
 
@@ -68,7 +95,7 @@ export function inboxPrompt({ items, scopes, filters, target, baseUrl, url }: { 
     "",
     "## Read the queue",
     "",
-    "Read the workspace instructions before editing. Poll the read routes below every 10 seconds while this task is active, and re-check a thread just before you act on it. A failed request is a failure to report, never an empty queue. The status, author, project, target and search filters are applied by the inbox, not the server: re-apply them yourself.",
+    "Read the workspace instructions before editing. Poll the read routes below every 10 seconds while this task is active, and re-check a thread just before you act on it. A failed request is a failure to report, never an empty queue. The project and search filters, and \"needs review\", are applied by the inbox, not the server: re-apply them yourself.",
     "",
     ...scopes.map((scope) => `- GET ${readUrl(base, scope, filters)}`),
     "",

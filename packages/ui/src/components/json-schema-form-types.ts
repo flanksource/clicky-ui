@@ -540,6 +540,9 @@ export interface FieldControl {
   // array — a PreExtension-supplied summariser. Wins over `itemSpec` entirely,
   // for a consumer whose row needs more than the declarative form can say.
   itemSummary?: (args: { item: unknown; index: number }) => ArrayItemSummary;
+  // array — a leading icon for every item's row, saying what kind of thing the
+  // items are (a consumer's domain mark). A row's own tone glyph takes its place.
+  itemIcon?: LabelIconSpec;
 
   // object — a nested structured sub-form (its own properties + required).
   objectProperties?: Record<string, JsonSchemaProperty>;

@@ -9,6 +9,7 @@ import {
   ItemBadges,
   ItemErrorMark,
   ItemGlyph,
+  ItemIcon,
   RequiredMark,
 } from "./json-schema-form-item-row";
 import {
@@ -87,7 +88,7 @@ export function AccordionArray({
     const summary = summaryFor(item, index);
     return (
       <>
-        <ItemGlyph glyph={summary.glyph} />
+        {summary.glyph ? <ItemGlyph glyph={summary.glyph} /> : <ItemIcon icon={field.itemIcon} />}
         <span className="shrink-0 text-sm font-medium">{summary.title}</span>
         <ItemBadge badge={summary.badge} />
         <ItemBadges badges={summary.badges} />

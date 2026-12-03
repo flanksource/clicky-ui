@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   inboxAuthorOptions,
   EMPTY_INBOX_FILTERS,
+  facetValues,
   filterInbox,
   groupInbox,
   inboxItems,
   inboxProjectOptions,
+  matchesFacet,
+  type InboxFacet,
   type InboxFilters,
   type InboxListing,
   type InboxThread,
@@ -111,25 +114,59 @@ describe("inboxItems", () => {
 });
 
 const only = (filters: Partial<InboxFilters>) => filterInbox(items, { ...EMPTY_INBOX_FILTERS, ...filters }).map((entry) => entry.thread.id);
+const include = (...values: string[]): InboxFacet => Object.fromEntries(values.map((value) => [value, "include"]));
+const exclude = (...values: string[]): InboxFacet => Object.fromEntries(values.map((value) => [value, "exclude"]));
 
 describe("filterInbox", () => {
   it.each<[string, Partial<InboxFilters>, string[]]>([
     ["no filters", {}, ["file-1", "file-2", "page-1", "image-1", "docs-1"]],
-    ["status", { status: "resolved" }, ["file-2"]],
-    ["phase", { phase: "awaiting_outcome" }, ["image-1"]],
-    ["author", { author: "agent:claude" }, ["file-2"]],
-    ["project", { project: "docs" }, ["docs-1"]],
+    ["status", { status: include("resolved") }, ["file-2"]],
+    ["an excluded status", { status: exclude("resolved") }, ["file-1", "page-1", "image-1", "docs-1"]],
+    ["phase", { phase: include("awaiting_outcome") }, ["image-1"]],
+    ["author", { author: include("agent:claude") }, ["file-2"]],
+    ["project", { project: include("docs") }, ["docs-1"]],
     ["unread", { unread: true }, ["file-1"]],
     ["needs review", { review: true }, ["file-2"]],
-    ["needs review within a project with none", { review: true, project: "docs" }, []],
-    ["target kind", { kind: "image" }, ["image-1"]],
+    ["needs review within a project with none", { review: true, project: include("docs") }, []],
+    ["target kind", { kind: include("image") }, ["image-1"]],
+    ["an included kind set", { kind: include("file", "page") }, ["file-1", "file-2", "page-1", "docs-1"]],
     ["search of a thread body", { q: "BODY OF page" }, ["page-1"]],
     ["search of a target label", { q: "pricing" }, ["page-1"]],
     ["search of an author", { q: "ada" }, ["file-1", "page-1", "image-1"]],
-    ["status and project together", { status: "open", project: "demo" }, ["file-1", "page-1"]],
-    ["a combination that matches nothing", { status: "closed", unread: true }, []],
+    ["status and project together", { status: include("open"), project: include("demo") }, ["file-1", "page-1"]],
+    ["a combination that matches nothing", { status: include("closed"), unread: true }, []],
   ])("filters by %s", (_name, filters, expected) => {
     expect(only(filters)).toEqual(expected);
+  });
+});
+
+describe("matchesFacet", () => {
+  it("matches every value when the facet is empty", () => {
+    expect(matchesFacet("open", {})).toBe(true);
+  });
+
+  it("matches only the included values once any value is included", () => {
+    const facet: InboxFacet = { open: "include", in_progress: "include" };
+    expect(matchesFacet("open", facet)).toBe(true);
+    expect(matchesFacet("resolved", facet)).toBe(false);
+  });
+
+  it("never matches an excluded value, even one that would otherwise be eligible", () => {
+    expect(matchesFacet("closed", { closed: "exclude" })).toBe(false);
+  });
+
+  it("matches a value that is neither included nor excluded when nothing is included", () => {
+    expect(matchesFacet("open", { closed: "exclude" })).toBe(true);
+  });
+});
+
+describe("facetValues", () => {
+  it("returns no values for an empty facet", () => {
+    expect(facetValues({})).toEqual([]);
+  });
+
+  it("encodes included values as-is and excluded values with a - prefix, in the facet's key order", () => {
+    expect(facetValues({ open: "include", in_progress: "include", closed: "exclude" })).toEqual(["open", "in_progress", "-closed"]);
   });
 });
 

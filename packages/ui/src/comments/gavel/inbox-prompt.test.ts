@@ -72,9 +72,16 @@ describe("inboxPrompt", () => {
   });
 
   it("repeats the server-side filters in the read URL and states the rest in words", () => {
-    const text = prompt("Claude", { ...EMPTY_INBOX_FILTERS, phase: "active", unread: true, status: "open", q: "pricing" });
-    expect(text).toContain(`GET ${BASE}/api/v1/comments?scope=${encodeURIComponent(SCOPE)}&phase=active&unread=true&limit=200`);
-    expect(text).toContain("Filters: status open, phase active, unread only, search “pricing”");
+    const text = prompt("Claude", { ...EMPTY_INBOX_FILTERS, phase: { active: "include" }, unread: true, status: { open: "include" }, q: "pricing" });
+    expect(text).toContain(`GET ${BASE}/api/v1/comments?scope=${encodeURIComponent(SCOPE)}&status=open&phase=active&unread=true&limit=200`);
+    expect(text).toContain("Filters: status Open, phase active, unread only, search “pricing”");
+  });
+
+  it("encodes an excluded author and a mixed include/exclude kind into the read URL, comma-joined", () => {
+    const text = prompt("Claude", { ...EMPTY_INBOX_FILTERS, author: { "agent:claude": "exclude" }, kind: { file: "include", page: "exclude" } });
+    expect(text).toContain(
+      `GET ${BASE}/api/v1/comments?scope=${encodeURIComponent(SCOPE)}&author=${encodeURIComponent("-agent:claude")}&kind=${encodeURIComponent("file,-page")}&limit=200`,
+    );
   });
 
   it("states that an empty selection is a queue to keep watching, not an error", () => {
@@ -91,5 +98,27 @@ describe("inboxPrompt", () => {
 describe("describeInboxFilters", () => {
   it("says none when nothing is filtered", () => {
     expect(describeInboxFilters(EMPTY_INBOX_FILTERS)).toBe("none");
+  });
+
+  it("names included statuses by their option label, title case preserved", () => {
+    expect(describeInboxFilters({ ...EMPTY_INBOX_FILTERS, status: { open: "include", in_progress: "include" } })).toBe("status Open, In progress");
+  });
+
+  it("marks an excluded status with 'not', by its option label", () => {
+    expect(describeInboxFilters({ ...EMPTY_INBOX_FILTERS, status: { closed: "exclude" } })).toBe("not status Closed");
+  });
+
+  it("falls back to the raw value for a field with no option labels, like phase or author", () => {
+    expect(describeInboxFilters({ ...EMPTY_INBOX_FILTERS, phase: { awaiting_outcome: "include" } })).toBe("phase awaiting_outcome");
+    expect(describeInboxFilters({ ...EMPTY_INBOX_FILTERS, author: { ada: "exclude" } })).toBe("not author ada");
+  });
+
+  it("names an included project plainly", () => {
+    expect(describeInboxFilters({ ...EMPTY_INBOX_FILTERS, project: { acme: "include" } })).toBe("project acme");
+  });
+
+  it("describes the target kind without the field word: 'Files only' included, 'not Images' excluded", () => {
+    expect(describeInboxFilters({ ...EMPTY_INBOX_FILTERS, kind: { file: "include" } })).toBe("Files only");
+    expect(describeInboxFilters({ ...EMPTY_INBOX_FILTERS, kind: { image: "exclude" } })).toBe("not Images");
   });
 });

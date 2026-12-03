@@ -92,6 +92,44 @@ it("samples again, once, when the service no longer holds the sample, reporting 
   expect(onStatusChange).not.toHaveBeenCalledWith("failed");
 });
 
+it("stops sampling again when the replacement sample expires too, before any mapping succeeded", async () => {
+  // A service that keeps no sample between requests answers every new id 410.
+  const fetcher = vi.fn(async () => json({ error: "the sample has expired; run the sample again", code: SAMPLE_EXPIRED }, 410));
+  vi.stubGlobal("fetch", fetcher);
+  const onStatusChange = vi.fn();
+  const resampledId = "sample-2";
+  let view: ReturnType<typeof render> | undefined;
+  const onSampleExpired = vi.fn(() =>
+    view?.rerender(<ProfileMappingPreview profile={draft} sampleId={resampledId} onSampleExpired={onSampleExpired} onStatusChange={onStatusChange} />)
+  );
+  view = render(<ProfileMappingPreview profile={draft} sampleId={sampleId} onSampleExpired={onSampleExpired} onStatusChange={onStatusChange} />);
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("not keeping samples between requests");
+  expect(onSampleExpired).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(onStatusChange).toHaveBeenLastCalledWith("failed"));
+});
+
+it("samples again after a later expiry once a mapping of the replacement succeeded", async () => {
+  const expired = () => json({ error: "the sample has expired; run the sample again", code: SAMPLE_EXPIRED }, 410);
+  const fetcher = vi.fn()
+    .mockImplementationOnce(async () => expired())
+    .mockImplementationOnce(async () => json(mapping()))
+    .mockImplementation(async () => expired());
+  vi.stubGlobal("fetch", fetcher);
+  const onSampleExpired = vi.fn();
+  const view = render(<ProfileMappingPreview profile={draft} sampleId={sampleId} onSampleExpired={onSampleExpired} />);
+  await waitFor(() => expect(onSampleExpired).toHaveBeenCalledTimes(1));
+
+  view.rerender(<ProfileMappingPreview profile={draft} sampleId="sample-2" onSampleExpired={onSampleExpired} />);
+  expect(await screen.findByText(mappedTitle)).toBeInTheDocument();
+
+  view.rerender(<ProfileMappingPreview profile={{ ...draft, columns: [{ name: "title", label: "Edited" }] }} sampleId="sample-2" onSampleExpired={onSampleExpired} />);
+  await waitFor(() => expect(onSampleExpired).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 it("previews mapped columns and opens canonical trace details without rerunning the source", async () => {
   const canonical = {
     traceId: "trace",

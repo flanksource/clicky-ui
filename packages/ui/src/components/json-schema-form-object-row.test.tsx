@@ -33,6 +33,37 @@ function Harness({ initial }: { initial: Record<string, unknown> }) {
   );
 }
 
+describe('x-object-display: "accordion" on a keyed map', () => {
+  // A map keyed by a constrained name (an address per role) is a section of its
+  // own, so it collapses like an object section does.
+  const addresses: JsonSchemaProperty = {
+    title: "Addresses",
+    type: "object",
+    "x-object-display": "accordion",
+    propertyNames: { enum: ["Home", "Postal"] },
+    additionalProperties: { type: "object", properties: { City: { title: "City", type: "string" } } },
+  };
+
+  it("starts collapsed behind its title and opens on click", () => {
+    render(
+      <JsonSchemaForm
+        schema={{ properties: { addresses } }}
+        value={{ addresses: { Home: { City: "Harare" } } }}
+        onChange={() => {}}
+        applyDefaults={false}
+        persistPreferences={false}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: /Addresses/ });
+    const collapsed = { expanded: toggle.getAttribute("aria-expanded"), city: screen.queryByDisplayValue("Harare") };
+    fireEvent.click(toggle);
+    expect({ collapsed, opened: { expanded: toggle.getAttribute("aria-expanded"), city: screen.queryByDisplayValue("Harare") !== null } }).toEqual({
+      collapsed: { expanded: "false", city: null },
+      opened: { expanded: "true", city: true },
+    });
+  });
+});
+
 describe('x-object-display: "row"', () => {
   it("renders the object's fields as one row of cells in x-order, not a headed section", () => {
     const { container } = render(<Harness initial={{ kind: "plan", name: "premium" }} />);

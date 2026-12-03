@@ -68,9 +68,13 @@ describe("list and get", () => {
 
   it.each([
     { name: "the whole scope", filter: {}, query: { scope, limit: "200", offset: "0" } },
-    { name: "a phase", filter: { phase: "active" }, query: { scope, phase: "active", limit: "200", offset: "0" } },
+    { name: "a phase", filter: { phase: ["active"] }, query: { scope, phase: "active", limit: "200", offset: "0" } },
     { name: "unread threads", filter: { unread: true }, query: { scope, unread: "true", limit: "200", offset: "0" } },
     { name: "a file or directory path", filter: { path: "docs" }, query: { scope, path: "docs", limit: "200", offset: "0" } },
+    { name: "included and excluded statuses", filter: { status: ["open", "-closed"] }, query: { scope, status: "open,-closed", limit: "200", offset: "0" } },
+    { name: "excluded kinds", filter: { kind: ["-page", "-image"] }, query: { scope, kind: "-page,-image", limit: "200", offset: "0" } },
+    { name: "an author", filter: { author: ["user:ada"] }, query: { scope, author: "user:ada", limit: "200", offset: "0" } },
+    { name: "an empty list, which narrows nothing", filter: { status: [] }, query: { scope, limit: "200", offset: "0" } },
   ])("narrows a listing to $name", async ({ filter, query }) => {
     const { calls, client } = fakeGavel(json({ data: [], page: { total: 0, limit: 200, offset: 0 } }));
     expect(await client.list(filter)).toEqual([]);
