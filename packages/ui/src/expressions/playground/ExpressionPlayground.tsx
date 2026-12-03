@@ -18,6 +18,7 @@ import { LANGUAGES, languageById } from "./languages.ts";
 import type { PlaygroundLanguage } from "./languages.ts";
 import { GraphPanel } from "./panels/GraphPanel.tsx";
 import { ResultView, type ResultViewId } from "./panels/ResultView.tsx";
+import { ReferencePanel } from "./panels/ReferencePanel.tsx";
 import { SpecPanel } from "./panels/SpecPanel.tsx";
 import { TokensPanel } from "./panels/TokensPanel.tsx";
 import { RunControls } from "./RunControls.tsx";
@@ -51,6 +52,12 @@ export interface ExpressionPlaygroundProps {
   examples?: Example[];
   /** Host catalogue. When supplied, the playground does not fetch /spec. */
   spec?: GomplateSpec;
+  /**
+   * The host's reference page per catalogue. A language with one shows it as
+   * its Reference tab instead of the Functions table; the page is embedded with
+   * `?embed&theme=<light|dark>` so it can drop its own navigation.
+   */
+  reference?: Partial<Record<"cel" | "gotemplate", string>>;
   /** Host evaluator for runtimes beyond the packaged playground API. */
   evaluate?: (request: EvalRequest, signal: AbortSignal) => Promise<EvalResponse>;
   /**
@@ -103,6 +110,7 @@ export function ExpressionPlayground({
   languages: offered = LANGUAGES,
   examples,
   spec,
+  reference,
   evaluate,
   samples = NO_SAMPLES,
   expectation,
@@ -216,6 +224,7 @@ export function ExpressionPlayground({
         source={state.source}
         onInsert={insertExpression}
         formatPath={formatPath}
+        reference={reference}
         result={{
           view: resultView,
           onViewChange: setResultView,
@@ -257,6 +266,7 @@ function PlaygroundOutput({
   source,
   onInsert,
   formatPath,
+  reference,
   result,
 }: {
   tab: string;
@@ -267,9 +277,11 @@ function PlaygroundOutput({
   source: string;
   onInsert: (expression: string) => void;
   formatPath: FormatPath | undefined;
+  reference: ExpressionPlaygroundProps["reference"];
   result: ComponentProps<typeof ResultView>;
 }) {
   const { catalogue, editorLanguage } = language;
+  const referenceUrl = catalogue ? reference?.[catalogue] : undefined;
   return (
     <div className="flex min-h-0 w-1/2 flex-col">
       <div className="border-b border-border px-4">
@@ -278,9 +290,11 @@ function PlaygroundOutput({
             { id: "result", label: "Result" },
             { id: "graph", label: "Object graph" },
             { id: "tokens", label: "Tokens" },
-            ...(catalogue
-              ? [{ id: "spec", label: "Functions", count: spec[catalogue].functions.length }]
-              : []),
+            ...(referenceUrl
+              ? [{ id: "spec", label: "Reference" }]
+              : catalogue
+                ? [{ id: "spec", label: "Functions", count: spec[catalogue].functions.length }]
+                : []),
           ]}
           value={tab}
           onChange={onTabChange}
@@ -298,7 +312,8 @@ function PlaygroundOutput({
           />
         )}
         {tab === "tokens" && <TokensPanel source={source} languageId={editorLanguage} />}
-        {tab === "spec" && catalogue && <SpecPanel flavour={catalogue} spec={spec} />}
+        {tab === "spec" && referenceUrl && <ReferencePanel url={referenceUrl} title={`${language.label} reference`} />}
+        {tab === "spec" && catalogue && !referenceUrl && <SpecPanel flavour={catalogue} spec={spec} />}
       </div>
     </div>
   );
