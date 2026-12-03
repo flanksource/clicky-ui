@@ -13,6 +13,7 @@ import {
 import { resolveControl, schemaHelper } from "./json-schema-form-resolve";
 import { applyPostExtensions } from "./json-schema-form-extensions";
 import { appendInstancePath } from "./json-schema-form-errors";
+import { itemMatchesFilter } from "./json-schema-form-filter";
 import { applyChangeEffects } from "./json-schema-form-listeners";
 import { tableColumnOptions, tableLayout } from "./json-schema-form-array-view";
 import { useArrayRows } from "./json-schema-form-array-rows";
@@ -196,7 +197,7 @@ export function TableArray({
           </tr>
         </thead>
         <tbody>
-          {itemRows.map((row, i) => (
+          {itemRows.map((row, i) => !itemMatchesFilter({ itemSchema, item: row.item, filter: ctx.fieldFilter }) ? null : (
             <tr
               key={row.key}
               className={cn(

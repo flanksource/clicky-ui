@@ -22,6 +22,20 @@ describe("SearchInput", () => {
     expect(screen.queryByText("⌘K")).not.toBeInTheDocument();
   });
 
+  it("clears a typed query with its clear button and hides the button when empty", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<SearchInput value="title" onChange={onChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("");
+    rerender(<SearchInput value="" onChange={onChange} />);
+    expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+  });
+
+  it("omits the clear button when clearable is false", () => {
+    render(<SearchInput value="title" onChange={() => {}} clearable={false} />);
+    expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+  });
+
   it("invokes onShortcut on ⌘K / Ctrl+K", () => {
     const onShortcut = vi.fn();
     render(

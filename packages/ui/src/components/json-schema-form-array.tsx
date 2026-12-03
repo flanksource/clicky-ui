@@ -15,6 +15,7 @@ import { CardsArray } from "./json-schema-form-cards-array";
 import { FieldsGrid } from "./json-schema-form-layout";
 import { scalarItemsType } from "./json-schema-form-resolve";
 import { appendInstancePath } from "./json-schema-form-errors";
+import { itemMatchesFilter } from "./json-schema-form-filter";
 import { ObjectArrayView } from "./json-schema-form-object-array-view";
 import { TagsComboboxControl } from "./json-schema-form-tags-combobox";
 import {
@@ -146,7 +147,7 @@ export function ArrayControl({
         fieldInnerGapClass[ctx.size],
       )}
     >
-      {items.map((item, i) => (
+      {items.map((item, i) => !itemMatchesFilter({ itemSchema, item, filter: ctx.fieldFilter }) ? null : (
         <div
           key={i}
           className="flex flex-wrap items-start gap-2"

@@ -9,6 +9,36 @@ import type {
   JsonSchemaProperty,
 } from "./json-schema-form-types";
 
+// matchesFieldLabel is a field whose own key or title holds the filter: it is
+// shown with its whole subtree, while a field kept only for a descendant or a
+// value keeps filtering its children.
+export function matchesFieldLabel({
+  key,
+  prop,
+  filter,
+}: {
+  key: string;
+  prop: JsonSchemaProperty;
+  filter: string;
+}): boolean {
+  const query = filter.trim().toLowerCase();
+  return !query || key.toLowerCase().includes(query) || Boolean(prop.title?.toLowerCase().includes(query));
+}
+
+// itemMatchesFilter is an array item that holds a matching field or value; the
+// list views hide every other item while a filter is active.
+export function itemMatchesFilter({
+  itemSchema,
+  item,
+  filter,
+}: {
+  itemSchema: JsonSchemaProperty;
+  item: unknown;
+  filter: string | undefined;
+}): boolean {
+  return !filter || matchesFieldFilter({ key: "", prop: itemSchema, filter, value: item });
+}
+
 export function matchesFieldFilter({
   key,
   prop,
@@ -21,12 +51,7 @@ export function matchesFieldFilter({
   value?: unknown;
 }): boolean {
   const query = filter.trim().toLowerCase();
-  if (
-    !query ||
-    key.toLowerCase().includes(query) ||
-    prop.title?.toLowerCase().includes(query)
-  )
-    return true;
+  if (matchesFieldLabel({ key, prop, filter })) return true;
   if (prop.format === "password") return false;
   if (Array.isArray(value)) {
     return value.some((item) =>

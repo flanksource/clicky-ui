@@ -31,7 +31,8 @@ export type SearchInputProps = Omit<
 };
 
 /**
- * Search field with a leading magnifier and an optional trailing keyboard-hint
+ * Search field with a leading magnifier, a clear button while it holds a query
+ * (`clearable={false}` to omit it) and an optional trailing keyboard-hint
  * (the Gavel app-bar `⌘K` search). Controlled. Built on clicky tokens. When
  * `onShortcut` is provided, a global cmd/ctrl+K listener is wired so the field
  * can be focused from anywhere.
@@ -44,13 +45,20 @@ export function SearchInput({
   onShortcut,
   prefix,
   className,
+  clearable = true,
+  clearLabel = "Clear search",
   ...rest
 }: SearchInputProps) {
+  // The native search cancel button is hidden (InputField), so the field
+  // offers its own clear action unless the caller opts out.
   return (
     <InputField
       type="search"
       value={value}
       onChange={(next) => onChange(next)}
+      clearable={clearable}
+      clearLabel={clearLabel}
+      onClear={() => onChange("")}
       placeholder={placeholder}
       shortcut={shortcut}
       onShortcut={onShortcut}

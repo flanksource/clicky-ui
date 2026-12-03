@@ -62,7 +62,7 @@ import { labelSizeClass } from "./json-schema-form-size";
 import { PropertiesFieldRow, PropertyValueEditor } from "./json-schema-form-properties";
 import { PropertyValuePreview } from "./json-schema-form-property-preview";
 import { propertyControlSize } from "./json-schema-form-properties-size";
-import { matchesFieldFilter } from "./json-schema-form-filter";
+import { matchesFieldFilter, matchesFieldLabel } from "./json-schema-form-filter";
 import { UnionControl } from "./json-schema-form-union";
 import { ArrayAddMenu } from "./json-schema-form-array-add-menu";
 import { exclusiveKeys, switchExclusiveKey } from "./json-schema-form-exclusive-keys";
@@ -524,12 +524,17 @@ export function renderObjectFields(
       : ctx.sortMode === "priority"
         ? orderByPriority(ordered, required, value)
         : ordered;
-  // The field filter narrows only the outermost object level (depth 0); nested
-  // object subtrees render in full so a matched parent keeps all its children.
-  const entries =
-    ctx.depth === 0 && ctx.fieldFilter
-      ? sorted.filter(([key, prop]) => matchesFieldFilter({ key, prop, filter: ctx.fieldFilter!, value: fieldArgs(key, prop).value }))
-      : sorted;
+  // The field filter narrows every object level. A field whose own name matches
+  // keeps its whole subtree; one kept only for a descendant or a value goes on
+  // filtering its children, so a nested match shows without its siblings.
+  const entries = ctx.fieldFilter
+    ? sorted.filter(([key, prop]) => matchesFieldFilter({ key, prop, filter: ctx.fieldFilter!, value: fieldArgs(key, prop).value }))
+    : sorted;
+  const rowCtx = (key: string, prop: JsonSchemaProperty): RenderContext => {
+    if (!ctx.fieldFilter || !matchesFieldLabel({ key, prop, filter: ctx.fieldFilter })) return ctx;
+    const { fieldFilter: _matched, ...unfiltered } = ctx;
+    return unfiltered;
+  };
   // Object-level `x-columns` lays the fields out in a multi-column stacked grid;
   // each field spans `x-col-span` columns (object sections/table arrays span the
   // full row). Only takes effect in stacked mode — inline owns its 2-track grid.
@@ -552,7 +557,7 @@ export function renderObjectFields(
       // The keys' one row sits where the first of them is ordered, as the chosen key's control.
       const chosen = exclusive.find((candidate) => value[candidate] !== undefined) ?? exclusive[0]!;
       const chosenProp = properties[chosen]!;
-      const row = renderFieldRow({ ...fieldArgs(chosen, chosenProp), required: true }, ctx, {
+      const row = renderFieldRow({ ...fieldArgs(chosen, chosenProp), required: true }, rowCtx(chosen, chosenProp), {
         labelNode: (
           <ExclusiveKeySelect
             keys={exclusive.map((candidate) => ({ key: candidate, label: properties[candidate]?.title || candidate }))}
@@ -565,9 +570,9 @@ export function renderObjectFields(
       });
       return row ? [<div key={`exclusive:${exclusive.join("|")}`} className="contents" data-jsf-exclusive-keys="">{row}</div>] : [];
     }
-    if (rowDisplay) return renderRowCell(fieldArgs(key, prop), ctx);
+    if (rowDisplay) return renderRowCell(fieldArgs(key, prop), rowCtx(key, prop));
     if (compactArrays && prop.type === "array" && prop["x-hidden"] !== false && !isRevealed(key) && (!Array.isArray(value[key]) || value[key].length === 0)) return [];
-    const row = renderFieldRow(fieldArgs(key, prop), ctx);
+    const row = renderFieldRow(fieldArgs(key, prop), rowCtx(key, prop));
     if (!row) return [];
     if (columns === "auto" || columns > 1) {
       const span = rendersFullWidth(prop)

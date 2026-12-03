@@ -10,6 +10,7 @@ import { UiAdd } from "../icons";
 import { Button } from "./button";
 import { ItemActions } from "./ItemActions";
 import { appendInstancePath } from "./json-schema-form-errors";
+import { itemMatchesFilter } from "./json-schema-form-filter";
 import {
   addItemLabel,
   emptyItemsCopy,
@@ -67,6 +68,7 @@ export function CardsArray({
   return (
     <div className="flex flex-col gap-2">
       {items.map((item, i) => {
+        if (!itemMatchesFilter({ itemSchema, item, filter: ctx.fieldFilter })) return null;
         const summary =
           field.itemSummary?.({ item, index: i }) ??
           itemSummaryFor({ item, index: i, spec, itemSchema });
