@@ -2,17 +2,7 @@ import { readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "rolldown";
-
-// Node refuses to strip TypeScript under node_modules, so the published package (publishConfig.exports) points
-// these Node-side entries at compiled modules; the workspace keeps importing the sources.
-export const NODE_ENTRIES = {
-  styles: "src/styles.ts",
-  schema: "src/schema.ts",
-  catalog: "src/publication/schema.ts",
-  publication: "src/publication/index.ts",
-  "publication/cli": "scripts/run-package-build.ts",
-  dev: "src/dev/index.ts",
-} as const;
+import { NODE_ENTRIES } from "./node-entries.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8")) as { dependencies: Record<string, string>; peerDependencies: Record<string, string> };
