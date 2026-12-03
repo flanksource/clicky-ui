@@ -88,6 +88,8 @@ export type SpecRuntimeModeOption = {
   icon?: StaticIconComponent | undefined;
   title?: string | undefined;
   provider?: string | undefined;
+  /** "api" or "cli": a family's modes of one kind run the same models. */
+  kind?: string | undefined;
   defaultModel?: string | undefined;
   availability?: RuntimeAvailability | undefined;
   permissions?: RuntimePermissionCapabilities | undefined;
@@ -323,6 +325,7 @@ export function familiesFromRuntimeCatalog(
       icon: MODE_ICONS[mode.mode],
       title: `${label} ${MODE_TITLES[mode.mode] ?? titleCase(mode.mode)}`,
       provider: mode.catalogProvider ?? entry.provider,
+      ...(mode.kind ? { kind: mode.kind } : {}),
       ...(mode.defaultModel ? { defaultModel: mode.defaultModel } : {}),
       ...(mode.permissions ? { permissions: mode.permissions } : {}),
       ...(mode.schema ? { schema: mode.schema } : {}),

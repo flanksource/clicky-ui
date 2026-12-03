@@ -2,7 +2,10 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatModel } from "../chat/types";
 import { RuntimeBar } from "./RuntimeBar";
-import type { SpecRuntimeFamily } from "./runtime-mode";
+import {
+  familiesFromRuntimeCatalog,
+  type SpecRuntimeFamily,
+} from "./runtime-mode";
 
 const FAMILIES: SpecRuntimeFamily[] = [
   {
@@ -190,5 +193,94 @@ describe("RuntimeBar mode-first selection", () => {
       mode: "cli",
       budget: { timeout: "45m" },
     });
+  });
+});
+
+// Captain lists a model once for all of a family's local modes, under the agent
+// mode, because agent, cli and cmux drive the same model list; the API mode has
+// a list of its own.
+describe("RuntimeBar modes that share a model list", () => {
+  const families = familiesFromRuntimeCatalog([
+    {
+      family: "claude",
+      provider: "anthropic",
+      catalogPrefix: "anthropic",
+      modes: [
+        { mode: "api", kind: "api", catalogProvider: "anthropic", schema: {} },
+        {
+          mode: "agent",
+          kind: "cli",
+          catalogProvider: "anthropic",
+          schema: {},
+        },
+        { mode: "cli", kind: "cli", catalogProvider: "anthropic", schema: {} },
+        { mode: "cmux", kind: "cli", catalogProvider: "anthropic", schema: {} },
+      ],
+    },
+  ]);
+  const models: ChatModel[] = [
+    {
+      id: "anthropic/claude-sonnet-5-5",
+      label: "Claude Sonnet 5.5 API",
+      provider: "anthropic",
+      reasoning: true,
+      runtime: { model: "claude-sonnet-5-5", mode: "api" },
+    },
+    {
+      id: "claude-sonnet-5-5",
+      label: "Claude Sonnet 5.5",
+      provider: "anthropic",
+      reasoning: true,
+      runtime: { model: "claude-sonnet-5-5", mode: "agent" },
+    },
+  ];
+
+  // The picker shortens "Claude Sonnet 5.5 API" to "Sonnet 5.5 api".
+  const offered = () => {
+    fireEvent.click(screen.getByRole("combobox", { name: "Model" }));
+    const options = within(
+      screen.getByRole("listbox", { name: "Model" }),
+    ).getAllByRole("option");
+    const names = options.map((option) => option.textContent ?? "");
+    return {
+      local: names.filter(
+        (name) => /Sonnet 5\.5/.test(name) && !/api/i.test(name),
+      ),
+      api: names.filter((name) => /Sonnet 5\.5 api/i.test(name)),
+    };
+  };
+
+  it.each(["agent", "cli", "cmux"])(
+    "offers the local models in %s mode, and not the API's",
+    (mode) => {
+      render(
+        <RuntimeBar
+          value={{ mode, model: "claude-sonnet-5-5" }}
+          onChange={vi.fn()}
+          families={families}
+          models={models}
+        />,
+      );
+      expect(
+        screen.getByRole("combobox", { name: "Model" }),
+      ).not.toHaveTextContent("Unavailable selection");
+      const { local, api } = offered();
+      expect(local).toHaveLength(1);
+      expect(api).toEqual([]);
+    },
+  );
+
+  it("offers only the API's models in API mode", () => {
+    render(
+      <RuntimeBar
+        value={{ mode: "api" }}
+        onChange={vi.fn()}
+        families={families}
+        models={models}
+      />,
+    );
+    const { local, api } = offered();
+    expect(api).toHaveLength(1);
+    expect(local).toEqual([]);
   });
 });

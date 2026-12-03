@@ -45,9 +45,24 @@ export function modelGroupsForMode({
         const modelMode =
           model.runtime?.mode ??
           runtimeModeFromModel(model.runtime?.model ?? model.id);
-        return modelMode === undefined || modelMode === mode;
+        return modelMode === undefined || sharesModels(family, mode, modelMode);
       }),
     }));
+}
+
+// A model listed for one of a family's modes runs in every mode of the same
+// kind: Captain lists a local model once, for all of agent, cli and cmux.
+function sharesModels(
+  family: SpecRuntimeFamily,
+  mode: string,
+  modelMode: string,
+): boolean {
+  if (modelMode === mode) return true;
+  const kind = family.modes.find((entry) => entry.id === mode)?.kind;
+  return (
+    kind !== undefined &&
+    family.modes.some((entry) => entry.id === modelMode && entry.kind === kind)
+  );
 }
 
 export function withRuntimeMode<T extends RuntimeBarValue>({
