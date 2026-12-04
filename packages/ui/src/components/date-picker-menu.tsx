@@ -16,14 +16,55 @@ import { Icon } from "../data/Icon";
 import { UiCalendar } from "../icons";
 import { cn } from "../lib/utils";
 import { useEscapeLayer, useFloatingZIndex } from "../overlay/modalStack";
-import { formatLocalDate, joinDateTimeValue, splitDateTimeValue } from "./date-math";
-import { CalendarGrid } from "./calendar-grid";
+import { calendarDateBound, formatLocalDate, joinDateTimeValue, resolveCalendarDate, splitDateTimeValue } from "./date-math";
+import { CalendarGrid, type CalendarDateBounds } from "./calendar-grid";
 import { DateMathStatus } from "./json-schema-form-date-math";
 
 const fieldClassName =
   "h-8 w-full rounded-md border border-input bg-background px-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const sectionLabelClassName = "text-[10px] font-semibold uppercase tracking-wider text-muted-foreground";
+
+function DateMathShortcuts({ presets, value, bounds, onSelect }: {
+  presets: readonly string[];
+  value: string;
+  bounds: CalendarDateBounds;
+  onSelect: (preset: string) => void;
+}) {
+  const now = new Date();
+
+  function isSelectable(preset: string, reference: Date) {
+    const day = resolveCalendarDate(preset, reference);
+    return day !== undefined && day >= bounds.lower && day <= bounds.upper;
+  }
+
+  return (
+    <div className="flex flex-col gap-1 bg-muted/30 p-3">
+      <span className={sectionLabelClassName}>Shortcuts</span>
+      <div role="group" aria-label="Date math presets" className="flex flex-col gap-0.5">
+        {presets.map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            aria-pressed={value === preset}
+            disabled={!isSelectable(preset, now)}
+            className={cn(
+              "h-6 rounded-md px-2.5 text-left font-mono text-[11.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent",
+              value === preset
+                ? "bg-foreground font-semibold text-background"
+                : "text-muted-foreground hover:bg-muted",
+            )}
+            onClick={() => {
+              if (isSelectable(preset, new Date())) onSelect(preset);
+            }}
+          >
+            {preset}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /**
  * The calendar button shared by `DatePicker` and `DateTimePicker`. Clicking it opens a popover with
@@ -75,6 +116,10 @@ export function DatePickerMenuButton({
     if (refs.domReference.current instanceof HTMLElement) refs.domReference.current.focus();
   });
   const { date, time } = splitDateTimeValue(value);
+  const bounds = {
+    lower: calendarDateBound(min) ?? -Infinity,
+    upper: calendarDateBound(max) ?? Infinity,
+  };
 
   function select(value: string) {
     if (!disabled) onSelect(value);
@@ -113,8 +158,7 @@ export function DatePickerMenuButton({
                 <div className="flex flex-col gap-2 p-3">
                   <CalendarGrid
                     value={date}
-                    min={min}
-                    max={max}
+                    bounds={bounds}
                     onSelect={(next) => {
                       select(joinDateTimeValue({ date: next, time }));
                       if (!withTime) setOpen(false);
@@ -134,30 +178,15 @@ export function DatePickerMenuButton({
                   )}
                 </div>
                 {presets && (
-                  <div className="flex flex-col gap-1 bg-muted/30 p-3">
-                    <span className={sectionLabelClassName}>Shortcuts</span>
-                    <div role="group" aria-label="Date math presets" className="flex flex-col gap-0.5">
-                      {presets.map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          aria-pressed={value === preset}
-                          className={cn(
-                            "h-6 rounded-md px-2.5 text-left font-mono text-[11.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                            value === preset
-                              ? "bg-foreground font-semibold text-background"
-                              : "text-muted-foreground hover:bg-muted",
-                          )}
-                          onClick={() => {
-                            select(preset);
-                            setOpen(false);
-                          }}
-                        >
-                          {preset}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <DateMathShortcuts
+                    presets={presets}
+                    value={value}
+                    bounds={bounds}
+                    onSelect={(preset) => {
+                      select(preset);
+                      setOpen(false);
+                    }}
+                  />
                 )}
               </div>
               {presets && (

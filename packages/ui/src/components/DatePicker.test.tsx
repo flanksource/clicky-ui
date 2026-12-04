@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import { DatePicker } from "./DatePicker";
 
@@ -71,6 +71,8 @@ describe("DatePicker", () => {
   });
 
   describe("dateMath", () => {
+    afterEach(() => vi.useRealTimers());
+
     it("stays a native date input unless date math is opted into", () => {
       render(<DatePicker aria-label="Selected date" value="" onChange={vi.fn()} />);
 
@@ -86,6 +88,47 @@ describe("DatePicker", () => {
       fireEvent.change(input, { target: { value: "now-7d" } });
 
       expect(onChange).toHaveBeenCalledWith("now-7d");
+    });
+
+    it.each([
+      { preset: "2026-04-01", selectable: false },
+      { preset: "2026-04-10", selectable: true },
+      { preset: "2026-04-30", selectable: true },
+      { preset: "2026-05-01", selectable: false },
+      { preset: "now-1d", selectable: false },
+      { preset: "now+20d", selectable: true },
+      { preset: "now+21d", selectable: false },
+      { preset: "now+999999999d", selectable: false },
+    ])("allows selection of $preset only when it resolves within the calendar bounds", ({ preset, selectable }) => {
+      vi.setSystemTime(new Date("2026-04-10T12:00:00Z"));
+      const onChange = vi.fn();
+
+      render(
+        <DatePicker dateMath dateMathPresets={[preset]} value="2026-04-21" min="2026-04-10" max="2026-04-30" onChange={onChange} />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Open date picker" }));
+      const shortcuts = within(screen.getByRole("group", { name: "Date math presets" }));
+      const shortcut = shortcuts.getByRole("button", { name: preset, exact: true });
+      fireEvent.click(shortcut);
+
+      expect(onChange.mock.calls).toEqual(selectable ? [[preset]] : []);
+      expect(shortcut).toHaveProperty("disabled", !selectable);
+    });
+
+    it("checks a relative shortcut again if its date changes while the menu is open", () => {
+      vi.setSystemTime(new Date("2026-04-30T23:59:00Z"));
+      const onChange = vi.fn();
+      render(<DatePicker dateMath dateMathPresets={["now"]} max="2026-04-30" onChange={onChange} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Open date picker" }));
+      const shortcut = screen.getByRole("button", { name: "now", exact: true });
+      expect(shortcut).toBeEnabled();
+
+      vi.setSystemTime(new Date("2026-05-01T00:00:00Z"));
+      fireEvent.click(shortcut);
+
+      expect(onChange).not.toHaveBeenCalled();
     });
   });
 });
