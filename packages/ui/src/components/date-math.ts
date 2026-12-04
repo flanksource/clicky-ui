@@ -63,6 +63,14 @@ export function formatCalendarDate(date: Date) {
   return `${padYear(date.getUTCFullYear())}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`;
 }
 
+export function resolveCalendarDate(expression: string, now: Date): number | undefined {
+  const value = expression.trim();
+  if (/^\d{4,}-\d{2}-\d{2}$/.test(value)) return calendarDateBound(value);
+
+  const resolved = resolveDateMath(value, now);
+  return resolved ? calendarDateBound(formatCalendarDate(resolved)) : undefined;
+}
+
 /** The 42 days (six Sunday-first weeks) shown for a `YYYY-MM` month, flagging those outside it. */
 export function monthGrid(month: string) {
   const first = calendarMonth(month);

@@ -9,21 +9,23 @@ const weekdays = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const navButtonClassName =
   "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
+export type CalendarDateBounds = { lower: number; upper: number };
+
+const unbounded: CalendarDateBounds = { lower: -Infinity, upper: Infinity };
+
 /**
  * An inline month calendar. `value` is the selected `YYYY-MM-DD` ("" for none); the month shown
  * follows it until the user pages away.
  */
-export function CalendarGrid({ value, min, max, onSelect }: {
+export function CalendarGrid({ value, bounds = unbounded, onSelect }: {
   value: string;
-  min: string | number | undefined;
-  max: string | number | undefined;
+  bounds?: CalendarDateBounds;
   onSelect: (date: string) => void;
 }) {
   const today = formatLocalDate(new Date());
   const [paged, setPaged] = useState<string | null>(null);
-  const lower = calendarDateBound(min) ?? -Infinity;
-  const upper = calendarDateBound(max) ?? Infinity;
-  const initialDay = calendarDateBound(value || today)!;
+  const { lower, upper } = bounds;
+  const initialDay = calendarDateBound(value) ?? calendarDateBound(today)!;
   const initialMonth = formatCalendarDate(new Date(Math.max(lower, Math.min(upper, initialDay)))).slice(0, -3);
   const month = paged ?? initialMonth;
 
