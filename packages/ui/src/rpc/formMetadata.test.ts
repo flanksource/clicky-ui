@@ -263,6 +263,61 @@ describe("parametersToFormConfig", () => {
     expect(explicit.value).toEqual({ api: "include", worker: "exclude" });
   });
 
+  it.each([
+    ["the lookup filter's declared placeholder when the parameter has none", {}, "Plan name, code or GUID"],
+    ["the parameter's own placeholder over the lookup filter's", { "x-clicky-placeholder": "Plan" }, "Plan"],
+  ])("shows %s on an entity picker", (_, declared, expected) => {
+    const config = parametersToFormConfig(
+      [{ name: "plan", in: "query", ...declared }],
+      {},
+      () => {},
+      {
+        lookup: {
+          filters: {
+            plan: {
+              label: "Plan",
+              multi: true,
+              placeholder: "Plan name, code or GUID",
+              options: { GL: { kind: "text", text: "Group Life" } },
+            },
+          },
+        },
+      },
+    );
+    const filter = config.filters[0];
+    expect({ kind: filter?.kind, placeholder: filter && "placeholder" in filter ? filter.placeholder : undefined })
+      .toEqual({ kind: "lookup-multi", placeholder: expected });
+  });
+
+  it("orders untyped free-text filters after the typed ones, each group in declaration order", () => {
+    const config = parametersToFormConfig(
+      [
+        { name: "data-field", in: "query" },
+        { name: "plan", in: "query" },
+        { name: "spawned-file", in: "query" },
+        { name: "fan-out", in: "query", schema: { type: "boolean" } },
+        { name: "client", in: "query" },
+      ],
+      {},
+      () => {},
+      {
+        lookup: {
+          filters: {
+            plan: { label: "Plan", multi: true, options: { GL: { kind: "text", text: "Group Life" } } },
+            client: { label: "Client", multi: true },
+          },
+        },
+      },
+    );
+    expect(config.filters.map((filter) => [filter.key, filter.kind])).toEqual([
+      ["plan", "lookup-multi"],
+      ["fan-out", "boolean"],
+      ["client", "lookup-multi"],
+      ["data-field", "text"],
+      ["spawned-file", "text"],
+    ]);
+  });
+
   it("uses explicit multi-filter lookup metadata for tri-state filter values", () => {
     const updates: Array<Record<string, string>> = [];
     const values = { status: "ready,!failed" };

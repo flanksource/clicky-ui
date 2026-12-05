@@ -309,6 +309,9 @@ export type OperationLookupNode = ClickyNode & {
 
 export interface OperationLookupFilter {
   label?: string;
+  /** The hint the empty control shows, as the server's filter declared it
+   *  (clicky PlaceholderFilter). Used when the parameter declares none. */
+  placeholder?: string;
   options?: Record<string, OperationLookupNode>;
   selected?: Record<string, OperationLookupNode>;
   multi?: boolean;
