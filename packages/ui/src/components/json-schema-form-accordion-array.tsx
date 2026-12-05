@@ -21,6 +21,7 @@ import {
   resolveItemSpec,
 } from "./json-schema-form-item-summary";
 import {
+  arrayValue,
   canAddItem,
   canRemoveItem,
   fieldInputId,
@@ -29,7 +30,7 @@ import {
 import { cn } from "../lib/utils";
 import { setIndex } from "../lib/collections";
 import { itemMatchesFilter } from "./json-schema-form-filter";
-import { controlMinHeightClass } from "./json-schema-form-size";
+import { controlMinHeightClass, labelSizeClass } from "./json-schema-form-size";
 import type { FieldControl, RenderContext } from "./json-schema-form-types";
 import { useArrayRows } from "./json-schema-form-array-rows";
 
@@ -56,6 +57,8 @@ export function AccordionArray({
   const spec = field.itemSpec ?? resolveItemSpec(field.schema, itemSchema);
   const emptyCopy = emptyItemsCopy(spec, field.schema);
   const emptyLine = emptyListLine(spec, items.length);
+  // A small form packs its rows as tightly as its inputs; the list follows.
+  const compact = ctx.size === "xs" || ctx.size === "sm";
   // The array's help mode governs its whole subtree. Without this the fields
   // inside an expanded row keep the form-level default, so an accordion that
   // resolved to "hover" would still stack a two-line paragraph under every
@@ -89,9 +92,9 @@ export function AccordionArray({
     return (
       <>
         {summary.glyph ? <ItemGlyph glyph={summary.glyph} /> : <ItemIcon icon={field.itemIcon} />}
-        <span className="shrink-0 text-sm font-medium">{summary.title}</span>
-        <ItemBadge badge={summary.badge} />
-        <ItemBadges badges={summary.badges} />
+        <span className={cn("shrink-0 font-medium", labelSizeClass[ctx.size])}>{summary.title}</span>
+        <ItemBadge badge={summary.badge} compact={compact} />
+        <ItemBadges badges={summary.badges} compact={compact} />
         {summary.flagged && <RequiredMark />}
         {summary.summary && (
           <code className="truncate font-mono text-xs text-muted-foreground">
@@ -168,10 +171,11 @@ export function AccordionArray({
   return (
     <AccordionList<unknown>
       items={items}
-      onChange={(next) => field.onChange(next)}
+      onChange={(next) => field.onChange(arrayValue(field, next))}
       {...(emptyLine !== undefined ? { summary: emptyLine } : {})}
       {...(toolbar !== undefined ? { toolbar } : {})}
       size={ctx.size}
+      density={compact ? "compact" : "comfortable"}
       readOnly={readOnly}
       itemId={(index) =>
         fieldInputId(appendInstancePath(ctx.instancePath, index), ctx.idPrefix)

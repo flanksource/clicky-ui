@@ -1264,6 +1264,13 @@ describe("JsonSchemaForm layout", () => {
     );
   });
 
+  it("gives the label column a fixed width when the layout sets labelWidth, so host rows outside the form line up", () => {
+    const { container } = render(
+      <JsonSchemaForm schema={schema} value={{ Name: "" }} onChange={vi.fn()} layout={{ mode: "inline", labelWidth: "9rem" }} />,
+    );
+    expect(inlineGrid(container)?.style.gridTemplateColumns).toBe("9rem minmax(0, 600px)");
+  });
+
   it("caps the stacked label+value pair at 600px instead of an inline grid", () => {
     const { container } = render(
       <JsonSchemaForm schema={schema} value={{ Name: "" }} onChange={vi.fn()} />,

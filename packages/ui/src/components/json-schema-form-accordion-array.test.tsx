@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { JsonSchemaForm } from "./JsonSchemaForm";
+import type { FormSize } from "./json-schema-form-size";
 import type {
   JsonSchemaObject,
   JsonSchemaProperty,
@@ -83,12 +84,14 @@ function Harness({
   readOnly,
   extras,
   pre,
+  size,
 }: {
   initial: unknown[];
   onChange: (next: Record<string, unknown>) => void;
   readOnly: boolean;
   extras: Partial<JsonSchemaProperty>;
   pre?: PreExtension[];
+  size?: FormSize;
 }) {
   const [value, setValue] = useState<Record<string, unknown>>({ params: initial });
   return (
@@ -102,6 +105,7 @@ function Harness({
       readOnly={readOnly}
       showPreferencesMenu={false}
       {...(pre ? { pre } : {})}
+      {...(size ? { size } : {})}
     />
   );
 }
@@ -111,11 +115,13 @@ function renderAccordion({
   readOnly = false,
   extras = {},
   pre,
+  size,
 }: {
   value?: unknown[];
   readOnly?: boolean;
   extras?: Partial<JsonSchemaProperty>;
   pre?: PreExtension[];
+  size?: FormSize;
 } = {}) {
   const onChange = vi.fn();
   render(
@@ -125,6 +131,7 @@ function renderAccordion({
       readOnly={readOnly}
       extras={extras}
       {...(pre ? { pre } : {})}
+      {...(size ? { size } : {})}
     />,
   );
   return { onChange };
@@ -150,6 +157,15 @@ function paramsFrom(onChange: ReturnType<typeof vi.fn>): unknown[] {
 }
 
 describe("JsonSchemaForm accordion array", () => {
+  it.each([
+    { size: "xs" as const, expected: "compact" },
+    { size: "sm" as const, expected: "compact" },
+    { size: "md" as const, expected: "comfortable" },
+  ])("draws its rows at $expected density in a $size form", ({ size, expected }) => {
+    renderAccordion({ size });
+    expect(headers().map((header) => header.closest("[data-accordion-row]")?.getAttribute("data-density"))).toEqual([expected, expected]);
+  });
+
   it("collapses each item to one row and hides its fields", () => {
     renderAccordion();
     expect(headers()).toHaveLength(2);
@@ -217,6 +233,17 @@ describe("JsonSchemaForm accordion array", () => {
     const { onChange } = renderAccordion();
     fireEvent.click(screen.getByRole("button", { name: "Remove Service" }));
     expect(paramsFrom(onChange)).toEqual([SAMPLE[1]]);
+  });
+
+  it.each([
+    { name: "clears an optional minItems: 1 list when its last item goes", value: [SAMPLE[0]], minItems: 1, offered: true },
+    { name: "keeps a list at its minimum when removal would leave items", value: SAMPLE, minItems: 2, offered: false },
+  ])("$name", ({ value, minItems, offered }) => {
+    const { onChange } = renderAccordion({ value, extras: { minItems } });
+    const remove = screen.queryByRole("button", { name: "Remove Service" });
+    if (remove) fireEvent.click(remove);
+    const last = onChange.mock.calls.at(-1)?.[0] as Record<string, unknown> | undefined;
+    expect({ offered: remove !== null, cleared: last !== undefined && last.params === undefined }).toEqual({ offered, cleared: offered });
   });
 
   it("reorders without disturbing the other items", () => {

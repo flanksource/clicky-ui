@@ -17,9 +17,8 @@ import { itemMatchesFilter } from "./json-schema-form-filter";
 import { applyChangeEffects } from "./json-schema-form-listeners";
 import { tableColumnOptions, tableLayout } from "./json-schema-form-array-view";
 import { useArrayRows } from "./json-schema-form-array-rows";
-import { emptyListLine, resolveItemSpec } from "./json-schema-form-item-summary";
-import { labelSizeClass } from "./json-schema-form-size";
 import {
+  arrayValue,
   canAddItem,
   canRemoveItem,
   seedFromSchema,
@@ -83,7 +82,7 @@ export function TableArray({
 
   function changeRows(next: typeof itemRows) {
     rememberRows(next);
-    field.onChange(next.map((row) => row.item));
+    field.onChange(arrayValue(field, next.map((row) => row.item)));
   }
 
   // A cell renders its OWN row's property, so a listener's readOnly, enable or
@@ -246,13 +245,11 @@ export function TableArray({
       )}
     </div>
   );
-  const emptyLine = emptyListLine(field.itemSpec ?? resolveItemSpec(field.schema, itemSchema), items.length);
-  if (emptyLine === undefined && toolbar == null) return table;
+  if (toolbar == null) return table;
   return (
     <div className="flex flex-col gap-2">
-      <div data-jsf-array-summary className="flex items-center justify-between gap-2">
-        <p className={cn("text-muted-foreground", labelSizeClass[ctx.size])}>{emptyLine}</p>
-        {toolbar != null && <div className="flex shrink-0 items-center">{toolbar}</div>}
+      <div data-jsf-array-summary className="flex items-center justify-end gap-2">
+        <div className="flex shrink-0 items-center">{toolbar}</div>
       </div>
       {table}
     </div>

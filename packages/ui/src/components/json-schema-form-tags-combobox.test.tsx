@@ -287,6 +287,28 @@ describe("multi lookup as a tags combobox", () => {
     expect(onChange).toHaveBeenCalledWith({ imports: ["jms", "logs.api"] });
   });
 
+  it("shows a fetched option's badges beside its label, as the single lookup does", async () => {
+    const badged: LookupFetcher = async () => [
+      { value: "jms", label: "jms", badges: [{ label: "queue 02" }] },
+      { value: "logs.api", label: "logs.api" },
+    ];
+    render(
+      <Harness
+        schema={lookupSchema}
+        initial={{ imports: [] }}
+        onChange={vi.fn()}
+        lookupFetcher={badged}
+      />,
+    );
+    openMenu();
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: /^jms/ })).toBeInTheDocument(),
+    );
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(["jmsqueue 02", "logs.api"]);
+  });
+
   it("searches the server as the query is typed", async () => {
     const spy = vi.fn(fetcher);
     render(

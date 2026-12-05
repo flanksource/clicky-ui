@@ -141,10 +141,13 @@ describe("object array view switch", () => {
     expect(screen.queryByRole("button", { name: MENU })).toBeNull();
   });
 
-  it("shows the empty-list message in a grid presentation preview", () => {
+  it("draws an empty grid with no zero-item line, in a presentation preview or the editor", () => {
     render(<Harness columns={3} initial={[]} layout={{ mode: "properties" }} />);
     const preview = within(screen.getByRole("button", { name: "Edit Reinsurers" }));
-    expect(preview.getByRole("table")).toBeInTheDocument();
-    expect(preview.getByText("No Reinsurers yet")).toBeInTheDocument();
+    expect({
+      table: preview.queryByRole("table") !== null,
+      zeroItemLine: screen.queryByText("No Reinsurers yet"),
+      summaryLines: document.querySelectorAll("[data-jsf-array-summary]").length,
+    }).toEqual({ table: true, zeroItemLine: null, summaryLines: 0 });
   });
 });

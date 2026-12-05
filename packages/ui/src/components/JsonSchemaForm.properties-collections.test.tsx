@@ -44,12 +44,12 @@ describe("collection property presentation", () => {
       expect(accordion).not.toHaveTextContent("1 service");
       expect(within(accordion).getByText("API")).toBeInTheDocument();
       expect(accordion).not.toHaveTextContent("Enabled");
-      const list = within(
-        screen.getByRole("button", { name: "Edit Compact list" }),
-      ).getByRole("group", { name: "Compact list" });
-      expect(list).toHaveTextContent(
-        "Item 1Check configurationItem 2Verify output",
-      );
+      const list = screen.getByRole("button", { name: "Edit Compact list" });
+      expect(
+        Array.from(list.querySelectorAll("[data-combobox-tag]")).map((tag) =>
+          tag.getAttribute("data-combobox-tag"),
+        ),
+      ).toEqual(["Check configuration", "Verify output"]);
       expect(
         container.querySelectorAll(
           "input, textarea, select, [role=combobox], [aria-expanded], .border-input",

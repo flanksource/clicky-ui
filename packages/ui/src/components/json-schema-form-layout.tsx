@@ -82,13 +82,13 @@ export function FieldsGrid(props: FieldsGridProps) {
     );
   }
   if (layout.mode === "inline") {
-    const labelMaxWidth = layout.labelMaxWidth ?? "40ch";
+    const labelTrack = layout.labelWidth ?? `fit-content(${layout.labelMaxWidth ?? "40ch"})`;
     const valueMaxWidth = layout.valueMaxWidth ?? "600px";
     return (
       <div
         className={cn("grid", inlineRowGapClass[size], className)}
         style={{
-          gridTemplateColumns: `fit-content(${labelMaxWidth}) minmax(0, ${valueMaxWidth})`,
+          gridTemplateColumns: `${labelTrack} minmax(0, ${valueMaxWidth})`,
         }}
       >
         {children}

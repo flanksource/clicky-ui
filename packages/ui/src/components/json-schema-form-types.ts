@@ -102,8 +102,8 @@ export interface JsonSchemaProperty {
   // Force an array's presentation. "filter-pills" renders each enum item as a
   // compact toggle (an empty stored array means all options); "accordion" and
   // "cards" render object items as summary rows or titled cards, both reading
-  // `x-item` for the summary; "list" renders scalar values as compact editable
-  // list items. Object items with no hint open as a grid or the inline item
+  // `x-item` for the summary; "list" renders string values as a compact tag
+  // list (typing filters its enum options or looks them up). Object items with no hint open as a grid or the inline item
   // form by column count (see `x-table-max-columns`) behind a view menu, so
   // "accordion" only pins the opening view; "cards" and "stacked" opt out.
   "x-array-display"?: ArrayDisplay;

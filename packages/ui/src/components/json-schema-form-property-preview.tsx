@@ -72,7 +72,6 @@ export function PropertyValuePreview({
     field.kind === "lookup" ||
     (field.kind === "array" &&
       field.arrayDisplay !== "stacked" &&
-      field.arrayDisplay !== "list" &&
       (Boolean(scalarItemsType(field.itemSchema)) ||
         Boolean(field.options?.length)));
   return (

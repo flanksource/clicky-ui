@@ -22,6 +22,7 @@ import { ItemBadge, ItemBadges, ItemIcon, RequiredMark } from "./json-schema-for
 import { inputSizeClass } from "./json-schema-form-size";
 import { TONE_EDGE_CLASS } from "./json-schema-form-tone";
 import {
+  arrayValue,
   canAddItem,
   canRemoveItem,
   seedFromSchema,
@@ -116,7 +117,7 @@ export function CardsArray({
                     : {})}
                   {...(itemActionsAllow(spec, "remove") &&
                   canRemoveItem(field, items.length)
-                    ? { onRemove: () => commit(removeIndex(items, i)) }
+                    ? { onRemove: () => field.onChange(arrayValue(field, removeIndex(items, i))) }
                     : {})}
                 />
               )}
