@@ -3553,6 +3553,28 @@ describe("DataTable", () => {
     expect(screen.getByText(/page 1 of/i)).toBeInTheDocument();
   });
 
+  it("makes the whole card row open its href or call onRowClick, except from a control inside the card", () => {
+    const navigate = vi.fn();
+    const onRowClick = vi.fn();
+    const adapter: RouterAdapter = { pathname: "/", navigate, renderLink: ({ to, children }) => <a href={to}>{children}</a> };
+    const card = (row: (typeof rows)[number]) => <article>Invocation {row.service}<button type="button">Act on {row.service}</button></article>;
+    const { unmount } = render(
+      <RouterProvider adapter={adapter}>
+        <DataTable data={rows} columns={columns} getRowId={(row) => row.service} renderCard={card} getRowHref={(row) => `/services/${row.service}`} />
+      </RouterProvider>,
+    );
+    fireEvent.click(screen.getByText("Invocation api"));
+    fireEvent.click(screen.getByRole("button", { name: "Act on api" }));
+    const row = screen.getByText("Invocation api").closest("tr");
+    expect({ navigated: navigate.mock.calls, pointer: row?.className.includes("cursor-pointer") }).toEqual({ navigated: [["/services/api"]], pointer: true });
+    unmount();
+
+    render(<DataTable data={rows} columns={columns} getRowId={(row) => row.service} renderCard={card} onRowClick={onRowClick} />);
+    fireEvent.click(screen.getByText("Invocation worker"));
+    fireEvent.click(screen.getByRole("button", { name: "Act on worker" }));
+    expect(onRowClick.mock.calls.map(([row]) => row.service)).toEqual(["worker"]);
+  });
+
   it("keeps server-backed sort choices available when card headers replace column headers", () => {
     const onSortChange = vi.fn();
     render(<DataTable data={rows} columns={columns}
