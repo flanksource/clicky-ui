@@ -131,7 +131,7 @@ export function nullableGroupClearable(field: FieldControl, readOnly: boolean): 
   if (readOnly || field.value === null || field.value === undefined) return false;
   const tags =
     field.kind === "array" &&
-    field.arrayDisplay === undefined &&
+    (field.arrayDisplay === undefined || field.arrayDisplay === "list") &&
     (Boolean(field.itemSchema?.enum) ||
       ["string", "integer", "number"].includes(String(field.itemSchema?.type)));
   return (
@@ -321,7 +321,19 @@ export function canAddItem(field: FieldControl, count: number): boolean {
 }
 
 export function canRemoveItem(field: FieldControl, count: number): boolean {
-  return field.minItems === undefined || count > field.minItems;
+  return field.minItems === undefined || count > field.minItems || clearsWhenEmptied(field, count - 1);
+}
+
+// An optional array whose minItems forbids an empty list (`minItems: 1`: write
+// the list or leave the key out) still lets its last item go: removing it clears
+// the field rather than writing the `[]` the schema refuses.
+function clearsWhenEmptied(field: FieldControl, count: number): boolean {
+  return count === 0 && !field.required && (field.minItems ?? 0) > 0;
+}
+
+/** The array's value after an edit: an emptied optional array that may not be empty is cleared. */
+export function arrayValue(field: FieldControl, next: unknown[]): unknown[] | undefined {
+  return clearsWhenEmptied(field, next.length) ? undefined : next;
 }
 
 // seedFromSchema produces the initial value for a freshly-added array item or

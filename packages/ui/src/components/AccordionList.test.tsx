@@ -64,6 +64,17 @@ describe("AccordionList", () => {
     expect(screen.queryByLabelText("Upstream for /users")).toBeNull();
   });
 
+  it.each([
+    { density: undefined, expected: "comfortable" },
+    { density: "compact" as const, expected: "compact" },
+  ])("draws every row, panel and the add row at $expected density", ({ density, expected }) => {
+    const { container } = render(
+      <Harness onCreate={() => ({ path: "", upstream: "" })} defaultExpanded={0} {...(density ? { density } : {})} />,
+    );
+    const parts = [...container.querySelectorAll("[data-accordion-row], [role=region], [data-accordion-add]")];
+    expect(parts.map((part) => part.getAttribute("data-density"))).toEqual([expected, expected, expected, expected]);
+  });
+
   it("alternates the row backgrounds", () => {
     const { container } = render(<Harness />);
     const rows = container.querySelectorAll("[data-accordion-row]");

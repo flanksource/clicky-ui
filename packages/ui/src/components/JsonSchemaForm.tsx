@@ -69,6 +69,7 @@ function resolveFormLayout(
   return {
     mode: "inline",
     labelMaxWidth: layout?.labelMaxWidth ?? DEFAULT_LABEL_MAX_WIDTH,
+    ...(layout?.labelWidth ? { labelWidth: layout.labelWidth } : {}),
     valueMaxWidth,
     ...help,
   };

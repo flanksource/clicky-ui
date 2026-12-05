@@ -32,18 +32,24 @@ export function ItemIcon({ icon }: { icon?: LabelIconSpec | undefined }) {
   return <LabelIcon icon={icon} className="shrink-0 text-[15px] text-muted-foreground" />;
 }
 
-export function ItemBadge({ badge }: { badge?: ArrayItemSummary["badge"] }) {
+// `compact` drops the badge to a single text line, for a compact accordion row.
+export function ItemBadge({ badge, compact = false }: { badge?: ArrayItemSummary["badge"]; compact?: boolean }) {
   if (!badge) return null;
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">
-      {badge.icon != null && <LabelIcon icon={badge.icon} className="text-[13px]" />}
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 rounded-full border border-border text-muted-foreground",
+        compact ? "px-1.5 text-[10px] leading-4" : "px-2 py-0.5 text-[11px]",
+      )}
+    >
+      {badge.icon != null && <LabelIcon icon={badge.icon} className={compact ? "text-[11px]" : "text-[13px]"} />}
       {badge.label}
     </span>
   );
 }
 
-export function ItemBadges({ badges }: { badges: string[] | undefined }) {
-  return <>{badges?.map((label) => <ItemBadge key={label} badge={{ label }} />)}</>;
+export function ItemBadges({ badges, compact = false }: { badges: string[] | undefined; compact?: boolean }) {
+  return <>{badges?.map((label) => <ItemBadge key={label} badge={{ label }} compact={compact} />)}</>;
 }
 
 // A collapsed row hides the controls that would carry a validation message, so

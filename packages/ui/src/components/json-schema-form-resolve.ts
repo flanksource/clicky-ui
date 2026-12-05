@@ -469,7 +469,7 @@ export function isFlatTagList(prop: JsonSchemaProperty): boolean {
   const lookup = lookupDescriptor(prop);
   if (lookup) return lookup.multi === true;
   const display = arrayDisplay(prop);
-  if (display === "stacked" || display === "list" || display === "filter-pills") return false;
+  if (display === "stacked" || display === "filter-pills") return false;
   const items = prop.items;
   if (Array.isArray(items?.enum)) return items.enum.length > 0;
   return scalarItemsType(items) !== undefined;

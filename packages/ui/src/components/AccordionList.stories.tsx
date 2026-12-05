@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { AccordionList } from "./AccordionList";
+import type { SizeToken } from "../lib/size";
+import { AccordionList, type AccordionListDensity } from "./AccordionList";
 
 const meta: Meta<typeof AccordionList> = {
   title: "Components/AccordionList",
@@ -35,8 +36,11 @@ function RouteList(props: {
   readOnly?: boolean;
   initial?: Route[];
   toolbar?: ReactNode;
+  density?: AccordionListDensity;
+  size?: SizeToken;
 }) {
   const { addable = true, initial = ROUTES, ...caps } = props;
+  const titleClass = props.density === "compact" ? "text-xs" : "text-sm";
   const [routes, setRoutes] = useState(initial);
   return (
     <div className="max-w-2xl">
@@ -51,7 +55,7 @@ function RouteList(props: {
         {...caps}
         renderHeader={({ item, index }) => (
           <>
-            <span className="shrink-0 text-sm font-medium">
+            <span className={`shrink-0 font-medium ${titleClass}`}>
               {item.path || `Route ${index + 1}`}
             </span>
             <code className="truncate font-mono text-xs text-muted-foreground">
@@ -116,6 +120,16 @@ export const WithToolbar: Story = {
       }
     />
   ),
+};
+
+// `density="compact"` tightens the rows, the open panel and the add row for
+// dense editors; a JsonSchemaForm at size xs or sm draws its accordions this way.
+export const Compact: Story = {
+  render: () => <RouteList density="compact" size="xs" allowReorder allowDuplicate allowRemove />,
+  play: async ({ canvasElement }) => {
+    const rows = [...canvasElement.querySelectorAll("[data-accordion-row], [data-accordion-add]")];
+    await expect(rows.map((row) => row.getAttribute("data-density"))).toEqual(["compact", "compact", "compact"]);
+  },
 };
 
 export const AddsAndRemoves: Story = {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { JsonSchemaForm } from "./JsonSchemaForm";
@@ -18,15 +18,17 @@ const schema: JsonSchemaObject = {
 
 function Harness({
   onChange,
+  formSchema = schema,
+  initial = { writableRoots: ["/workspace", "/cache"] },
 }: {
   onChange: (value: Record<string, unknown>) => void;
+  formSchema?: JsonSchemaObject;
+  initial?: Record<string, unknown>;
 }) {
-  const [value, setValue] = useState<Record<string, unknown>>({
-    writableRoots: ["/workspace", "/cache"],
-  });
+  const [value, setValue] = useState<Record<string, unknown>>(initial);
   return (
     <JsonSchemaForm
-      schema={schema}
+      schema={formSchema}
       value={value}
       onChange={(next) => {
         setValue(next);
@@ -37,83 +39,93 @@ function Harness({
   );
 }
 
-describe("JsonSchemaForm compact scalar lists", () => {
-  it("renders list values as numbered array rows with reorder and remove actions", () => {
+describe("JsonSchemaForm compact lists", () => {
+  it("renders list values as removable tags in one combobox, not as numbered rows", () => {
     render(<Harness onChange={vi.fn()} />);
-
-    const list = screen.getByRole("group", { name: "Writable roots" });
-    expect(
-      within(list).getByRole("button", { name: "Move item 1 up" }),
-    ).toBeDisabled();
-    expect(
-      within(list).getByRole("button", { name: "Move item 2 down" }),
-    ).toBeDisabled();
-    expect(within(list).getByRole("textbox", { name: "Item 1" })).toHaveValue(
-      "/workspace",
-    );
-    expect(within(list).getByRole("textbox", { name: "Item 2" })).toHaveValue(
-      "/cache",
-    );
+    expect({
+      tags: ["Remove /workspace", "Remove /cache"].map((name) => screen.queryByRole("button", { name }) !== null),
+      combobox: screen.queryByRole("combobox", { name: "Writable roots" }) !== null,
+      rows: screen.queryByRole("textbox", { name: "Item 1" }),
+      addItem: screen.queryByRole("button", { name: "Add item" }),
+      group: screen.queryByRole("group", { name: "Writable roots" }),
+    }).toEqual({ tags: [true, true], combobox: true, rows: null, addItem: null, group: null });
   });
 
-  it("edits, removes, and adds list values without converting them to tags", () => {
+  it("adds a typed value as a tag and removes a tag by its button", () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);
+    const input = screen.getByRole("combobox", { name: "Writable roots" });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "/artifacts" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange).toHaveBeenLastCalledWith({ writableRoots: ["/workspace", "/cache", "/artifacts"] });
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Item 1" }), {
-      target: { value: "/repo" },
-    });
-    expect(onChange).toHaveBeenLastCalledWith({
-      writableRoots: ["/repo", "/cache"],
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Remove item 2" }));
-    expect(onChange).toHaveBeenLastCalledWith({ writableRoots: ["/repo"] });
-
-    fireEvent.click(screen.getByRole("button", { name: "Add item" }));
-    expect(onChange).toHaveBeenLastCalledWith({ writableRoots: ["/repo", ""] });
-    const add = screen.getByRole("textbox", { name: "Item 2" });
-    fireEvent.change(add, { target: { value: "/artifacts" } });
-    expect(onChange).toHaveBeenLastCalledWith({
-      writableRoots: ["/repo", "/artifacts"],
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Remove /cache" }));
+    expect(onChange).toHaveBeenLastCalledWith({ writableRoots: ["/workspace", "/artifacts"] });
   });
 
-  it("reorders list values with the same item actions as boolean arrays", () => {
+  it("filters the options of a string enum list as the user types, committing only a listed value", () => {
     const onChange = vi.fn();
-    render(<Harness onChange={onChange} />);
-    fireEvent.click(screen.getByRole("button", { name: "Move item 1 down" }));
-    expect(onChange).toHaveBeenLastCalledWith({
-      writableRoots: ["/cache", "/workspace"],
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Move item 2 up" }));
-    expect(onChange).toHaveBeenLastCalledWith({
-      writableRoots: ["/workspace", "/cache"],
-    });
-  });
-
-  it("renders a list of string enum items as numbered rows, one combobox per item", () => {
     render(
-      <JsonSchemaForm
-        schema={{
+      <Harness
+        onChange={onChange}
+        formSchema={{
           type: "object",
           properties: {
             states: {
               type: "array",
               title: "States",
               "x-array-display": "list",
-              items: { type: "string", enum: ["policy:active", "policy:lapsed"] },
+              items: { type: "string", enum: ["policy:active", "policy:lapsed", "claim:open"] },
             },
           },
         }}
-        value={{ states: ["policy:active"] }}
-        onChange={vi.fn()}
+        initial={{ states: ["policy:active"] }}
+      />,
+    );
+    const input = screen.getByRole("combobox", { name: "States" });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "claim" } });
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["claim:open"]);
+    fireEvent.mouseDown(screen.getByRole("option", { name: "claim:open" }));
+    expect(onChange).toHaveBeenLastCalledWith({ states: ["policy:active", "claim:open"] });
+  });
+
+  it("looks the options of a multi lookup list up as the user types", async () => {
+    const onChange = vi.fn();
+    const lookupFetcher = vi.fn(async ({ query }: { query: string }) =>
+      ["jms", "logs.api"].filter((name) => name.includes(query)).map((name) => ({ value: name, label: name })),
+    );
+    render(
+      <JsonSchemaForm
+        schema={{
+          type: "object",
+          properties: {
+            imports: {
+              type: "array",
+              title: "Imports",
+              items: { type: "string" },
+              "x-array-display": "list",
+              "x-clicky-lookup": { url: "/api/v1/profiles", filter: "profile", multi: true },
+            },
+          },
+        }}
+        value={{ imports: [] }}
+        onChange={onChange}
+        lookupFetcher={lookupFetcher}
         showPreferencesMenu={false}
       />,
     );
-    const list = screen.getByRole("group", { name: "States" });
-    expect(within(list).getByRole("combobox", { name: "Item 1" })).toHaveValue("policy:active");
-    expect(within(list).getByRole("button", { name: "Add item" })).toBeInTheDocument();
+    const input = screen.getByRole("combobox", { name: "Imports" });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "logs" } });
+    await waitFor(
+      () => expect(lookupFetcher).toHaveBeenCalledWith(expect.objectContaining({ query: "logs" })),
+      { timeout: 4000 },
+    );
+    await waitFor(() => expect(screen.queryByRole("option", { name: "jms" })).toBeNull());
+    fireEvent.mouseDown(await screen.findByRole("option", { name: "logs.api" }));
+    expect(onChange).toHaveBeenLastCalledWith({ imports: ["logs.api"] });
   });
 
   it("still refuses a list whose items are not strings", () => {
@@ -131,7 +143,7 @@ describe("JsonSchemaForm compact scalar lists", () => {
     spy.mockRestore();
   });
 
-  it("hides edit actions for read-only lists", () => {
+  it("offers no tag removal for a read-only list", () => {
     render(
       <JsonSchemaForm
         schema={schema}
@@ -140,34 +152,6 @@ describe("JsonSchemaForm compact scalar lists", () => {
         showPreferencesMenu={false}
       />,
     );
-    expect(screen.getByRole("textbox", { name: "Item 1" })).toBeDisabled();
-    expect(
-      screen.queryByRole("button", { name: /Add item|Move item|Remove item/ }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("honors array item limits in the shared list renderer", () => {
-    render(
-      <JsonSchemaForm
-        schema={{
-          properties: {
-            writableRoots: {
-              ...schema.properties!.writableRoots!,
-              minItems: 2,
-              maxItems: 2,
-            },
-          },
-        }}
-        value={{ writableRoots: ["/workspace", "/cache"] }}
-        onChange={vi.fn()}
-        showPreferencesMenu={false}
-      />,
-    );
-    expect(
-      screen.queryByRole("button", { name: /Add item|Remove item/ }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Move item 1 down" }),
-    ).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /Remove|Add item/ })).not.toBeInTheDocument();
   });
 });

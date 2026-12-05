@@ -111,6 +111,12 @@ export interface AccordionListProps<T> {
   /** Hides the add row and every per-row action. Rows still open. */
   readOnly?: boolean;
   size?: SizeToken;
+  /**
+   * Row geometry. "compact" tightens every row, the open panel and the add row
+   * (smaller padding, gaps, title text and add glyph) for dense editors; the
+   * default "comfortable" is the list's original spacing.
+   */
+  density?: AccordionListDensity;
   /** Stem for the generated header/panel ids. */
   idPrefix?: string;
   /** Overrides the per-row id stem (e.g. with a JSON-Pointer instance path). */
@@ -124,6 +130,13 @@ export interface AccordionListProps<T> {
 }
 
 const DEFAULT_FOCUS_SELECTOR = "[data-autofocus], input, select, textarea";
+
+export type AccordionListDensity = "comfortable" | "compact";
+
+const DENSITY: Record<AccordionListDensity, { row: string; panel: string; add: string; addEmpty: string; addGlyph: string; addLabel: string }> = {
+  comfortable: { row: "gap-2 px-3 py-2", panel: "p-3", add: "gap-2 px-3 py-2", addEmpty: "py-5", addGlyph: "size-6", addLabel: "text-sm" },
+  compact: { row: "gap-1.5 px-2 py-0.5", panel: "p-2", add: "gap-1.5 px-2 py-1", addEmpty: "py-3", addGlyph: "size-5", addLabel: "text-xs" },
+};
 
 export function AccordionList<T>({
   items,
@@ -151,6 +164,7 @@ export function AccordionList<T>({
   onExpandedChange,
   readOnly = false,
   size = "md",
+  density = "comfortable",
   idPrefix = "accordion",
   itemId,
   focusSelector = DEFAULT_FOCUS_SELECTOR,
@@ -321,6 +335,7 @@ export function AccordionList<T>({
                   with undefined click targeting. Only the disclosure toggles. */}
               <div
                 data-accordion-row
+                data-density={density}
                 data-drop-edge={edge ?? undefined}
                 onDragOver={(e) => {
                   if (!droppable) return;
@@ -335,7 +350,8 @@ export function AccordionList<T>({
                   endDrag();
                 }}
                 className={cn(
-                  "flex w-full items-center gap-2 px-3 py-2 hover:bg-accent/40",
+                  "flex w-full items-center hover:bg-accent/40",
+                  DENSITY[density].row,
                   i % 2 === 0 ? "bg-card" : "bg-muted/20",
                   open && "bg-accent/30",
                   dragFrom === i && "opacity-40",
@@ -381,7 +397,10 @@ export function AccordionList<T>({
                   }}
                   onKeyDown={(e) => handleKeyDown(e, i)}
                   onClick={() => expand(open ? null : i)}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className={cn(
+                    "flex min-w-0 flex-1 items-center text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    density === "compact" ? "gap-1.5" : "gap-2",
+                  )}
                 >
                   <Icon
                     icon={open ? UiChevronDown : UiChevronRight}
@@ -409,7 +428,8 @@ export function AccordionList<T>({
                   id={panelId(i)}
                   role="region"
                   aria-labelledby={headerId(i)}
-                  className={cn("border-t border-border bg-muted/20 p-3", bodyClassName)}
+                  data-density={density}
+                  className={cn("border-t border-border bg-muted/20", DENSITY[density].panel, bodyClassName)}
                 >
                   {renderBody(slotCtx)}
                 </div>
@@ -422,6 +442,7 @@ export function AccordionList<T>({
             buttonRef={addRef}
             label={addLabel}
             empty={items.length === 0}
+            density={density}
             onAdd={add}
             onKeyDown={(e) => handleKeyDown(e, items.length)}
             {...(addDescription ? { copy: addDescription } : {})}
@@ -439,6 +460,7 @@ function AddItemRow({
   label,
   copy,
   empty,
+  density,
   onAdd,
   onKeyDown,
   buttonRef,
@@ -446,6 +468,7 @@ function AddItemRow({
   label: string;
   copy?: string;
   empty: boolean;
+  density: AccordionListDensity;
   onAdd: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void;
   buttonRef: MutableRefObject<HTMLButtonElement | null>;
@@ -458,18 +481,21 @@ function AddItemRow({
       }}
       onClick={onAdd}
       onKeyDown={onKeyDown}
+      data-accordion-add
+      data-density={density}
       className={cn(
-        "group/add flex w-full items-center gap-2 px-3 py-2 text-left text-muted-foreground hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        empty && "items-start py-5",
+        "group/add flex w-full items-center text-left text-muted-foreground hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        DENSITY[density].add,
+        empty && cn("items-start", DENSITY[density].addEmpty),
       )}
     >
       {/* Holds the chevron column, so this row lines up with the ones above it. */}
       <Icon icon={UiChevronRight} className="shrink-0 text-sm opacity-0" />
-      <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-dashed border-border text-foreground/60 group-hover/add:border-primary group-hover/add:text-primary">
-        <Icon icon={UiAdd} className="text-[13px]" />
+      <span className={cn("inline-flex shrink-0 items-center justify-center rounded-md border border-dashed border-border text-foreground/60 group-hover/add:border-primary group-hover/add:text-primary", DENSITY[density].addGlyph)}>
+        <Icon icon={UiAdd} className={density === "compact" ? "text-xs" : "text-[13px]"} />
       </span>
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-sm font-medium text-foreground">{label}</span>
+        <span className={cn("font-medium text-foreground", DENSITY[density].addLabel)}>{label}</span>
         {copy && (
           <span className={cn("text-xs", empty ? "max-w-xl leading-snug" : "truncate")}>{copy}</span>
         )}

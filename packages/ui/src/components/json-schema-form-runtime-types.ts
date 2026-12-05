@@ -253,6 +253,12 @@ export interface FormLayout {
    */
   labelMaxWidth?: string;
   /**
+   * Inline only: a fixed label column width, replacing the shrink-to-fit
+   * column, for a form whose rows must line up with label/value rows the host
+   * renders outside it. Longer labels truncate.
+   */
+  labelWidth?: string;
+  /**
    * Max width of the value column (inline) or the whole label+value stack
    * (stacked), as a CSS length. Default "600px". Keeps controls readable on
    * wide viewports instead of stretching edge to edge.

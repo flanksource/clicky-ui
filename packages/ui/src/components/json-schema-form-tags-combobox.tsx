@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Combobox } from "./Combobox";
 import type { ComboboxOption } from "./combobox-types";
 import { withSelectedComboboxOptions } from "../lib/combobox-values";
+import { OptionBadges } from "./lookup-option-badges";
 import {
   comboboxAriaProps,
   defaultPlaceholder,
@@ -66,7 +67,16 @@ export function TagsComboboxControl({
       // a page, not the whole table). A free scalar list has no option set to pin
       // into, and a menu echoing the pills above it says nothing.
       options={
-        options.length === 0 ? [] : withSelectedComboboxOptions(options, values)
+        options.length === 0
+          ? []
+          : withSelectedComboboxOptions(
+              options.map(({ badges, ...option }) =>
+                badges && badges.length > 0
+                  ? { ...option, trailing: <OptionBadges badges={badges} /> }
+                  : option,
+              ),
+              values,
+            )
       }
       value={values}
       onChange={(next) =>

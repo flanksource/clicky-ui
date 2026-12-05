@@ -19,6 +19,7 @@ import { itemMatchesFilter } from "./json-schema-form-filter";
 import { ObjectArrayView } from "./json-schema-form-object-array-view";
 import { TagsComboboxControl } from "./json-schema-form-tags-combobox";
 import {
+  arrayValue,
   canAddItem,
   canRemoveItem,
   hasObjectItemProperties,
@@ -57,10 +58,9 @@ export function ArrayControl({
   const readOnly = ctx.readOnly || field.readOnly === true;
   const choices = enumItemOptions(field);
   const scalarType = scalarItemsType(field.itemSchema);
-  const perItem =
-    field.arrayDisplay === "stacked" || field.arrayDisplay === "list";
+  const perItem = field.arrayDisplay === "stacked";
   if (field.arrayDisplay === "list") {
-    // Items that are strings include a string enum: the list keeps one combobox per item.
+    // A compact list is a tag list of strings — free text, or a string enum's choices.
     const stringEnumItems =
       field.itemSchema?.enum !== undefined &&
       field.itemSchema.enum.every((choice) => typeof choice === "string");
@@ -186,7 +186,7 @@ export function ArrayControl({
               reveal={false}
               onMove={(to) => field.onChange(moveItem(items, i, to))}
               {...(canRemoveItem(field, items.length)
-                ? { onRemove: () => field.onChange(removeIndex(items, i)) }
+                ? { onRemove: () => field.onChange(arrayValue(field, removeIndex(items, i))) }
                 : {})}
             />
           )}
