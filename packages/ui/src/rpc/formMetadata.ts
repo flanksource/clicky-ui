@@ -423,8 +423,10 @@ export function parametersToFormConfig(
       shape?.label ?? lookupFilters[param.name]?.label ?? titleCase(param.name);
     // Only an explicit placeholder is rendered — never synthesize one. The
     // field already carries `label`, so a fallback placeholder is redundant
-    // and generic defaults (e.g. "value-1, value-2") read as fake data.
-    const placeholder = parameterPlaceholder(param);
+    // and generic defaults (e.g. "value-1, value-2") read as fake data. The
+    // parameter's own wins; else the one its lookup filter declares.
+    const placeholder =
+      parameterPlaceholder(param) ?? lookupFilters[param.name]?.placeholder;
     const placeholderProp = placeholder !== undefined ? { placeholder } : {};
     const onChange = (next: string | boolean) => {
       if (disabled) return;
@@ -709,7 +711,15 @@ export function parametersToFormConfig(
     });
   }
 
-  const config: ParameterFormConfig = { filters: emitFilters };
+  // Untyped free-text filters follow every typed control (pickers, selects,
+  // dates, booleans): the typed ones are what a list is filtered by, the text
+  // boxes are the long tail. Each group keeps its declaration order.
+  const config: ParameterFormConfig = {
+    filters: [
+      ...emitFilters.filter((filter) => filter.kind !== "text"),
+      ...emitFilters.filter((filter) => filter.kind === "text"),
+    ],
+  };
   if (sortParam && orderParam) {
     const key = values[sortParam.name] ?? "";
     const direction = values[orderParam.name] || "asc";
