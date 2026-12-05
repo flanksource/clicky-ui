@@ -137,6 +137,7 @@ export function TaskProgress({
         group={g}
         tasks={node.tasks}
         allTasks={node.allTasks}
+        echoes={node.echoes}
         compact={compact}
         initialShowAllTasks={initialShowAllTasks}
         {...(onControl ? { onControl } : {})}
@@ -169,6 +170,7 @@ function TaskGroupCard({
   group: g,
   tasks,
   allTasks,
+  echoes,
   children,
   compact,
   initialShowAllTasks,
@@ -185,6 +187,7 @@ function TaskGroupCard({
   group: TaskSnapshot;
   tasks: TaskSnapshot[];
   allTasks: TaskSnapshot[];
+  echoes: number;
   children: ReactNode;
   compact: boolean | undefined;
   initialShowAllTasks: boolean | undefined;
@@ -208,7 +211,11 @@ function TaskGroupCard({
   const [showAll, setShowAll] = useState(initialShowAllTasks ?? false);
   const { state: copyState, copy } = useCopyFlash();
   const work = taskWorkProgress(g);
-  const total = g.work ? work.total : (g.total ?? allTasks.length);
+  const total = g.work
+    ? work.total
+    : g.total === undefined
+      ? allTasks.length
+      : g.total - echoes;
   const counts = g.work ? work.counts : bucketTasks(allTasks);
   const done = counts.ok + counts.warn + counts.fail + counts.canceled;
   const progress = g.work ? work.label : total > 0 ? `${done}/${total}` : "";

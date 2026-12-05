@@ -1,3 +1,4 @@
+import { isFailedOrWarn } from "./task-copy";
 import type { TaskSnapshot } from "./TaskSnapshot";
 
 export interface TaskGroupNode {
@@ -5,6 +6,15 @@ export interface TaskGroupNode {
   tasks: TaskSnapshot[];
   allTasks: TaskSnapshot[];
   children: TaskGroupNode[];
+  /** Tasks in this subtree left out as echoes of their group (see isGroupEcho). */
+  echoes: number;
+}
+
+// A managed run's own task carries its group's name, so as a row it repeats
+// the group header and inflates the header's count. It stays visible once it
+// fails or warns, because then its error is what the row is for.
+function isGroupEcho(task: TaskSnapshot, group: TaskSnapshot): boolean {
+  return task.name === group.name && !isFailedOrWarn(task);
 }
 
 export function taskGroupTree(snapshots: TaskSnapshot[]): TaskGroupNode[] {
@@ -13,12 +23,19 @@ export function taskGroupTree(snapshots: TaskSnapshot[]): TaskGroupNode[] {
   for (const group of groups) {
     const id = group.groupId || group.id;
     if (nodes.has(id)) throw new Error(`Duplicate task group ${id}`);
-    const tasks = snapshots.filter(
+    const members = snapshots.filter(
       (task) =>
         task.type === "task" &&
         (group.groupId ? task.groupId === id : task.group === id),
     );
-    nodes.set(id, { group, tasks, allTasks: [...tasks], children: [] });
+    const tasks = members.filter((task) => !isGroupEcho(task, group));
+    nodes.set(id, {
+      group,
+      tasks,
+      allTasks: [...tasks],
+      children: [],
+      echoes: members.length - tasks.length,
+    });
   }
   const roots: TaskGroupNode[] = [];
   for (const node of nodes.values()) {
@@ -34,6 +51,7 @@ export function taskGroupTree(snapshots: TaskSnapshot[]): TaskGroupNode[] {
     for (const child of node.children) {
       aggregate(child);
       node.allTasks.push(...child.allTasks);
+      node.echoes += child.echoes;
     }
   };
   roots.forEach(aggregate);

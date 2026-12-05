@@ -94,6 +94,22 @@ describe("TaskProgress", () => {
     expect(screen.getByText("2/2")).toBeInTheDocument();
   });
 
+  it.each([
+    { status: "running", rows: ["Render facet pdf: index.tsx"], count: "0/1" },
+    { status: "failed", rows: ["Render report", "Render facet pdf: index.tsx"], count: "1/2" },
+  ])("leaves a managed run's own $status task out unless it failed", ({ status, rows, count }) => {
+    const snapshots: TaskSnapshot[] = [
+      { id: "run", name: "Render report", type: "group", status: "running", groupId: "run", kind: "facet-report", total: 2, running: 2 },
+      { id: "run-task", name: "Render report", type: "task", groupId: "run", status },
+      { id: "facet", name: "Render facet pdf: index.tsx", type: "task", groupId: "run", status: "running" },
+    ];
+
+    const { container } = render(<TaskProgress snapshots={snapshots} />);
+
+    const names = [...container.querySelectorAll("span.whitespace-nowrap.shrink-0")].map((el) => el.textContent);
+    expect({ rows: names, count: screen.queryByText(count)?.textContent }).toEqual({ rows, count });
+  });
+
   it("renders an x/y count, percent, description, and a bar for a running task with bounded progress", () => {
     const snapshots: TaskSnapshot[] = [
       { id: "g", name: "ast all", type: "group", status: "running", groupId: "g", total: 2, running: 1 },

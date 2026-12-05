@@ -200,6 +200,10 @@ type GeneratedFilter<T extends Record<string, unknown>> = {
   };
 };
 
+// CARD_CONTROLS are the elements inside a card whose own click must not also
+// open the card's row.
+const CARD_CONTROLS = "a, button, input, select, textarea, label, summary, [role='button'], [role='menuitem'], [contenteditable='true']";
+
 const DEFAULT_COLUMN_MIN_WIDTH = 64;
 const DEFAULT_COLUMN_WIDTH = 160;
 const DEFAULT_GROW_COLUMN_WIDTH = 224;
@@ -1866,7 +1870,7 @@ function DataTableInner<T extends Record<string, unknown>>({
     [effectiveColumns],
   );
 
-  const { renderLink } = useRouter();
+  const { renderLink, navigate } = useRouter();
 
   const { sorted, sort, toggle } = useSort(filteredRows, {
     defaultDir: defaultSort?.dir ?? "asc",
@@ -3130,8 +3134,23 @@ function DataTableInner<T extends Record<string, unknown>>({
                     }
                     const record = item.record;
                     if (renderCard) {
+                      // A card holds its own link and controls, so the row is a
+                      // pointer target only: keyboard and new-tab opening go
+                      // through the card's own link, and a click on a control
+                      // inside the card stays that control's.
+                      const cardHref = getRowHref?.(record.row);
+                      const cardClickable = !!cardHref || !!onRowClick;
                       return (
-                        <tr key={record.id} {...rowHooks} className="align-top">
+                        <tr
+                          key={record.id}
+                          {...rowHooks}
+                          className={cn("align-top", cardClickable && "cursor-pointer hover:bg-accent/40")}
+                          onClick={cardClickable ? (event) => {
+                            if ((event.target as Element).closest(CARD_CONTROLS) || window.getSelection()?.toString()) return;
+                            if (cardHref) navigate(cardHref);
+                            else onRowClick?.(record.row);
+                          } : undefined}
+                        >
                           <td className="border-b border-border/60 p-density-2">{renderCard(record.row)}</td>
                         </tr>
                       );
