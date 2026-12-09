@@ -573,9 +573,12 @@ export type StepQueryConnection = {
 /** `run` is the batch's repetition under `GO <count>`, 1 for a batch that runs once. */
 export type StepQueryBatch = { batch: number; run: number; rowsAffected?: number };
 
-function readQueryConnection(value: unknown): StepQueryConnection {
+function readQueryConnection(value: unknown): StepQueryConnection | undefined {
+  if (value === undefined || value === null) return undefined;
   const path = "detail.query.connection";
   const c = record(value, path);
+  // Gavel emits an empty object for profiles without a resolved connection.
+  if (Object.keys(c).length === 0) return undefined;
   return {
     name: str(c.name, `${path}.name`),
     type: str(c.type, `${path}.type`),
@@ -645,13 +648,14 @@ export type StepQueryResult =
 function readQueryRecord(value: unknown): StepQuery {
   const path = "detail.query";
   const q = record(value, path);
+  const connection = readQueryConnection(q.connection);
   return {
     template: str(q.template, `${path}.template`),
     ...optional(q, "sql", (v) => str(v, `${path}.sql`)),
     ...optional(q, "arguments", (v) => list(v, `${path}.arguments`)),
     ...optional(q, "params", (v) => record(v, `${path}.params`)),
     ...optional(q, "queryFile", (v) => str(v, `${path}.queryFile`)),
-    ...optional(q, "connection", readQueryConnection),
+    ...(connection ? { connection } : {}),
     ...optional(q, "batches", (v) => list(v, `${path}.batches`).map(readQueryBatch)),
     ...optional(q, "session", readQuerySession),
     ...optional(q, "diagnose", (v) => list(v, `${path}.diagnose`).map(readQuerySample)),
