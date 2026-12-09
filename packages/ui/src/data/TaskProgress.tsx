@@ -442,10 +442,10 @@ function TaskRow({
   // Bounded per-task progress (e.g. records emitted in a phase): render an x/y
   // count, a percentage, and a thin bar while the task runs.
   const done = t.progress ?? 0;
-  const hasProgress =
-    typeof t.maxValue === "number" && t.maxValue > 0;
+  const total = t.maxValue ?? 0;
+  const hasProgress = typeof total === "number" && total > 0;
   const pct = hasProgress
-    ? Math.round((done / (t.maxValue as number)) * 100)
+    ? Math.min(done < total ? 99 : 100, Math.round((done / total) * 100))
     : 0;
 
   return (
@@ -527,7 +527,7 @@ function TaskRow({
             )}
             {hasProgress && (
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                {done}/{t.maxValue}{t.progressMetrics?.unit ? ` ${t.progressMetrics.unit}` : ""} · {pct}%
+                {done}/{total}{t.progressMetrics?.unit ? ` ${t.progressMetrics.unit}` : ""} · {pct}%
               </span>
             )}
           </div>
@@ -544,7 +544,7 @@ function TaskRow({
           <div className="mt-1">
             <ProgressBar
               segments={[{ count: done, color: "bg-blue-500", label: "done" }]}
-              total={t.maxValue as number}
+              total={total}
               height="h-1"
             />
           </div>
