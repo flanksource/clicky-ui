@@ -94,6 +94,36 @@ describe("TaskProgress", () => {
     expect(screen.getByText("2/2")).toBeInTheDocument();
   });
 
+  it("keeps recent completed tasks and earliest pending tasks visible when the group is collapsed", () => {
+    const group: TaskSnapshot = { id: "run", groupId: "run", name: "Run", type: "group", status: "running" };
+    const statuses = [
+      "success", "success", "success", "success", "success", "success",
+      "warning", "failed", "running",
+      "pending", "pending", "pending", "pending",
+    ];
+    const tasks: TaskSnapshot[] = statuses.map((status, index) => ({
+      id: `task-${index}`,
+      name: `${status} ${index}`,
+      type: "task",
+      groupId: group.id,
+      status,
+    }));
+    render(<TaskProgress snapshots={[group, ...tasks]} />);
+    const visibleNames = () =>
+      screen.queryAllByText(/^(success|warning|failed|running|pending) \d+$/)
+        .map((element) => element.textContent);
+    const collapsed = [
+      "success 1", "success 2", "success 3", "success 4", "success 5",
+      "warning 6", "failed 7", "running 8", "pending 9", "pending 10", "pending 11",
+    ];
+
+    expect(visibleNames()).toEqual(collapsed);
+    fireEvent.click(screen.getByRole("button", { name: "... 2 more tasks" }));
+    expect(visibleNames()).toEqual(tasks.map((task) => task.name));
+    fireEvent.click(screen.getByRole("button", { name: "▲ collapse" }));
+    expect(visibleNames()).toEqual(collapsed);
+  });
+
   it.each([
     { status: "running", rows: ["Render facet pdf: index.tsx"], count: "0/1" },
     { status: "failed", rows: ["Render report", "Render facet pdf: index.tsx"], count: "1/2" },
@@ -208,13 +238,24 @@ describe("TaskProgress", () => {
     ];
     render(<TaskProgress snapshots={snapshots} onControl={onControl} />);
 
-    fireEvent.click(screen.getByText("Create commit"));
+    const disclosure = screen.getByRole("button", { name: /^Create commit/ });
+    const output = document.getElementById(disclosure.getAttribute("aria-controls") ?? "");
+    expect(output).toHaveAttribute("hidden");
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(disclosure);
+    expect(output).not.toHaveAttribute("hidden");
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
     // stdout leads because it is the first stream the task produced; stderr is
     // one tab away rather than stacked below it.
     expect(screen.getByText("staging files")).toBeInTheDocument();
     expect(screen.queryByText("hook warning")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "stderr" }));
     expect(screen.getByText("hook warning")).toBeInTheDocument();
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("hook warning")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(onControl).toHaveBeenCalledWith("stop", snapshots[0]));
@@ -319,7 +360,6 @@ describe("TaskProgress", () => {
 
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
       expect(writeText.mock.calls[0]?.[0]).toContain("## Commit one.go");
-      // The row's own onClick must not have fired.
       expect(screen.queryByText("staging one.go")).not.toBeInTheDocument();
     });
 
