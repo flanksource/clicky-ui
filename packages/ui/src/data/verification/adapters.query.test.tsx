@@ -103,6 +103,13 @@ const ANSI_WARNING = "Warning: Null value is eliminated by an aggregate";
 const runningQueryStep = (record: unknown): Test => ({ name: "purge", framework: "fixture", running: true, detail: { name: "purge", kind: "command", state: "running", query: record } });
 
 describe("a query step's connection and batches", () => {
+  it("renders queries from profiles that report an empty connection", () => {
+    renderDetail(queryStep({ ...query, connection: {} }));
+    const section = querySection();
+    expect(section?.querySelector("[data-query-code]")).toHaveTextContent(TEMPLATE);
+    expect(section?.querySelector("[data-query-connection]")).toBeNull();
+  });
+
   it("badges the connection's host:port, user and database beside its name and type", () => {
     renderDetail(queryStep({ ...query, connection }));
     const row = querySection()!.querySelector<HTMLElement>("[data-query-connection]")!;
