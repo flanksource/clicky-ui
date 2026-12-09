@@ -110,7 +110,11 @@ describe("TaskProgress", () => {
     expect({ rows: names, count: screen.queryByText(count)?.textContent }).toEqual({ rows, count });
   });
 
-  it("renders an x/y count, percent, description, and a bar for a running task with bounded progress", () => {
+  it.each([
+    { done: 31, total: 120, percent: 26 },
+    { done: 268, total: 269, percent: 99 },
+    { done: 269, total: 269, percent: 100 },
+  ])("renders $done/$total as $percent% with a description and progress bar", ({ done, total, percent }) => {
     const snapshots: TaskSnapshot[] = [
       { id: "g", name: "ast all", type: "group", status: "running", groupId: "g", total: 2, running: 1 },
       {
@@ -120,20 +124,19 @@ describe("TaskProgress", () => {
         groupId: "g",
         status: "running",
         description: "emitting FooBar",
-        progress: 31,
-        maxValue: 120,
+        progress: done,
+        maxValue: total,
       },
       { id: "p2", name: "finalize", type: "task", groupId: "g", status: "pending" },
     ];
     render(<TaskProgress snapshots={snapshots} />);
 
     expect(screen.getByText("emitting FooBar")).toBeInTheDocument();
-    expect(screen.getByText("31/120 · 26%")).toBeInTheDocument();
+    expect(screen.getByText(`${done}/${total} · ${percent}%`)).toBeInTheDocument();
 
-    // Two bars now: the group aggregate (max 2) and the per-task bar (max 120).
-    const taskBar = screen.getAllByRole("progressbar").find((b) => b.getAttribute("aria-valuemax") === "120");
+    const taskBar = screen.getAllByRole("progressbar").find((b) => b.getAttribute("aria-valuemax") === String(total));
     expect(taskBar).toBeDefined();
-    expect(taskBar).toHaveAttribute("aria-valuenow", "31");
+    expect(taskBar).toHaveAttribute("aria-valuenow", String(done));
   });
 
   it("renders zero progress when a task reports a known total", () => {
