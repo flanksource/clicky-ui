@@ -96,16 +96,19 @@ type TaskGroupCardProps = TaskRowOptions &
     promptBasePath: string;
   };
 
-function taskGroupProgress({ group, allTasks, echoes }: TaskGroupNode) {
+function taskGroupProgress({ group, allTasks, echoes, children }: TaskGroupNode) {
   if (group.work) {
     const { total, counts, label } = taskWorkProgress(group);
-    return { total, counts, label };
+    return { total, counts, label, onlyTask: undefined };
   }
   const total =
     group.total === undefined ? allTasks.length : group.total - echoes;
   const counts = bucketTasks(allTasks);
   const done = counts.ok + counts.warn + counts.fail + counts.canceled;
-  return { total, counts, label: total > 0 ? `${done}/${total}` : "" };
+  const onlyTask = total === 1 && allTasks.length === 1 && children.length === 0
+    ? allTasks[0]
+    : undefined;
+  return { total, counts, label: total > 0 ? `${done}/${total}` : "", onlyTask };
 }
 
 function TaskGroupCard({
@@ -118,14 +121,10 @@ function TaskGroupCard({
   const { group, allTasks, tasks } = node;
   const { compact, metricsBaseUrl, connectionStatus, onTaskControl } =
     rowOptions;
-  const { total, counts, label } = taskGroupProgress(node);
+  const { total, counts, label, onlyTask } = taskGroupProgress(node);
   const spacing = compact ? "mb-2" : "mb-3";
   // A lone child task already shows its own status and controls, so the group
   // drops the duplicate progress bar, count and any control the task repeats.
-  const onlyTask =
-    allTasks.length === 1 && node.children.length === 0 && !group.work
-      ? allTasks[0]
-      : undefined;
   const taskOwnedControls =
     onlyTask && onTaskControl ? (onlyTask.controls ?? []) : [];
 

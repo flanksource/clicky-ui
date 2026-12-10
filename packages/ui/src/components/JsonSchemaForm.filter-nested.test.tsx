@@ -57,6 +57,23 @@ function filterBy(query: string) {
 }
 
 describe("nested field filtering", () => {
+  it.each(["policy", "status"])("reveals a collapsed section while filtering for %s", (query) => {
+    render(
+      <JsonSchemaForm schema={schema} value={value} onChange={vi.fn()} showFilter
+        persistPreferences={false}
+        pre={[(field) => field.key === "policy" ? { ...field, collapsibleSection: true } : field]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Collapse Policy" }));
+    const filter = screen.getByRole("textbox", { name: "Filter fields" });
+    fireEvent.change(filter, { target: { value: query } });
+    expect(screen.getByRole("button", { name: "Collapse Policy" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Status" })).toBeVisible();
+    fireEvent.change(filter, { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Expand Policy" })).toBeEnabled();
+    expect(screen.queryByRole("textbox", { name: "Status" })).not.toBeInTheDocument();
+  });
+
   it("shows every list item's matching field and hides the fields that do not match", () => {
     expect(filterBy("title")).toEqual(["Title", "Title"]);
   });

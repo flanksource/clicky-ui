@@ -51,7 +51,7 @@ export function ResultPanel({
     return (
       <div className="flex h-full flex-col">
         {expected}
-        <div className="p-4">
+        <div className="min-h-0 flex-1 overflow-auto p-4">
           <ResultError error={response.error} request={request} />
           {stale && !pending ? <div className="mt-2 flex justify-end"><StaleButton onRun={onRun} /></div> : null}
         </div>

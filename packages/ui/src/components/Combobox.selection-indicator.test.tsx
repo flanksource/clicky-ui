@@ -5,6 +5,24 @@ import { Combobox } from "./Combobox";
 const OPTIONS = [{ value: "main", label: "main", icon: <span data-testid="author-avatar">AM</span> }];
 
 describe("Combobox selection indicator placement", () => {
+  it("keeps the keyboard highlight visible over a custom row background", () => {
+    const onChange = vi.fn();
+    const options = ["main", "release"].map((value) => ({
+      value, label: value, className: "bg-red-100",
+    }));
+    render(<Combobox value="" onChange={onChange} options={options} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const highlighted = screen.getByRole("option", { name: "main" });
+    expect(input).toHaveAttribute("aria-activedescendant", highlighted.id);
+    expect(highlighted).toHaveClass("bg-accent");
+    expect(highlighted).not.toHaveClass("bg-red-100");
+    expect(screen.getByRole("option", { name: "release" })).toHaveClass("bg-red-100");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith("main");
+  });
+
   it("starts a single-select row with its avatar and keeps the selected marker at the end", () => {
     const onChange = vi.fn();
     render(<Combobox value="main" onChange={onChange} options={OPTIONS} />);

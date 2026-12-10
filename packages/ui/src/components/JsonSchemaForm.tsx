@@ -232,6 +232,7 @@ function JsonSchemaFormBody({
     errors,
     depth: 0,
     render: renderApi,
+    fieldFilterActive: fieldFilter.trim() !== "",
     ...(expressionEvaluator ? { expressionEvaluator } : {}),
     ...(idPrefix ? { idPrefix } : {}),
     ...(fieldFilter.trim() ? { fieldFilter: fieldFilter.trim() } : {}),

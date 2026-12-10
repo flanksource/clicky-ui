@@ -542,7 +542,7 @@ export interface FieldControl {
   // array — a PreExtension-supplied summariser. Wins over `itemSpec` entirely,
   // for a consumer whose row needs more than the declarative form can say.
   itemSummary?: (args: { item: unknown; index: number }) => ArrayItemSummary;
-  // Additional content rendered in an item's summary without overriding its schema summary.
+  // Additional content alongside the item's summary, outside its disclosure button.
   itemHeader?: (item: unknown) => ReactNode;
   // Keep the schema's field order inside the item form when the parent form sorts fields.
   preserveItemFieldOrder?: boolean;

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { JsonSchemaForm } from "./JsonSchemaForm";
 import type { JsonSchemaObject, JsonSchemaProperty, PostExtension } from "./json-schema-form-types";
@@ -45,6 +45,31 @@ function renderGroups(group: JsonSchemaProperty) {
 }
 
 describe("post extensions on section and column labels", () => {
+  it("runs an accordion item header action without toggling disclosure", () => {
+    const onInspect = vi.fn();
+    const schema: JsonSchemaObject = {
+      type: "object",
+      properties: { Group: { type: "array", "x-array-display": "accordion", items } },
+    };
+    const item = { Term: 12, Rate: 4.5 };
+    render(
+      <JsonSchemaForm schema={schema} value={{ Group: [item] }} onChange={vi.fn()}
+        pre={[(field) => field.key === "Group" ? {
+          ...field, itemHeader: (value) => (
+            <button type="button" onClick={() => onInspect(value)}>Inspect item</button>
+          ),
+        } : field]}
+      />,
+    );
+    const action = screen.getByRole("button", { name: "Inspect item" });
+    const disclosure = within(action.closest("[data-accordion-row]")!)
+      .getByRole("button", { expanded: false });
+    fireEvent.click(action);
+    expect(onInspect).toHaveBeenCalledWith(item);
+    expect(disclosure).not.toContainElement(action);
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("renders a table array's label decoration in its section header, keeping one required marker", () => {
     renderGroups({ type: "array", "x-layout": "table", items });
     const header = headingRow("Loan terms");

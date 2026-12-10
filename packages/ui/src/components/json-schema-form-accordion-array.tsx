@@ -94,7 +94,6 @@ export function AccordionArray({
       <>
         {summary.glyph ? <ItemGlyph glyph={summary.glyph} /> : <ItemIcon icon={field.itemIcon} />}
         <span className={cn("shrink-0 font-medium", labelSizeClass[ctx.size])}>{summary.title}</span>
-        {field.itemHeader?.(item)}
         <ItemBadge badge={summary.badge} compact={compact} />
         <ItemBadges badges={summary.badges} compact={compact} />
         {summary.flagged && <RequiredMark />}
@@ -151,6 +150,7 @@ export function AccordionArray({
             >
               <div className={cn("flex min-w-0 items-center gap-2", controlMinHeightClass[ctx.size])}>
                 {renderSummary({ item, index, open: true })}
+                {field.itemHeader?.(item)}
               </div>
               {ctx.render.renderFieldNodes(
                 {
@@ -198,6 +198,7 @@ export function AccordionArray({
       addLabel={addItemLabel(spec)}
       {...(emptyCopy ? { addDescription: emptyCopy } : {})}
       renderHeader={renderSummary}
+      {...(field.itemHeader ? { renderMeta: ({ item }) => field.itemHeader?.(item) } : {})}
       renderBody={({ item, index, onChange }) =>
         // Recurse through the shared pipeline so consumer pre/post extensions
         // still apply to the item and its properties.
