@@ -290,9 +290,12 @@ describe("TaskManager selection", () => {
     );
   });
 
-  it("routes advertised child controls through the task control endpoint", async () => {
+  it.each([
+    { sharedUrl: undefined, taskUrl: "/api/v1/tasks/g1/tasks/t1/control" },
+    { sharedUrl: "/api/v1/shared-control", taskUrl: "/api/v1/shared-control" },
+  ])("keeps the group Stop only when its endpoint differs from the task Stop ($taskUrl)", async ({ sharedUrl, taskUrl }) => {
     const snapshots: TaskSnapshot[] = [
-      { id: "g1-name", name: "commit", type: "group", status: "running", groupId: "g1", total: 1, running: 1 },
+      { id: "g1-name", name: "commit", type: "group", status: "running", groupId: "g1", total: 1, running: 1, controls: ["stop"] },
       { id: "t1", name: "Commit one.go", type: "task", groupId: "g1", status: "running", controls: ["stop"] },
     ];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -303,12 +306,26 @@ describe("TaskManager selection", () => {
       } as Response;
     });
     vi.stubGlobal("fetch", fetchMock);
-    renderManager(createClient(), <TaskManager basePath="/api/v1" selectedId="g1" onSelectRun={() => {}} />);
+    renderManager(createClient(),
+      <TaskManager basePath="/api/v1" selectedId="g1" onSelectRun={() => {}}
+        {...(sharedUrl ? { controlUrl: () => sharedUrl } : {})}
+      />,
+    );
 
-    fireEvent.click(await screen.findByRole("button", { name: "Stop Commit one.go" }));
+    const stopTask = await screen.findByRole("button", { name: "Stop Commit one.go" });
+    if (sharedUrl) {
+      expect(screen.queryByRole("button", { name: "Stop", exact: true })).not.toBeInTheDocument();
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "Stop", exact: true }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/tasks/g1/control",
+        expect.objectContaining({ method: "POST", body: JSON.stringify({ action: "stop" }) }),
+      ));
+    }
+    fireEvent.click(stopTask);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/tasks/g1/tasks/t1/control",
+      taskUrl,
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ action: "stop" }),

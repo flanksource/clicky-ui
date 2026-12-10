@@ -319,7 +319,14 @@ describe("TaskProgress", () => {
       groupId: "commit-1",
       controls: ["stop"],
     };
-    render(<TaskProgress snapshots={[group, task]} onControl={onControl} onTaskControl={onTaskControl} />);
+    render(
+      <TaskProgress
+        snapshots={[group, task]}
+        onControl={onControl}
+        onTaskControl={onTaskControl}
+        isSharedControl={(action) => action === "stop"}
+      />,
+    );
 
     expect(screen.queryByText("0/1")).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();

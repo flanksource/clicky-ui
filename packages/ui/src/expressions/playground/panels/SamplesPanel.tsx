@@ -49,7 +49,9 @@ export function SamplesPanel({ samples, runs, expectation, onUseInput }: Samples
   // Land on the first broken sample once a run completes, not on whatever row
   // happened to be focused before it.
   const outcomesRef = useRef(outcomes);
-  outcomesRef.current = outcomes;
+  useEffect(() => {
+    outcomesRef.current = outcomes;
+  }, [outcomes]);
   useEffect(() => {
     if (runs.pending || runs.results.length === 0) return;
     const first = nextFailure(outcomesRef.current, -1);

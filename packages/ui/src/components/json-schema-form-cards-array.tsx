@@ -28,6 +28,7 @@ import {
   seedFromSchema,
 } from "./json-schema-form-utils";
 import type { FieldControl, RenderContext } from "./json-schema-form-types";
+import { useArrayRows } from "./json-schema-form-array-rows";
 
 // CardsArray renders an object-item array as a stack of titled cards: every
 // item stays open, but each one is headed by what it actually is rather than
@@ -47,6 +48,7 @@ export function CardsArray({
   readOnly: boolean;
 }) {
   const items = Array.isArray(field.value) ? field.value : [];
+  const { rows, rememberRows } = useArrayRows(field.value);
   const itemSchema = field.itemSchema ?? { type: "object" };
   const spec = field.itemSpec ?? resolveItemSpec(field.schema, itemSchema);
   const emptyCopy = emptyItemsCopy(spec, field.schema);
@@ -69,14 +71,14 @@ export function CardsArray({
 
   return (
     <div className="flex flex-col gap-2">
-      {items.map((item, i) => {
+      {rows.map(({ item, key }, i) => {
         if (!itemMatchesFilter({ itemSchema, item, filter: ctx.fieldFilter })) return null;
         const summary =
           field.itemSummary?.({ item, index: i }) ??
           itemSummaryFor({ item, index: i, spec, itemSchema });
         return (
           <article
-            key={i}
+            key={key}
             className={cn(
               "group rounded-lg border-l-4 border-border",
               ctx.presentation ? "bg-muted/20" : "border shadow-sm",
@@ -134,7 +136,10 @@ export function CardsArray({
                   prop: itemSchema,
                   required: false,
                   value: item,
-                  onChange: (next) => commit(setIndex(items, i, next)),
+                  onChange: (next) => {
+                    rememberRows(setIndex(rows, i, { item: next, key }));
+                    commit(setIndex(items, i, next));
+                  },
                   instancePath: appendInstancePath(ctx.instancePath, i),
                 },
                 childCtx,

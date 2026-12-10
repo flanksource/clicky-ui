@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { Loading } from "./loading";
 import { FormFieldFilter } from "./json-schema-form-filter-input";
@@ -40,6 +40,7 @@ import type { FormLayout, JsonSchemaFormProps, RenderContext } from "./json-sche
 const DEFAULT_LABEL_MAX_WIDTH = "40ch";
 const DEFAULT_VALUE_MAX_WIDTH = "600px";
 const NO_EXTENSIONS: FormExtension[] = [];
+const NO_FORM_ERRORS: NonNullable<JsonSchemaFormProps["errors"]> = [];
 
 // resolveFormLayout maps the `layout`/`inline` props plus an optional menu-driven
 // `modeOverride` to a single resolved FormLayout. An explicit `layout` sets the
@@ -95,7 +96,9 @@ export function JsonSchemaForm({ extensionLoader, extensions, schema, ...props }
   return <JsonSchemaFormBody schema={bodySchema} {...props} {...(merged ? { extensions: merged } : {})} />;
 }
 
-function JsonSchemaFormBody({
+type FormBodyProps = Omit<JsonSchemaFormProps, "extensionLoader">;
+
+function useJsonSchemaForm({
   showTypeIcons = false,
   objectDisplay = "flat",
   schema,
@@ -104,7 +107,7 @@ function JsonSchemaFormBody({
   rootValue,
   onRootChange,
   instancePath = "",
-  errors = [],
+  errors = NO_FORM_ERRORS,
   readOnly = false,
   inline = false,
   layout,
@@ -115,7 +118,6 @@ function JsonSchemaFormBody({
   autoSave = false,
   hiddenKeys,
   requiredFirst = false,
-  title,
   pre,
   post,
   extensions: formExtensions = NO_EXTENSIONS,
@@ -123,18 +125,10 @@ function JsonSchemaFormBody({
   showFilter,
   persistPreferences = true,
   preferencesStorageKey = DEFAULT_PREFERENCES_STORAGE_KEY,
-  lookupFetcher,
-  connectionApiBase,
   expressionEvaluator,
   applyDefaults = true,
-}: Omit<JsonSchemaFormProps, "extensionLoader">) {
+}: FormBodyProps) {
   const extensions = useMemo(() => mergeFormExtensions(formExtensions), [formExtensions]);
-  const { slots } = extensions;
-  const Title = slots.Title ?? FormTitle;
-  const PreferencesMenu = slots.PreferencesMenu ?? FormPreferencesMenu;
-  const FieldFilter = slots.FieldFilter ?? FormFieldFilter;
-  const ErrorSummary = slots.ErrorSummary ?? FormErrorSummary;
-  const NoMatches = slots.NoMatches ?? FormNoMatches;
   const layoutOptions = useMemo(
     () => [
       ...BUILT_IN_LAYOUT_OPTIONS,
@@ -238,71 +232,129 @@ function JsonSchemaFormBody({
     ...(fieldFilter.trim() ? { fieldFilter: fieldFilter.trim() } : {}),
     ...(prefs.debug ? { debug: true } : {}),
   };
+  const { discKey, inPickerPhase, objectRows } = resolveFormRows({
+    schema: resolvedSchema, value: effectiveValue, onChange, ctx, hiddenKeys,
+  });
+  return {
+    extensions, layoutOptions, prefs, fieldFilter, setFieldFilter, applyPrefs,
+    unmatchedErrors, resolvedSchema, effectiveValue, ctx, discKey,
+    inPickerPhase, objectRows, filterVisible,
+  };
+}
+
+function resolveFormRows({
+  schema, value, onChange, ctx, hiddenKeys,
+}: Pick<FormBodyProps, "schema" | "value" | "onChange"> & {
+  ctx: RenderContext;
+  hiddenKeys: FormBodyProps["hiddenKeys"];
+}) {
   // A schema may name a discriminator property whose value selects a "kind"; the
   // form then runs a two-phase pick-then-fill flow (see DiscriminatedForm).
-  const discKey = typeof resolvedSchema["x-discriminator"] === "string" ? resolvedSchema["x-discriminator"] : undefined;
-  const inPickerPhase = discKey != null && (effectiveValue[discKey] == null || effectiveValue[discKey] === "");
+  const discKey = typeof schema["x-discriminator"] === "string" ? schema["x-discriminator"] : undefined;
+  const inPickerPhase = discKey != null && (value[discKey] == null || value[discKey] === "");
 
   const objectRows = discKey
     ? null
-    : renderObjectFields(resolvedSchema, effectiveValue, onChange, ctx, hiddenKeys ? { hiddenKeys } : undefined);
-  const noMatches = objectRows != null && objectRows.length === 0 && fieldFilter.trim() !== "";
+    : renderObjectFields(schema, value, onChange, ctx, hiddenKeys ? { hiddenKeys } : undefined);
+  return { discKey, inPickerPhase, objectRows };
+}
+
+function JsonSchemaFormBody(props: FormBodyProps) {
+  const { title, lookupFetcher, connectionApiBase, onChange, hiddenKeys, showPreferencesMenu = true } = props;
+  const {
+    extensions, layoutOptions, prefs, fieldFilter, setFieldFilter, applyPrefs,
+    unmatchedErrors, resolvedSchema, effectiveValue, ctx, discKey,
+    inPickerPhase, objectRows, filterVisible,
+  } = useJsonSchemaForm(props);
+  const { slots } = extensions;
+  const Title = slots.Title ?? FormTitle;
+  const PreferencesMenu = slots.PreferencesMenu ?? FormPreferencesMenu;
+  const FieldFilter = slots.FieldFilter ?? FormFieldFilter;
+  const ErrorSummary = slots.ErrorSummary ?? FormErrorSummary;
+  const { size: effectiveSize, layout: resolvedLayout, sortMode: effectiveSortMode } = ctx;
 
   return (
     <FormLookupProvider handlers={extensions.lookups} {...(lookupFetcher ? { fetcher: lookupFetcher } : {})}>
       <FormConnectionContext.Provider value={connectionApiBase}>
-      <FormLayoutEnginesContext.Provider value={extensions.layouts}>
-      <div data-json-schema-form className={cn("relative flex flex-col", fieldInnerGapClass[effectiveSize])}>
-        {showPreferencesMenu && !inPickerPhase && (
-          <PreferencesMenu
-            size={effectiveSize}
-            layoutMode={resolvedLayout.mode}
-            layoutOptions={layoutOptions}
-            sortMode={effectiveSortMode}
-            fieldFilter={fieldFilter}
-            filterInMenu={!filterVisible}
-            onFilterChange={setFieldFilter}
-            onSelectSize={(next) => applyPrefs({ ...prefs, size: next })}
-            onSelectLayout={(next) => applyPrefs({ ...prefs, layoutMode: next })}
-            onSelectSort={(next) => applyPrefs({ ...prefs, sortMode: next })}
-            debug={prefs.debug === true}
-            onToggleDebug={() => applyPrefs({ ...prefs, debug: !prefs.debug })}
-          />
-        )}
-        {title && <Title title={title} size={effectiveSize} />}
-        {filterVisible && !inPickerPhase && (
-          <div className="max-w-md pr-9">
-            <FieldFilter value={fieldFilter} onChange={setFieldFilter} />
-          </div>
-        )}
-        {unmatchedErrors.length > 0 && <ErrorSummary errors={unmatchedErrors} />}
-        <FieldsGrid
-          layout={resolvedLayout}
-          size={effectiveSize}
-          columns={normalizeColumns(resolvedSchema["x-columns"])}
-          columnMinWidth={cssLength(resolvedSchema["x-column-min-width"], DEFAULT_COLUMN_MIN_WIDTH)}
-          {...(typeof resolvedSchema["x-columns-max-width"] === "string"
-            ? { columnsMaxWidth: resolvedSchema["x-columns-max-width"] }
-            : {})}
-          {...(typeof resolvedSchema["x-classes"] === "string" ? { className: resolvedSchema["x-classes"] } : {})}
-        >
-          {discKey ? (
-            <DiscriminatedForm
+        <FormLayoutEnginesContext.Provider value={extensions.layouts}>
+          <div data-json-schema-form className={cn("relative flex flex-col", fieldInnerGapClass[effectiveSize])}>
+            {showPreferencesMenu && !inPickerPhase && (
+              <PreferencesMenu
+                size={effectiveSize}
+                layoutMode={resolvedLayout.mode}
+                layoutOptions={layoutOptions}
+                sortMode={effectiveSortMode}
+                fieldFilter={fieldFilter}
+                filterInMenu={!filterVisible}
+                onFilterChange={setFieldFilter}
+                onSelectSize={(next) => applyPrefs({ ...prefs, size: next })}
+                onSelectLayout={(next) => applyPrefs({ ...prefs, layoutMode: next })}
+                onSelectSort={(next) => applyPrefs({ ...prefs, sortMode: next })}
+                debug={prefs.debug === true}
+                onToggleDebug={() => applyPrefs({ ...prefs, debug: !prefs.debug })}
+              />
+            )}
+            {title && <Title title={title} size={effectiveSize} />}
+            {filterVisible && !inPickerPhase && (
+              <div className="max-w-md pr-9">
+                <FieldFilter value={fieldFilter} onChange={setFieldFilter} />
+              </div>
+            )}
+            {unmatchedErrors.length > 0 && <ErrorSummary errors={unmatchedErrors} />}
+            <JsonSchemaFormFields
               schema={resolvedSchema}
-              value={effectiveValue}
-              onChange={onChange}
               ctx={ctx}
               discKey={discKey}
-              {...(hiddenKeys ? { hiddenKeys } : {})}
+              value={effectiveValue}
+              onChange={onChange}
+              hiddenKeys={hiddenKeys}
+              objectRows={objectRows}
             />
-          ) : (
-            objectRows
-          )}
-        </FieldsGrid>
-        {noMatches && <NoMatches filter={fieldFilter.trim()} size={effectiveSize} />}
-      </div>
-      </FormLayoutEnginesContext.Provider>
+          </div>
+        </FormLayoutEnginesContext.Provider>
       </FormConnectionContext.Provider>
     </FormLookupProvider>
+  );
+}
+
+function JsonSchemaFormFields({
+  schema, ctx, discKey, value, onChange, hiddenKeys, objectRows,
+}: {
+  schema: FormBodyProps["schema"];
+  ctx: RenderContext;
+  discKey: string | undefined;
+  value: FormBodyProps["value"];
+  onChange: FormBodyProps["onChange"];
+  hiddenKeys: FormBodyProps["hiddenKeys"];
+  objectRows: ReactNode[] | null;
+}) {
+  const NoMatches = ctx.extensions.slots.NoMatches ?? FormNoMatches;
+  return (
+    <>
+      <FieldsGrid
+        layout={ctx.layout}
+        size={ctx.size}
+        columns={normalizeColumns(schema["x-columns"])}
+        columnMinWidth={cssLength(schema["x-column-min-width"], DEFAULT_COLUMN_MIN_WIDTH)}
+        {...(typeof schema["x-columns-max-width"] === "string"
+          ? { columnsMaxWidth: schema["x-columns-max-width"] }
+          : {})}
+        {...(typeof schema["x-classes"] === "string" ? { className: schema["x-classes"] } : {})}
+      >
+        {discKey ? (
+          <DiscriminatedForm
+            schema={schema}
+            value={value}
+            onChange={onChange}
+            ctx={ctx}
+            discKey={discKey}
+            {...(hiddenKeys ? { hiddenKeys } : {})}
+          />
+        ) : (
+          objectRows
+        )}
+      </FieldsGrid>
+      {objectRows?.length === 0 && ctx.fieldFilter && <NoMatches filter={ctx.fieldFilter} size={ctx.size} />}
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import { useContext, useId, useState, type ReactNode } from "react";
+import { useContext, useId, useMemo, useState, type ReactNode } from "react";
 import { SectionActionsContext } from "./json-schema-form-section-actions";
 import { PropertiesContext } from "../data/properties-context";
 import { cn } from "../lib/utils";
@@ -316,7 +316,7 @@ export function ObjectSection({
   helper,
   helpDisplay,
   collapseLabel,
-  reveal,
+  reveal = false,
   children,
 }: {
   heading: ReactNode;
@@ -331,16 +331,19 @@ export function ObjectSection({
   reveal?: boolean;
   children: ReactNode;
 }) {
-  const hoverHelp = helpDisplay === "hover" && !!helper;
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const bodyId = useId();
   const collapsible = Boolean(collapseLabel) && heading != null;
   const open = !collapsed || reveal;
+  const actionsContext = useMemo(
+    () => actionsOwner !== undefined && slot ? { owner: actionsOwner, element: slot } : null,
+    [actionsOwner, slot],
+  );
   // Always provided (null without a slot), so the body keeps its identity when the slot mounts and a nested
   // section's body never sees an outer section's slot.
   const body = (
-    <SectionActionsContext.Provider value={actionsOwner !== undefined && slot ? { owner: actionsOwner, element: slot } : null}>{children}</SectionActionsContext.Provider>
+    <SectionActionsContext.Provider value={actionsContext}>{children}</SectionActionsContext.Provider>
   );
   return (
     <div
@@ -359,12 +362,15 @@ export function ObjectSection({
             labelSizeClass[size],
           )}
         >
-          {collapsible && <button type="button" aria-label={`${open ? "Collapse" : "Expand"} ${collapseLabel}`}
-            aria-expanded={open} aria-controls={bodyId} disabled={reveal}
-            className="rounded p-0.5 text-muted-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            onClick={() => setCollapsed(!collapsed)}>
-            <Icon icon={open ? UiChevronDown : UiChevronRight} className="size-3.5" />
-          </button>}
+          {collapseLabel && (
+            <SectionCollapseToggle
+              label={collapseLabel}
+              open={open}
+              bodyId={bodyId}
+              disabled={reveal}
+              onToggle={() => setCollapsed((current) => !current)}
+            />
+          )}
           {heading}
           {(actions != null || actionsOwner !== undefined) && (
             <span className="ml-auto flex shrink-0 items-center gap-1 font-normal">
@@ -374,12 +380,40 @@ export function ObjectSection({
           )}
         </div>
       )}
-      {helper && !hoverHelp && (
+      {helper && helpDisplay !== "hover" && (
         <p className="min-w-0 break-words text-xs text-muted-foreground">
           {helper}
         </p>
       )}
       {collapsible ? <div id={bodyId} className={open ? "contents" : "hidden"} hidden={!open}>{body}</div> : body}
     </div>
+  );
+}
+
+function SectionCollapseToggle({
+  label,
+  open,
+  bodyId,
+  disabled,
+  onToggle,
+}: {
+  label: string;
+  open: boolean;
+  bodyId: string;
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`${open ? "Collapse" : "Expand"} ${label}`}
+      aria-expanded={open}
+      aria-controls={bodyId}
+      disabled={disabled}
+      className="rounded p-0.5 text-muted-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      onClick={onToggle}
+    >
+      <Icon icon={open ? UiChevronDown : UiChevronRight} className="size-3.5" />
+    </button>
   );
 }

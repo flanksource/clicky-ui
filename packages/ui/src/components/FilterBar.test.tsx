@@ -1401,6 +1401,27 @@ describe("FilterBar", () => {
     measurement.mockRestore();
   });
 
+  it("keeps overflow drafts on value refresh and resets them when the filter keys change", async () => {
+    const textFilter = (label: string, value: string): FilterBarFilter => ({
+      key: label,
+      kind: "text",
+      placement: "overflow",
+      label,
+      value,
+      onChange: vi.fn(),
+    });
+    const { rerender } = render(<FilterBar filters={[textFilter("Team", "Platform")]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+    expect(await screen.findByRole("dialog", { name: "Overflow filters" }))
+      .toBeInstanceOf(HTMLDialogElement);
+    fireEvent.change(screen.getByLabelText("Team"), { target: { value: "Draft" } });
+    rerender(<FilterBar filters={[textFilter("Team", "Infrastructure")]} />);
+    expect(screen.getByLabelText("Team")).toHaveValue("Draft");
+    rerender(<FilterBar filters={[textFilter("Team", "Infrastructure"), textFilter("Owner", "Ada")]} />);
+    expect(screen.getByLabelText("Team")).toHaveValue("Infrastructure");
+    expect(screen.getByLabelText("Owner")).toHaveValue("Ada");
+  });
+
   it.each([
     { live: true, clicksToUnset: 2 },
     { live: false, clicksToUnset: 1 },

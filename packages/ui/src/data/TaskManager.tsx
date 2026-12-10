@@ -236,70 +236,12 @@ export function TaskManager({
   showTaskControls,
   showPool = true,
 }: TaskManagerProps) {
-  const [kindFilter, setKindFilter] = useState<string>(kind ?? "");
-  const [statusFilter, setStatusFilter] = useState<string>("");
-  const [labelFilter, setLabelFilter] = useState("");
   const [localTimeRange, setLocalTimeRange] = useState({ from: LAST_24_HOURS.from, to: LAST_24_HOURS.to });
   const { from, to } = timeRange ?? localTimeRange;
   const now = useResourceClock(from.startsWith("now") || to.startsWith("now"));
-  const [filterOptions, setFilterOptions] = useState({ kinds: [] as string[], labels: [] as string[] });
   const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
-  const queryClient = useQueryClient();
   const apiBase = basePath ?? "/api/v1";
-  const activeKind = kind ?? (kindFilter || undefined);
-  const activeLabels = useMemo(() => {
-    if (!labelFilter) return labels;
-    const selected = splitTagToken(labelFilter);
-    return { ...labels, [selected.key]: selected.value };
-  }, [labels, labelFilter]);
-  const { runs, runsKey, status } = useTaskRuns({
-    basePath: apiBase,
-    kind: activeKind,
-    labels: activeLabels,
-    status: statusFilter || undefined,
-    pollMs,
-  });
-  const runsQueryKey = useMemo(
-    () => taskQueryKeys.runs({
-      basePath: apiBase,
-      kind: activeKind,
-      status: statusFilter || undefined,
-      labels: activeLabels,
-    }),
-    [activeKind, apiBase, activeLabels, statusFilter],
-  );
-
-  // Changing a filter re-subscribes the transport but leaves the previous
-  // listing on screen until the next SSE/poll frame. Publishing that listing
-  // under the new key would hand cache consumers rows that do not match their
-  // filters, so mirror only once the delivered listing's own key agrees.
-  useEffect(() => {
-    if (!runsKey || hashKey(runsKey) !== hashKey(runsQueryKey)) return;
-    queryClient.setQueryData(runsQueryKey, runs);
-  }, [queryClient, runs, runsKey, runsQueryKey]);
-
-  useEffect(() => {
-    setFilterOptions((previous) => {
-      const kinds = [...new Set([...previous.kinds, ...runs.flatMap((run) => run.kind ? [run.kind] : [])])].sort();
-      const labels = [...new Set([...previous.labels, ...runs.flatMap((run) => Object.entries(run.labels ?? {}).map(([key, value]) => `${key}=${value}`))])].sort();
-      if (kinds.length === previous.kinds.length && labels.length === previous.labels.length) return previous;
-      return { kinds, labels };
-    });
-  }, [runs]);
-  const filters: FilterBarFilter[] = [
-    ...(!kind ? [{ key: "kind", kind: "enum" as const, label: "Kind", placeholder: "All kinds", value: kindFilter, options: filterOptions.kinds.map((value) => ({ value, label: applicationLabel(value) })), onChange: setKindFilter }] : []),
-    { key: "status", kind: "enum", label: "Status", placeholder: "Any status", value: statusFilter, options: [
-      { value: "running", label: "Running" },
-      { value: "pending", label: "Pending" },
-      { value: "success", label: "Success" },
-      { value: "failed", label: "Failed" },
-      { value: "warning", label: "Warning" },
-      { value: "canceled", label: "Canceled" },
-    ], onChange: setStatusFilter },
-    { key: "labels", kind: "enum", label: "Labels", placeholder: "Any label", value: labelFilter,
-      options: filterOptions.labels.filter((token) => !(splitTagToken(token).key in (labels ?? {}))).map((value) => ({ value })),
-      onChange: setLabelFilter },
-  ];
+  const { filters, runs, runsQueryKey, status } = useTaskManagerFilters({ apiBase, kind, labels, pollMs });
   const rows = useMemo<RunTableRow[]>(() => runs.map((run) => ({
     id: run.id,
     name: run.name,
@@ -396,6 +338,77 @@ export function TaskManager({
       />
     </div>
   );
+}
+
+function useTaskManagerFilters({
+  apiBase, kind, labels, pollMs,
+}: {
+  apiBase: string;
+  kind: TaskManagerProps["kind"];
+  labels: TaskManagerProps["labels"];
+  pollMs: TaskManagerProps["pollMs"];
+}) {
+  const [kindFilter, setKindFilter] = useState<string>(kind ?? "");
+  const [statusFilter, setStatusFilter] = useState<string>("");
+  const [labelFilter, setLabelFilter] = useState("");
+  const [filterOptions, setFilterOptions] = useState({ kinds: [] as string[], labels: [] as string[] });
+  const queryClient = useQueryClient();
+  const activeKind = kind ?? (kindFilter || undefined);
+  const activeLabels = useMemo(() => {
+    if (!labelFilter) return labels;
+    const selected = splitTagToken(labelFilter);
+    return { ...labels, [selected.key]: selected.value };
+  }, [labels, labelFilter]);
+  const { runs, runsKey, status } = useTaskRuns({
+    basePath: apiBase,
+    kind: activeKind,
+    labels: activeLabels,
+    status: statusFilter || undefined,
+    pollMs,
+  });
+  const runsQueryKey = useMemo(
+    () => taskQueryKeys.runs({
+      basePath: apiBase,
+      kind: activeKind,
+      status: statusFilter || undefined,
+      labels: activeLabels,
+    }),
+    [activeKind, apiBase, activeLabels, statusFilter],
+  );
+
+  // Changing a filter re-subscribes the transport but leaves the previous
+  // listing on screen until the next SSE/poll frame. Publishing that listing
+  // under the new key would hand cache consumers rows that do not match their
+  // filters, so mirror only once the delivered listing's own key agrees.
+  useEffect(() => {
+    if (!runsKey || hashKey(runsKey) !== hashKey(runsQueryKey)) return;
+    queryClient.setQueryData(runsQueryKey, runs);
+  }, [queryClient, runs, runsKey, runsQueryKey]);
+
+  useEffect(() => {
+    setFilterOptions((previous) => {
+      const kinds = [...new Set([...previous.kinds, ...runs.flatMap((run) => run.kind ? [run.kind] : [])])].sort();
+      const labels = [...new Set([...previous.labels, ...runs.flatMap((run) => Object.entries(run.labels ?? {}).map(([key, value]) => `${key}=${value}`))])].sort();
+      if (kinds.length === previous.kinds.length && labels.length === previous.labels.length) return previous;
+      return { kinds, labels };
+    });
+  }, [runs]);
+  const filters: FilterBarFilter[] = [
+    ...(!kind ? [{ key: "kind", kind: "enum" as const, label: "Kind", placeholder: "All kinds", value: kindFilter, options: filterOptions.kinds.map((value) => ({ value, label: applicationLabel(value) })), onChange: setKindFilter }] : []),
+    { key: "status", kind: "enum", label: "Status", placeholder: "Any status", value: statusFilter, options: [
+      { value: "running", label: "Running" },
+      { value: "pending", label: "Pending" },
+      { value: "success", label: "Success" },
+      { value: "failed", label: "Failed" },
+      { value: "warning", label: "Warning" },
+      { value: "canceled", label: "Canceled" },
+    ], onChange: setStatusFilter },
+    { key: "labels", kind: "enum", label: "Labels", placeholder: "Any label", value: labelFilter,
+      options: filterOptions.labels.filter((token) => !(splitTagToken(token).key in (labels ?? {}))).map((value) => ({ value })),
+      onChange: setLabelFilter },
+  ];
+
+  return { filters, runs, runsQueryKey, status };
 }
 
 function streamStatusColor(status: string): string {
@@ -524,6 +537,7 @@ function ExpandedRun({
         connectionStatus={status}
         initialShowAllTasks
         onControl={control}
+        isSharedControl={(action) => controlUrl?.(run, action) != null}
         {...(showTaskControls?.(run) !== false ? { onTaskControl: controlTask } : {})}
         metricsBaseUrl={`${apiBase}/tasks/metrics/`}
         {...(extraTabs ? { extraTabs } : {})}

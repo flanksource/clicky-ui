@@ -28,6 +28,7 @@ export function TaskControls({
 }) {
   const [busy, setBusy] = useState<TaskControlAction | null>(null);
   const [error, setError] = useState("");
+  const excludedActions = new Set(exclude);
   const invoke = async (action: TaskControlAction) => {
     setBusy(action);
     setError("");
@@ -43,7 +44,7 @@ export function TaskControls({
   };
   return (
     <>
-      {(target.controls ?? []).filter((action) => !exclude.includes(action)).map((action) => {
+      {(target.controls ?? []).filter((action) => !excludedActions.has(action)).map((action) => {
         const ControlIcon = icons[action];
         const actionLabel =
           action === "drain"

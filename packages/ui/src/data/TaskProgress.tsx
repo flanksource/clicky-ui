@@ -46,6 +46,8 @@ export interface TaskProgressProps extends TaskRowOptions {
     action: TaskControlAction,
     group: TaskSnapshot,
   ) => void | Promise<void>;
+  /** Identifies actions for which the group and its only task send the same request. */
+  isSharedControl?: (action: TaskControlAction, group: TaskSnapshot, task: TaskSnapshot) => boolean;
   /** Base path the prompt API is mounted under; a task's pending prompts are answered there. */
   promptBasePath?: string;
 }
@@ -90,7 +92,7 @@ export function TaskProgress({
 }
 
 type TaskGroupCardProps = TaskRowOptions &
-  Pick<TaskProgressProps, "initialShowAllTasks" | "onControl"> & {
+  Pick<TaskProgressProps, "initialShowAllTasks" | "onControl" | "isSharedControl"> & {
     node: TaskGroupNode;
     children: ReactNode;
     promptBasePath: string;
@@ -115,6 +117,7 @@ function TaskGroupCard({
   node,
   children,
   onControl,
+  isSharedControl,
   initialShowAllTasks,
   ...rowOptions
 }: TaskGroupCardProps) {
@@ -123,10 +126,9 @@ function TaskGroupCard({
     rowOptions;
   const { total, counts, label, onlyTask } = taskGroupProgress(node);
   const spacing = compact ? "mb-2" : "mb-3";
-  // A lone child task already shows its own status and controls, so the group
-  // drops the duplicate progress bar, count and any control the task repeats.
-  const taskOwnedControls =
-    onlyTask && onTaskControl ? (onlyTask.controls ?? []) : [];
+  const taskOwnedControls = onlyTask && onTaskControl
+    ? (onlyTask.controls ?? []).filter((action) => isSharedControl?.(action, group, onlyTask))
+    : [];
 
   return (
     <div
