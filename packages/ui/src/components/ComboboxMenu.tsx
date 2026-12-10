@@ -140,6 +140,7 @@ export function ComboboxMenu({
                 role="option"
                 aria-selected={tristate ? mode != null : selected}
                 aria-disabled={option.disabled}
+                data-combobox-value={option.value}
                 {...(mode != null
                   ? {
                       "aria-label": `${option.label}, ${
@@ -168,6 +169,7 @@ export function ComboboxMenu({
                   index === highlighted && "bg-accent",
                   selected && !tristate && "font-medium",
                   option.disabled && "cursor-not-allowed opacity-50",
+                  option.className,
                 )}
               >
                 {tristate ? (

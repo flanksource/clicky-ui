@@ -134,6 +134,9 @@ export type FilterBarLookupOption = {
   disabled?: boolean;
   /** Optional browser tooltip. */
   title?: string;
+  /** Optional leading icon and row styling for the option menu. */
+  icon?: LabelIconSpec;
+  className?: string;
   /** Row count behind this option, rendered as a trailing badge. */
   count?: number;
 };
@@ -1382,6 +1385,8 @@ function lookupOptionsToCombobox(
     value: option.value,
     label: option.label ?? option.value,
     ...(option.disabled !== undefined ? { disabled: option.disabled } : {}),
+    ...(option.icon !== undefined ? { icon: option.icon } : {}),
+    ...(option.className !== undefined ? { className: option.className } : {}),
     // Neither "lookup" nor "lookup-multi" renders tristate, so the count
     // reaches the row through `trailing`, not the tristate pill's badge.
     ...(option.count !== undefined

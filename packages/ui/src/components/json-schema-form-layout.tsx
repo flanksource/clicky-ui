@@ -1,9 +1,9 @@
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useId, useState, type ReactNode } from "react";
 import { SectionActionsContext } from "./json-schema-form-section-actions";
 import { PropertiesContext } from "../data/properties-context";
 import { cn } from "../lib/utils";
 import { Icon, LabelIcon } from "../data/Icon";
-import { UiQuestion } from "../icons";
+import { UiChevronDown, UiChevronRight, UiQuestion } from "../icons";
 import { HoverCard } from "../overlay/HoverCard";
 import type {
   FieldControl,
@@ -315,6 +315,8 @@ export function ObjectSection({
   size,
   helper,
   helpDisplay,
+  collapseLabel,
+  reveal,
   children,
 }: {
   heading: ReactNode;
@@ -325,10 +327,16 @@ export function ObjectSection({
   size: FormSize;
   helper?: ReactNode;
   helpDisplay?: HelpDisplay;
+  collapseLabel?: string;
+  reveal?: boolean;
   children: ReactNode;
 }) {
   const hoverHelp = helpDisplay === "hover" && !!helper;
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const bodyId = useId();
+  const collapsible = Boolean(collapseLabel) && heading != null;
+  const open = !collapsed || reveal;
   // Always provided (null without a slot), so the body keeps its identity when the slot mounts and a nested
   // section's body never sees an outer section's slot.
   const body = (
@@ -351,6 +359,12 @@ export function ObjectSection({
             labelSizeClass[size],
           )}
         >
+          {collapsible && <button type="button" aria-label={`${open ? "Collapse" : "Expand"} ${collapseLabel}`}
+            aria-expanded={open} aria-controls={bodyId} disabled={reveal}
+            className="rounded p-0.5 text-muted-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            onClick={() => setCollapsed(!collapsed)}>
+            <Icon icon={open ? UiChevronDown : UiChevronRight} className="size-3.5" />
+          </button>}
           {heading}
           {(actions != null || actionsOwner !== undefined) && (
             <span className="ml-auto flex shrink-0 items-center gap-1 font-normal">
@@ -365,7 +379,7 @@ export function ObjectSection({
           {helper}
         </p>
       )}
-      {body}
+      {collapsible ? <div id={bodyId} className={open ? "contents" : "hidden"} hidden={!open}>{body}</div> : body}
     </div>
   );
 }
