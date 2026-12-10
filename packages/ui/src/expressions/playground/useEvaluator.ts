@@ -9,6 +9,7 @@ const DEBOUNCE_MS = 250;
 
 export interface Evaluator {
   response: EvalResponse | null;
+  evaluatedRequest: Payload | null;
   /** A request is in flight or a debounce is pending. */
   pending: boolean;
   /** The source or input has changed since the shown result was produced. */
@@ -105,6 +106,7 @@ export function useEvaluator(apiBase: string, payload: Payload, options: Evaluat
   const current = evaluation?.session === session ? evaluation : null;
   return {
     response: current?.response ?? null,
+    evaluatedRequest: current?.payload ?? null,
     pending: request?.session === session,
     stale: isStale(current?.payload ?? null, payload),
     autoRun: explicit ? false : autoRun,
