@@ -521,6 +521,8 @@ export interface FieldControl {
   // "table" renders an array (or string-map) as compact rows with column
   // headers. Takes precedence over the form-level layout.
   layout?: FieldLayout;
+  // Allows a section heading to collapse its body while keeping its actions.
+  collapsibleSection?: boolean;
 
   // custom — the schema `format` a form extension renders. Set only on a
   // resolved "custom" control, where it selects the renderer.
@@ -540,6 +542,10 @@ export interface FieldControl {
   // array — a PreExtension-supplied summariser. Wins over `itemSpec` entirely,
   // for a consumer whose row needs more than the declarative form can say.
   itemSummary?: (args: { item: unknown; index: number }) => ArrayItemSummary;
+  // Additional content rendered in an item's summary without overriding its schema summary.
+  itemHeader?: (item: unknown) => ReactNode;
+  // Keep the schema's field order inside the item form when the parent form sorts fields.
+  preserveItemFieldOrder?: boolean;
   // array — a leading icon for every item's row, saying what kind of thing the
   // items are (a consumer's domain mark). A row's own tone glyph takes its place.
   itemIcon?: LabelIconSpec;

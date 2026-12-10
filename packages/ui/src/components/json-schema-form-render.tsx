@@ -423,6 +423,10 @@ export function renderFieldRow(
         actionsOwner={args.instancePath ?? appendInstancePath(ctx.instancePath, args.key)}
         size={ctx.size}
         helpDisplay={built.help}
+        {...(field.collapsibleSection && field.label ? {
+          collapseLabel: field.label,
+          reveal: Boolean(ctx.fieldFilter),
+        } : {})}
         {...(hasFormHelp(field) ? { helper: <FormHelp field={field} /> } : {})}
       >
         {built.messages.length > 0 && (

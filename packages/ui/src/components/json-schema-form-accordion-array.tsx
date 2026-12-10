@@ -67,6 +67,7 @@ export function AccordionArray({
     ...ctx,
     readOnly,
     depth: ctx.depth + 1,
+    ...(field.preserveItemFieldOrder ? { sortMode: "schema" } : {}),
     ...(field.helpDisplay
       ? { layout: { ...ctx.layout, help: field.helpDisplay } }
       : {}),
@@ -93,6 +94,7 @@ export function AccordionArray({
       <>
         {summary.glyph ? <ItemGlyph glyph={summary.glyph} /> : <ItemIcon icon={field.itemIcon} />}
         <span className={cn("shrink-0 font-medium", labelSizeClass[ctx.size])}>{summary.title}</span>
+        {field.itemHeader?.(item)}
         <ItemBadge badge={summary.badge} compact={compact} />
         <ItemBadges badges={summary.badges} compact={compact} />
         {summary.flagged && <RequiredMark />}

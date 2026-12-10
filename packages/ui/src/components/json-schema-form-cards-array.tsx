@@ -57,6 +57,7 @@ export function CardsArray({
     ...ctx,
     readOnly,
     depth: ctx.depth + 1,
+    ...(field.preserveItemFieldOrder ? { sortMode: "schema" } : {}),
     ...(field.helpDisplay
       ? { layout: { ...ctx.layout, help: field.helpDisplay } }
       : {}),
@@ -95,6 +96,7 @@ export function CardsArray({
               <span className="shrink-0 text-sm font-semibold">
                 {summary.title}
               </span>
+              {field.itemHeader?.(item)}
               <ItemBadge badge={summary.badge} />
               <ItemBadges badges={summary.badges} />
               {summary.flagged && <RequiredMark />}

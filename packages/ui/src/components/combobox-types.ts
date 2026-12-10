@@ -28,6 +28,8 @@ export type ComboboxOption = {
   disabled?: boolean;
   /** Leading glyph for the option: a runtime icon name or a rendered node. */
   icon?: LabelIconSpec;
+  /** Classes applied to this option's row. */
+  className?: string;
   /**
    * Optional section label. A non-interactive header renders above the first
    * option of each group (options are grouped by contiguous `group` value in
