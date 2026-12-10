@@ -424,7 +424,7 @@ describe("TaskManager selection", () => {
     const pendingControl = new Promise<Response>((resolve) => {
       finishControl = resolve;
     });
-    const controlledSnapshots = SNAPSHOT.map((snapshot) => ({ ...snapshot, controls: ["stop" as const] }));
+    const controlledSnapshots = SNAPSHOT.map((snapshot) => snapshot.type === "group" ? { ...snapshot, controls: ["stop" as const] } : snapshot);
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "POST") return pendingControl;
       return {

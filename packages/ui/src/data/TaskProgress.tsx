@@ -116,9 +116,18 @@ function TaskGroupCard({
   ...rowOptions
 }: TaskGroupCardProps) {
   const { group, allTasks, tasks } = node;
-  const { compact, metricsBaseUrl, connectionStatus } = rowOptions;
+  const { compact, metricsBaseUrl, connectionStatus, onTaskControl } =
+    rowOptions;
   const { total, counts, label } = taskGroupProgress(node);
   const spacing = compact ? "mb-2" : "mb-3";
+  // A lone child task already shows its own status and controls, so the group
+  // drops the duplicate progress bar, count and any control the task repeats.
+  const onlyTask =
+    allTasks.length === 1 && node.children.length === 0 && !group.work
+      ? allTasks[0]
+      : undefined;
+  const taskOwnedControls =
+    onlyTask && onTaskControl ? (onlyTask.controls ?? []) : [];
 
   return (
     <div
@@ -127,14 +136,20 @@ function TaskGroupCard({
       className={cn("rounded-lg border bg-card", compact ? "p-2" : "p-4")}
     >
       <div className={cn("flex items-center justify-between gap-3", spacing)}>
-        <TaskGroupHeading group={group} progress={label} />
+        <TaskGroupHeading group={group} progress={onlyTask ? "" : label} />
         <div className="flex shrink-0 items-center gap-1">
           <TaskGroupStatus status={group.status} />
           <TaskGroupCopyButton group={group} tasks={allTasks} />
-          {onControl && <TaskControls target={group} onControl={onControl} />}
+          {onControl && (
+            <TaskControls
+              target={group}
+              onControl={onControl}
+              exclude={taskOwnedControls}
+            />
+          )}
         </div>
       </div>
-      {total > 0 && (
+      {total > 0 && !onlyTask && (
         <div className={spacing}>
           <ProgressBar
             segments={taskSegments(counts)}

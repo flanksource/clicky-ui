@@ -125,9 +125,9 @@ describe("TaskProgress", () => {
   });
 
   it.each([
-    { status: "running", rows: ["Render facet pdf: index.tsx"], count: "0/1" },
-    { status: "failed", rows: ["Render report", "Render facet pdf: index.tsx"], count: "1/2" },
-  ])("leaves a managed run's own $status task out unless it failed", ({ status, rows, count }) => {
+    { status: "running", rows: ["Render facet pdf: index.tsx"], count: "0/1", shown: undefined },
+    { status: "failed", rows: ["Render report", "Render facet pdf: index.tsx"], count: "1/2", shown: "1/2" },
+  ])("leaves a managed run's own $status task out unless it failed", ({ status, rows, count, shown }) => {
     const snapshots: TaskSnapshot[] = [
       { id: "run", name: "Render report", type: "group", status: "running", groupId: "run", kind: "facet-report", total: 2, running: 2 },
       { id: "run-task", name: "Render report", type: "task", groupId: "run", status },
@@ -137,7 +137,8 @@ describe("TaskProgress", () => {
     const { container } = render(<TaskProgress snapshots={snapshots} />);
 
     const names = [...container.querySelectorAll("span.whitespace-nowrap.shrink-0")].map((el) => el.textContent);
-    expect({ rows: names, count: screen.queryByText(count)?.textContent }).toEqual({ rows, count });
+    // A lone remaining task carries its own status, so the group omits the duplicate count.
+    expect({ rows: names, count: screen.queryByText(count)?.textContent }).toEqual({ rows, count: shown });
   });
 
   it.each([
@@ -289,6 +290,48 @@ describe("TaskProgress", () => {
 
     await waitFor(() => expect(onTaskControl).toHaveBeenCalledWith("stop", snapshots[1], snapshots[0]));
     expect(screen.queryByText("staging one.go")).not.toBeInTheDocument();
+  });
+
+  it("collapses a single-task group to the task's own progress and Stop control", async () => {
+    const onControl = vi.fn();
+    const onTaskControl = vi.fn();
+    const group: TaskSnapshot = {
+      id: "commit",
+      name: "Commit gavel",
+      type: "group",
+      status: "running",
+      groupId: "commit-1",
+      total: 1,
+      running: 1,
+      controls: ["stop", "retry"],
+    };
+    const task: TaskSnapshot = {
+      id: "command",
+      name: "Commit 95 files",
+      type: "task",
+      status: "running",
+      groupId: "commit-1",
+      controls: ["stop"],
+    };
+    render(<TaskProgress snapshots={[group, task]} onControl={onControl} onTaskControl={onTaskControl} />);
+
+    expect(screen.queryByText("0/1")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Stop/ }).map((button) => button.getAttribute("aria-label"))).toEqual(["Stop Commit 95 files"]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(onControl).toHaveBeenCalledWith("retry", group));
+  });
+
+  it("keeps the group progress and Stop control when a group has several tasks", () => {
+    const snapshots: TaskSnapshot[] = [
+      { id: "commit", name: "Commit gavel", type: "group", status: "running", groupId: "commit-1", total: 2, running: 2, controls: ["stop"] },
+      { id: "a", name: "Commit a.go", type: "task", status: "running", groupId: "commit-1", controls: ["stop"] },
+      { id: "b", name: "Commit b.go", type: "task", status: "running", groupId: "commit-1", controls: ["stop"] },
+    ];
+    render(<TaskProgress snapshots={snapshots} onControl={vi.fn()} onTaskControl={vi.fn()} />);
+
+    expect(screen.getByText("0/2")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Stop/ }).map((button) => button.getAttribute("aria-label"))).toEqual(["Stop", "Stop Commit a.go", "Stop Commit b.go"]);
   });
 
   it("renders a Retry control for a failed run and invokes onControl with the retry action", async () => {

@@ -15,6 +15,7 @@ export function TaskControls({
   target,
   onControl,
   labelSuffix,
+  exclude = [],
 }: {
   target: TaskSnapshot;
   onControl: (
@@ -22,6 +23,8 @@ export function TaskControls({
     target: TaskSnapshot,
   ) => void | Promise<void>;
   labelSuffix?: string;
+  /** Actions rendered elsewhere (e.g. by the only child task) and so omitted here. */
+  exclude?: readonly TaskControlAction[];
 }) {
   const [busy, setBusy] = useState<TaskControlAction | null>(null);
   const [error, setError] = useState("");
@@ -40,7 +43,7 @@ export function TaskControls({
   };
   return (
     <>
-      {(target.controls ?? []).map((action) => {
+      {(target.controls ?? []).filter((action) => !exclude.includes(action)).map((action) => {
         const ControlIcon = icons[action];
         const actionLabel =
           action === "drain"
