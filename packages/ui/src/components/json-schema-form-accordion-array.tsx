@@ -52,26 +52,14 @@ export function AccordionArray({
   toolbar?: ReactNode;
 }) {
   const items = Array.isArray(field.value) ? field.value : [];
-  const { rows: previewRows } = useArrayRows(ctx.presentation ? field.value : undefined);
+  const { rows: itemRows, rememberRows } = useArrayRows(field.value);
   const itemSchema = field.itemSchema ?? { type: "object" };
   const spec = field.itemSpec ?? resolveItemSpec(field.schema, itemSchema);
   const emptyCopy = emptyItemsCopy(spec, field.schema);
   const emptyLine = emptyListLine(spec, items.length);
   // A small form packs its rows as tightly as its inputs; the list follows.
   const compact = ctx.size === "xs" || ctx.size === "sm";
-  // The array's help mode governs its whole subtree. Without this the fields
-  // inside an expanded row keep the form-level default, so an accordion that
-  // resolved to "hover" would still stack a two-line paragraph under every
-  // control — the exact height the summary rows exist to reclaim.
-  const childCtx: RenderContext = {
-    ...ctx,
-    readOnly,
-    depth: ctx.depth + 1,
-    ...(field.preserveItemFieldOrder ? { sortMode: "schema" } : {}),
-    ...(field.helpDisplay
-      ? { layout: { ...ctx.layout, help: field.helpDisplay } }
-      : {}),
-  };
+  const childCtx = accordionItemContext({ field, ctx, readOnly });
 
   function summaryFor(item: unknown, index: number) {
     return (
@@ -89,84 +77,63 @@ export function AccordionArray({
     index: number;
     open: boolean;
   }) {
-    const summary = summaryFor(item, index);
     return (
-      <>
-        {summary.glyph ? <ItemGlyph glyph={summary.glyph} /> : <ItemIcon icon={field.itemIcon} />}
-        <span className={cn("shrink-0 font-medium", labelSizeClass[ctx.size])}>{summary.title}</span>
-        <ItemBadge badge={summary.badge} compact={compact} />
-        <ItemBadges badges={summary.badges} compact={compact} />
-        {summary.flagged && <RequiredMark />}
-        {summary.summary && (
-          <code className="truncate font-mono text-xs text-muted-foreground">
-            {summary.summary}
-          </code>
-        )}
-        {!open && (
-          <ItemErrorMark
-            count={errorCountUnderInstancePath(
-              ctx.errors,
-              appendInstancePath(ctx.instancePath, index),
-            )}
-          />
-        )}
-      </>
+      <AccordionItemSummary
+        summary={summaryFor(item, index)}
+        icon={field.itemIcon}
+        size={ctx.size}
+        compact={compact}
+        errorCount={open ? 0 : errorCountUnderInstancePath(ctx.errors, appendInstancePath(ctx.instancePath, index))}
+      />
     );
   }
 
-  if (ctx.presentation)
+  if (ctx.presentation) {
     return (
-      <div className="min-w-0 space-y-1">
-        {emptyLine !== undefined && <div className="text-xs text-muted-foreground">{emptyLine}</div>}
-        {previewRows.map(({ item, key }, index) => (
-          <div
-            key={key}
-            className={cn(
-              "flex min-w-0 flex-wrap items-center gap-2 rounded px-2 py-1 even:bg-muted/40",
-              controlMinHeightClass[ctx.size],
-            )}
-          >
-            {renderSummary({ item, index, open: false })}
-          </div>
-        ))}
-        {items.length === 0 && emptyCopy && (
-          <p className="text-xs text-muted-foreground">{emptyCopy}</p>
-        )}
-      </div>
+      <AccordionArrayPreview
+        rows={itemRows}
+        size={ctx.size}
+        summary={emptyLine}
+        emptyCopy={emptyCopy}
+        renderSummary={renderSummary}
+      />
     );
+  }
 
-  // While a field filter is active the list shows only the items that hold a
-  // match, each open on its (filtered) fields: a collapsed item would hide the
-  // very fields the filter found. Edits commit to the item's own index.
+  const renderItem = ({ item, index, onChange }: {
+    item: unknown;
+    index: number;
+    onChange: FieldControl["onChange"];
+  }) => ctx.render.renderFieldNodes(
+    {
+      key: `${field.key}[${index}]`,
+      prop: itemSchema,
+      required: false,
+      value: item,
+      onChange,
+      instancePath: appendInstancePath(ctx.instancePath, index),
+    },
+    childCtx,
+  )?.value ?? null;
+
   if (ctx.fieldFilter) {
     return (
-      <div className="flex min-w-0 flex-col gap-2" data-jsf-filtered-items="">
-        {items.map((item, index) =>
-          itemMatchesFilter({ itemSchema, item, filter: ctx.fieldFilter }) ? (
-            <section
-              key={index}
-              aria-label={summaryFor(item, index).title}
-              className="min-w-0 rounded-md border border-border p-2"
-            >
-              <div className={cn("flex min-w-0 items-center gap-2", controlMinHeightClass[ctx.size])}>
-                {renderSummary({ item, index, open: true })}
-                {field.itemHeader?.(item)}
-              </div>
-              {ctx.render.renderFieldNodes(
-                {
-                  key: `${field.key}[${index}]`,
-                  prop: itemSchema,
-                  required: false,
-                  value: item,
-                  onChange: (next) => field.onChange(setIndex(items, index, next)),
-                  instancePath: appendInstancePath(ctx.instancePath, index),
-                },
-                childCtx,
-              )?.value ?? null}
-            </section>
-          ) : null,
-        )}
-      </div>
+      <FilteredAccordionItems
+        rows={itemRows}
+        fieldFilter={ctx.fieldFilter}
+        itemSchema={itemSchema}
+        size={ctx.size}
+        summaryFor={summaryFor}
+        renderSummary={renderSummary}
+        itemHeader={field.itemHeader}
+        renderItem={renderItem}
+        onChange={(index, item) => {
+          const row = itemRows[index];
+          if (!row) throw new Error(`Missing accordion item at index ${index}`);
+          rememberRows(setIndex(itemRows, index, { ...row, item }));
+          field.onChange(setIndex(items, index, item));
+        }}
+      />
     );
   }
 
@@ -199,21 +166,115 @@ export function AccordionArray({
       {...(emptyCopy ? { addDescription: emptyCopy } : {})}
       renderHeader={renderSummary}
       {...(field.itemHeader ? { renderMeta: ({ item }) => field.itemHeader?.(item) } : {})}
-      renderBody={({ item, index, onChange }) =>
-        // Recurse through the shared pipeline so consumer pre/post extensions
-        // still apply to the item and its properties.
-        ctx.render.renderFieldNodes(
-          {
-            key: `${field.key}[${index}]`,
-            prop: itemSchema,
-            required: false,
-            value: item,
-            onChange,
-            instancePath: appendInstancePath(ctx.instancePath, index),
-          },
-          childCtx,
-        )?.value ?? null
-      }
+      renderBody={renderItem}
     />
   );
+}
+
+function FilteredAccordionItems({
+  rows, fieldFilter, itemSchema, size, summaryFor, renderSummary, itemHeader, renderItem, onChange,
+}: {
+  rows: ReturnType<typeof useArrayRows>["rows"];
+  fieldFilter: string;
+  itemSchema: NonNullable<FieldControl["itemSchema"]>;
+  size: RenderContext["size"];
+  summaryFor: (item: unknown, index: number) => { title: string };
+  renderSummary: (row: { item: unknown; index: number; open: boolean }) => ReactNode;
+  itemHeader: FieldControl["itemHeader"];
+  renderItem: (row: { item: unknown; index: number; onChange: FieldControl["onChange"] }) => ReactNode;
+  onChange: (index: number, item: unknown) => void;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2" data-jsf-filtered-items="">
+      {rows.map(({ item, key }, index) =>
+        itemMatchesFilter({ itemSchema, item, filter: fieldFilter }) ? (
+          <section
+            key={key}
+            aria-label={summaryFor(item, index).title}
+            className="min-w-0 rounded-md border border-border p-2"
+          >
+            <div className={cn("flex min-w-0 items-center gap-2", controlMinHeightClass[size])}>
+              {renderSummary({ item, index, open: true })}
+              {itemHeader?.(item)}
+            </div>
+            {renderItem({ item, index, onChange: (next) => onChange(index, next) })}
+          </section>
+        ) : null,
+      )}
+    </div>
+  );
+}
+
+function AccordionItemSummary({
+  summary, icon, size, compact, errorCount,
+}: {
+  summary: ReturnType<typeof itemSummaryFor>;
+  icon: FieldControl["itemIcon"];
+  size: RenderContext["size"];
+  compact: boolean;
+  errorCount: number;
+}) {
+  return (
+    <>
+      {summary.glyph ? <ItemGlyph glyph={summary.glyph} /> : <ItemIcon icon={icon} />}
+      <span className={cn("shrink-0 font-medium", labelSizeClass[size])}>{summary.title}</span>
+      <ItemBadge badge={summary.badge} compact={compact} />
+      <ItemBadges badges={summary.badges} compact={compact} />
+      {summary.flagged && <RequiredMark />}
+      {summary.summary && (
+        <code className="truncate font-mono text-xs text-muted-foreground">
+          {summary.summary}
+        </code>
+      )}
+      <ItemErrorMark count={errorCount} />
+    </>
+  );
+}
+
+function AccordionArrayPreview({
+  rows, size, summary, emptyCopy, renderSummary,
+}: {
+  rows: ReturnType<typeof useArrayRows>["rows"];
+  size: RenderContext["size"];
+  summary: string | undefined;
+  emptyCopy: string | undefined;
+  renderSummary: (row: { item: unknown; index: number; open: boolean }) => ReactNode;
+}) {
+  return (
+    <div className="min-w-0 space-y-1">
+      {summary !== undefined && <div className="text-xs text-muted-foreground">{summary}</div>}
+      {rows.map(({ item, key }, index) => (
+        <div
+          key={key}
+          className={cn(
+            "flex min-w-0 flex-wrap items-center gap-2 rounded px-2 py-1 even:bg-muted/40",
+            controlMinHeightClass[size],
+          )}
+        >
+          {renderSummary({ item, index, open: false })}
+        </div>
+      ))}
+      {rows.length === 0 && emptyCopy && <p className="text-xs text-muted-foreground">{emptyCopy}</p>}
+    </div>
+  );
+}
+
+function accordionItemContext({ field, ctx, readOnly }: {
+  field: FieldControl;
+  ctx: RenderContext;
+  readOnly: boolean;
+}): RenderContext {
+  // The array's help mode governs its whole subtree. Without this the fields
+  // inside an expanded row keep the form-level default, so an accordion that
+  // resolved to "hover" would still stack a two-line paragraph under every
+  // control — the exact height the summary rows exist to reclaim.
+  return {
+    ...ctx,
+    readOnly,
+    depth: ctx.depth + 1,
+    ...(field.preserveItemFieldOrder ? { sortMode: "schema" } : {}),
+    ...(field.helpDisplay
+      ? { layout: { ...ctx.layout, help: field.helpDisplay } }
+      : {}),
+  };
 }

@@ -558,11 +558,12 @@ export function renderObjectFields(
   const compactArrays = isBuiltInFormLayout(ctx.layout.mode) && ctx.layout.mode !== "properties" && arrayEntries.length > (addMenu ? 0 : 3);
   const rowDisplay = schema["x-object-display"] === "row" && ctx.layout.mode !== "properties";
   const exclusive = exclusiveKeys(schema)?.filter((key) => !hidden.has(key) && entries.some(([entry]) => entry === key));
-  const exclusiveAt = exclusive && exclusive.length > 1 ? entries.find(([key]) => exclusive.includes(key))?.[0] : undefined;
+  const exclusiveSet = new Set(exclusive);
+  const exclusiveAt = exclusiveSet.size > 1 ? entries.find(([key]) => exclusiveSet.has(key))?.[0] : undefined;
   const isRevealed = (key: string) => ctx.revealedLists.paths.has(appendInstancePath(ctx.instancePath, key));
   const rows = entries.flatMap(([key, prop]): ReactNode[] => {
     if (hidden.has(key)) return [];
-    if (exclusive && exclusiveAt !== undefined && exclusive.includes(key)) {
+    if (exclusive && exclusiveAt !== undefined && exclusiveSet.has(key)) {
       if (key !== exclusiveAt) return [];
       // The keys' one row sits where the first of them is ordered, as the chosen key's control.
       const chosen = exclusive.find((candidate) => value[candidate] !== undefined) ?? exclusive[0]!;

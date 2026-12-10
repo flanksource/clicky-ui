@@ -71,6 +71,7 @@ describe("nested field filtering", () => {
     expect(screen.getByRole("textbox", { name: "Status" })).toBeVisible();
     fireEvent.change(filter, { target: { value: "" } });
     expect(screen.getByRole("button", { name: "Expand Policy" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Expand Policy" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("textbox", { name: "Status" })).not.toBeInTheDocument();
   });
 

@@ -890,16 +890,10 @@ function OverflowFiltersMenu({
     () => filters.map((filter) => filter.key).join("\u0000"),
     [filters],
   );
+  const previousFilterKeys = useRef(hiddenFilterKeys);
   // Re-stage from the live filters on every open/close so an un-applied edit is
   // discarded, preserving the prior close behaviour.
-  const {
-    refs,
-    floatingStyles,
-    context,
-    floatingZ,
-    getReferenceProps,
-    getFloatingProps,
-  } = useAnchoredPopup(
+  const popup = useAnchoredPopup(
     open && !mobilePage,
     (next) => {
       setStagedValues(createFilterValueMap(filters));
@@ -913,12 +907,13 @@ function OverflowFiltersMenu({
   }, [filters]);
   // Merge floating-ui's reference ref with the caller's triggerRef (the parent
   // measures the trigger width through it for overflow layout).
-  const setTriggerRef = useMergeRefs([refs.setReference, triggerRef]);
+  const setTriggerRef = useMergeRefs([popup.refs.setReference, triggerRef]);
 
   useEffect(() => {
-    if (!open) return;
-    setStagedValues(createFilterValueMap(filters));
-  }, [hiddenFilterKeys, open]);
+    if (previousFilterKeys.current === hiddenFilterKeys) return;
+    previousFilterKeys.current = hiddenFilterKeys;
+    if (open) setStagedValues(createFilterValueMap(filters));
+  }, [filters, hiddenFilterKeys, open]);
 
   const stagedFilters = filters.map((filter) =>
     filterWithStagedValue(
@@ -979,7 +974,7 @@ function OverflowFiltersMenu({
           "h-8 min-w-0 gap-1.5 px-2 text-xs font-normal max-md:h-9",
           activeHidden > 0 && "border-primary/40 text-primary",
         )}
-        {...getReferenceProps()}
+        {...popup.getReferenceProps()}
         aria-expanded={open}
       >
         <Icon icon={UiFilter} className="text-[14px]" />
@@ -1005,42 +1000,66 @@ function OverflowFiltersMenu({
       )}
 
       {!mobilePage && open && (
-        <FloatingPortal>
-          <FloatingFocusManager context={context} modal={false}>
-            <div
-              ref={refs.setFloating}
-              role="dialog"
-              aria-label="Overflow filters"
-              style={{ ...floatingStyles, zIndex: floatingZ }}
-              className="flex max-h-[min(34rem,calc(100vh-2rem))] w-[min(34rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-lg shadow-black/10"
-              {...getFloatingProps()}
-            >
-              <div className="mb-2 flex items-center justify-between gap-2 px-1">
-                <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Filters
-                </div>
-                <div className="flex items-center gap-1">
-                  {clearAll}
-                  <button
-                    type="button"
-                    aria-label="Close overflow filters"
-                    title="Close"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:outline-none"
-                    onClick={closeOverflowMenu}
-                  >
-                    <Icon icon={UiClose} className="text-sm" />
-                  </button>
-                </div>
-              </div>
-              <OverflowFilterRows filters={stagedFilters} />
-              <div className="mt-3">{actions}</div>
+        <AnchoredFilterDialog
+          popup={popup}
+          label="Overflow filters"
+          className="flex max-h-[min(34rem,calc(100vh-2rem))] w-[min(34rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-lg shadow-black/10"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2 px-1">
+            <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+              Filters
             </div>
-          </FloatingFocusManager>
-        </FloatingPortal>
+            <div className="flex items-center gap-1">
+              {clearAll}
+              <button
+                type="button"
+                aria-label="Close overflow filters"
+                title="Close"
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:outline-none"
+                onClick={closeOverflowMenu}
+              >
+                <Icon icon={UiClose} className="text-sm" />
+              </button>
+            </div>
+          </div>
+          <OverflowFilterRows filters={stagedFilters} />
+          <div className="mt-3">{actions}</div>
+        </AnchoredFilterDialog>
       )}
     </div>
   );
 }
+
+function AnchoredFilterDialog({
+  popup,
+  label,
+  className,
+  children,
+}: {
+  popup: ReturnType<typeof useAnchoredPopup>;
+  label: string;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <FloatingPortal>
+      <FloatingFocusManager context={popup.context} modal={false}>
+        <dialog
+          open
+          ref={popup.refs.setFloating}
+          aria-label={label}
+          style={{ ...popup.floatingStyles, zIndex: popup.floatingZ }}
+          className={cn("inset-auto m-0", className)}
+          {...popup.getFloatingProps()}
+        >
+          {children}
+        </dialog>
+      </FloatingFocusManager>
+    </FloatingPortal>
+  );
+}
+
+const overflowFilterContext = { autoSubmit: false, compact: false };
 
 function OverflowFilterRows({
   filters,
@@ -1079,9 +1098,7 @@ function OverflowFilterRows({
               =
             </span>
             <div className="min-w-0 overflow-visible">
-              <FilterBarContext.Provider
-                value={{ autoSubmit: false, compact: false }}
-              >
+              <FilterBarContext.Provider value={overflowFilterContext}>
                 <FilterBarKeyValueControl filter={filter} />
               </FilterBarContext.Provider>
             </div>
@@ -1797,21 +1814,7 @@ function NumberFilterField({
   const [draft, setDraft] = useDebouncedNumberDraft(filter.value, (next) =>
     applyBoundedFilterValue(filter, next),
   );
-  const sliderMin = clampNumber(
-    parseFilterNumber(draft.min) ?? bounds.min,
-    bounds.min,
-    bounds.max,
-  );
-  const sliderMax = clampNumber(
-    parseFilterNumber(draft.max) ?? bounds.max,
-    bounds.min,
-    bounds.max,
-  );
-  const activeMin = Math.min(sliderMin, sliderMax);
-  const activeMax = Math.max(sliderMin, sliderMax);
   const summary = summarizeNumberFilter(filter, bounds, draft);
-  const showSlider =
-    filter.domainMin !== undefined && filter.domainMax !== undefined;
 
   return (
     <div
@@ -1851,75 +1854,13 @@ function NumberFilterField({
       </Button>
 
       {open && (
-        <FloatingPortal>
-          <FloatingFocusManager context={popup.context} modal={false}>
-            <div
-              ref={popup.refs.setFloating}
-              role="dialog"
-              aria-label={filter.label}
-              style={{ ...popup.floatingStyles, zIndex: popup.floatingZ }}
-              className="min-w-[18rem] max-w-[22rem] rounded-md border border-border bg-popover p-3 text-popover-foreground shadow-lg shadow-black/5"
-              {...popup.getFloatingProps()}
-            >
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  {filter.label}
-                </div>
-                <button
-                  type="button"
-                  className="text-[10px] text-primary disabled:text-muted-foreground"
-                  onClick={() => {
-                    setDraft({});
-                    applyBoundedFilterValue(filter, {});
-                  }}
-                  disabled={
-                    !String(draft.min ?? "").trim() &&
-                    !String(draft.max ?? "").trim()
-                  }
-                >
-                  Clear all
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                {showSlider && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span>{formatNumberValue(bounds.min, filter)}</span>
-                      <span>{formatNumberValue(bounds.max, filter)}</span>
-                    </div>
-                    <div className="relative h-6">
-                      <RangeSlider
-                        min={bounds.min}
-                        max={bounds.max}
-                        step={bounds.step}
-                        value={[activeMin, activeMax]}
-                        ariaLabelMin={`${filter.label} minimum slider`}
-                        ariaLabelMax={`${filter.label} maximum slider`}
-                        onChange={([nextMin, nextMax]) =>
-                          setDraft(
-                            numberFilterValueFromSlider(
-                              [nextMin, nextMax],
-                              bounds,
-                              filter,
-                            ),
-                          )
-                        }
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <NumberFilterInputs
-                  filter={filter}
-                  value={draft}
-                  onChange={setDraft}
-                  bounds={bounds}
-                />
-              </div>
-            </div>
-          </FloatingFocusManager>
-        </FloatingPortal>
+        <AnchoredFilterDialog
+          popup={popup}
+          label={filter.label}
+          className="min-w-[18rem] max-w-[22rem] rounded-md border border-border bg-popover p-3 text-popover-foreground shadow-lg shadow-black/5"
+        >
+          <NumberFilterControls filter={filter} draft={draft} setDraft={setDraft} bounds={bounds} />
+        </AnchoredFilterDialog>
       )}
     </div>
   );
@@ -1936,6 +1877,42 @@ function NumberFilterPanel({
   const [draft, setDraft] = useDebouncedNumberDraft(filter.value, (next) =>
     applyBoundedFilterValue(filter, next),
   );
+  const embedded = chrome === "embedded";
+
+  return (
+    <div
+      data-filter-panel-chrome={chrome}
+      className={cn(
+        "min-w-[18rem] max-w-[22rem] text-popover-foreground",
+        embedded
+          ? "p-0"
+          : "rounded-md border border-border bg-popover p-3 shadow-sm shadow-black/5",
+      )}
+    >
+      <NumberFilterControls
+        filter={filter}
+        draft={draft}
+        setDraft={setDraft}
+        bounds={bounds}
+        showHeading={!embedded}
+      />
+    </div>
+  );
+}
+
+function NumberFilterControls({
+  filter,
+  draft,
+  setDraft,
+  bounds,
+  showHeading = true,
+}: {
+  filter: FilterBarBoundedFilter;
+  draft: FilterBarNumberValue;
+  setDraft: (value: FilterBarNumberValue) => void;
+  bounds: NumberFilterBounds;
+  showHeading?: boolean;
+}) {
   const sliderMin = clampNumber(
     parseFilterNumber(draft.min) ?? bounds.min,
     bounds.min,
@@ -1948,21 +1925,12 @@ function NumberFilterPanel({
   );
   const activeMin = Math.min(sliderMin, sliderMax);
   const activeMax = Math.max(sliderMin, sliderMax);
-  const embedded = chrome === "embedded";
   const showSlider =
     filter.domainMin !== undefined && filter.domainMax !== undefined;
 
   return (
-    <div
-      data-filter-panel-chrome={chrome}
-      className={cn(
-        "min-w-[18rem] max-w-[22rem] text-popover-foreground",
-        embedded
-          ? "p-0"
-          : "rounded-md border border-border bg-popover p-3 shadow-sm shadow-black/5",
-      )}
-    >
-      {!embedded && (
+    <>
+      {showHeading && (
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
             {filter.label}
@@ -2019,7 +1987,7 @@ function NumberFilterPanel({
           bounds={bounds}
         />
       </div>
-    </div>
+    </>
   );
 }
 
@@ -2073,6 +2041,7 @@ function NumberFilterEdge({
     ? (value.minOperator ?? ">=")
     : (value.maxOperator ?? "<=");
   const operand = minimum ? (value.min ?? "") : (value.max ?? "");
+  const placeholder = minimum ? filter.minPlaceholder : filter.maxPlaceholder;
   const duration =
     filter.kind === "duration" ? (value as FilterBarDurationValue) : undefined;
   const unit = minimum ? duration?.minUnit : duration?.maxUnit;
@@ -2120,14 +2089,7 @@ function NumberFilterEdge({
         step={bounds.step}
         aria-label={`${filter.label} ${label}`}
         className="h-8 min-w-0 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        {...((minimum ? filter.minPlaceholder : filter.maxPlaceholder) !==
-        undefined
-          ? {
-              placeholder: minimum
-                ? filter.minPlaceholder
-                : filter.maxPlaceholder,
-            }
-          : {})}
+        placeholder={placeholder}
         value={operand}
         disabled={filter.disabled}
         onChange={(event) => setOperand(event.target.value)}
@@ -2214,208 +2176,14 @@ function NestedMultiFilterPanel({
     filter.value,
     filter.onChange,
   );
-  const groups = filter.groups;
-  const embedded = chrome === "embedded";
-  const activeGroupData = useMemo(
-    () =>
-      groups.find((group) => group.groupKey === activeGroup) ??
-      groups[0] ??
-      null,
-    [groups, activeGroup],
+  const controls = (
+    <NestedMultiControls {...{ filter, chrome, activeGroup, setActiveGroup, draft, setDraft }} />
   );
-
-  const selectedByGroup = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const group of groups) {
-      let n = 0;
-      for (const option of group.options) {
-        if (draft[option.value]) n += 1;
-      }
-      counts[group.groupKey] = n;
-    }
-    return counts;
-  }, [groups, draft]);
-
-  const sortedGroups = useMemo(() => {
-    const selected: typeof groups = [];
-    const rest: typeof groups = [];
-    for (const group of groups) {
-      if ((selectedByGroup[group.groupKey] ?? 0) > 0) selected.push(group);
-      else rest.push(group);
-    }
-    return [...selected, ...rest];
-  }, [groups, selectedByGroup]);
-
-  const clearGroup = (groupKey: string) => {
-    const group = groups.find((g) => g.groupKey === groupKey);
-    if (!group) return;
-    const next = { ...draft };
-    for (const option of group.options) {
-      delete next[option.value];
-    }
-    setDraft(next);
-  };
-
+  if (chrome === "embedded") return controls;
   return (
-    <div role="dialog" className="flex">
-      <div
-        data-filter-panel-chrome={chrome}
-        className={cn(
-          "min-w-[14rem] max-w-[16rem] text-popover-foreground",
-          embedded
-            ? "p-0"
-            : "rounded-md border border-border bg-popover p-2 shadow-sm shadow-black/5",
-        )}
-      >
-        {!embedded && (
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-              {filter.label}
-            </div>
-            <button
-              type="button"
-              className="text-[10px] text-primary disabled:text-muted-foreground"
-              onClick={() => setDraft({})}
-              disabled={Object.keys(draft).length === 0}
-            >
-              Clear all
-            </button>
-          </div>
-        )}
-
-        <div className="max-h-72 space-y-0.5 overflow-auto">
-          {sortedGroups.map((group) => {
-            const selected = selectedByGroup[group.groupKey] ?? 0;
-            const isActive = group.groupKey === activeGroup;
-            return (
-              <div
-                key={group.groupKey}
-                role="button"
-                tabIndex={0}
-                onMouseEnter={() => setActiveGroup(group.groupKey)}
-                onFocus={() => setActiveGroup(group.groupKey)}
-                onClick={() => setActiveGroup(group.groupKey)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" ||
-                    event.key === " " ||
-                    event.key === "ArrowRight"
-                  ) {
-                    event.preventDefault();
-                    setActiveGroup(group.groupKey);
-                  }
-                }}
-                className={cn(
-                  "flex cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-sm",
-                  "hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none",
-                  isActive && "bg-accent/60",
-                )}
-              >
-                <span className="min-w-0 flex-1 truncate">
-                  {group.label ?? group.groupKey}
-                </span>
-                {selected > 0 && (
-                  <span className="rounded-full bg-primary/15 px-1.5 text-[10px] font-medium text-primary">
-                    {selected}/{group.options.length}
-                  </span>
-                )}
-                <Icon
-                  icon={UiChevronRight}
-                  className="shrink-0 text-muted-foreground"
-                />
-              </div>
-            );
-          })}
-          {groups.length === 0 && (
-            <div className="px-2 py-3 text-sm text-muted-foreground">
-              No groups
-            </div>
-          )}
-        </div>
-      </div>
-
-      {activeGroupData && (
-        <div
-          onMouseEnter={() => setActiveGroup(activeGroupData.groupKey)}
-          className="ml-1.5 min-w-[16rem] max-w-[20rem] rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-sm shadow-black/5"
-        >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-              {activeGroupData.label ?? activeGroupData.groupKey}
-            </div>
-            <button
-              type="button"
-              className="text-[10px] text-primary disabled:text-muted-foreground"
-              onClick={() => clearGroup(activeGroupData.groupKey)}
-              disabled={(selectedByGroup[activeGroupData.groupKey] ?? 0) === 0}
-            >
-              Clear
-            </button>
-          </div>
-
-          <div className="max-h-72 space-y-0.5 overflow-auto">
-            {activeGroupData.options.map((option) => {
-              const mode = draft[option.value] ?? "neutral";
-              const title = option.title ?? multiSelectOptionText(option);
-              return (
-                <div
-                  key={option.value}
-                  role="button"
-                  tabIndex={0}
-                  data-filter-option={option.value}
-                  className="rounded-md px-1.5 py-0.5 hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none"
-                  onClick={() =>
-                    setDraft(
-                      updateMultiFilterValue(
-                        draft,
-                        option.value,
-                        nextFilterMode(mode),
-                      ),
-                    )
-                  }
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      setDraft(
-                        updateMultiFilterValue(
-                          draft,
-                          option.value,
-                          nextFilterMode(mode),
-                        ),
-                      );
-                    } else if (event.key === "ArrowLeft") {
-                      event.preventDefault();
-                      setActiveGroup(null);
-                    }
-                  }}
-                >
-                  <FilterPill
-                    className="w-full justify-between"
-                    label={renderNestedOptionLabel(
-                      option,
-                      activeGroupData.groupKey,
-                    )}
-                    mode={mode}
-                    title={title}
-                    togglePosition="right"
-                    onModeChange={(next) =>
-                      setDraft(
-                        updateMultiFilterValue(draft, option.value, next),
-                      )
-                    }
-                  />
-                </div>
-              );
-            })}
-            {activeGroupData.options.length === 0 && (
-              <div className="px-2 py-3 text-sm text-muted-foreground">
-                No values
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
+    <dialog open aria-label={filter.label} className="relative inset-auto m-0 w-fit bg-transparent p-0">
+      {controls}
+    </dialog>
   );
 }
 
@@ -2439,48 +2207,6 @@ function NestedMultiFilterField({
   });
 
   const summary = summarizeMultiFilter(filter.label, draft);
-  const groups = filter.groups;
-  const activeGroupData = useMemo(
-    () => groups.find((group) => group.groupKey === activeGroup) ?? null,
-    [groups, activeGroup],
-  );
-
-  // Selected count per group, used in the outer list.
-  const selectedByGroup = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const group of groups) {
-      let n = 0;
-      for (const option of group.options) {
-        if (draft[option.value]) n += 1;
-      }
-      counts[group.groupKey] = n;
-    }
-    return counts;
-  }, [groups, draft]);
-
-  // Groups with active selections sort to the top so the user always sees
-  // what's filtered without scrolling. Within each partition, the original
-  // order from the consumer is preserved.
-  const sortedGroups = useMemo(() => {
-    const selected: typeof groups = [];
-    const rest: typeof groups = [];
-    for (const group of groups) {
-      if ((selectedByGroup[group.groupKey] ?? 0) > 0) selected.push(group);
-      else rest.push(group);
-    }
-    return [...selected, ...rest];
-  }, [groups, selectedByGroup]);
-
-  const clearGroup = (groupKey: string) => {
-    const group = groups.find((g) => g.groupKey === groupKey);
-    if (!group) return;
-    const next = { ...draft };
-    for (const option of group.options) {
-      delete next[option.value];
-    }
-    setDraft(next);
-  };
-
   return (
     <div
       title={filter.description}
@@ -2515,175 +2241,217 @@ function NestedMultiFilterField({
       </Button>
 
       {open && (
-        <FloatingPortal>
-          <FloatingFocusManager context={popup.context} modal={false}>
-            <div
-              ref={popup.refs.setFloating}
-              role="dialog"
-              aria-label={filter.label}
-              style={{ ...popup.floatingStyles, zIndex: popup.floatingZ }}
-              className="flex"
-              {...popup.getFloatingProps()}
-            >
-              <div className="min-w-[14rem] max-w-[16rem] rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-lg shadow-black/5">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    {filter.label}
-                  </div>
-                  <button
-                    type="button"
-                    className="text-[10px] text-primary disabled:text-muted-foreground"
-                    onClick={() => setDraft({})}
-                    disabled={Object.keys(draft).length === 0}
-                  >
-                    Clear all
-                  </button>
-                </div>
+        <AnchoredFilterDialog popup={popup} label={filter.label} className="bg-transparent p-0">
+          <NestedMultiControls
+            {...{ filter, activeGroup, setActiveGroup, draft, setDraft }}
+            chrome="popover"
+          />
+        </AnchoredFilterDialog>
+      )}
+    </div>
+  );
+}
 
-                <div className="max-h-72 space-y-0.5 overflow-auto">
-                  {sortedGroups.map((group) => {
-                    const selected = selectedByGroup[group.groupKey] ?? 0;
-                    const isActive = group.groupKey === activeGroup;
-                    return (
-                      <div
-                        key={group.groupKey}
-                        role="button"
-                        tabIndex={0}
-                        onMouseEnter={() => setActiveGroup(group.groupKey)}
-                        onFocus={() => setActiveGroup(group.groupKey)}
-                        onClick={() => setActiveGroup(group.groupKey)}
-                        onKeyDown={(event) => {
-                          if (
-                            event.key === "Enter" ||
-                            event.key === " " ||
-                            event.key === "ArrowRight"
-                          ) {
-                            event.preventDefault();
-                            setActiveGroup(group.groupKey);
-                          }
-                        }}
-                        className={cn(
-                          "flex cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-sm",
-                          "hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none",
-                          isActive && "bg-accent/60",
-                        )}
-                      >
-                        <span className="min-w-0 flex-1 truncate">
-                          {group.label ?? group.groupKey}
-                        </span>
-                        {selected > 0 && (
-                          <span className="rounded-full bg-primary/15 px-1.5 text-[10px] font-medium text-primary">
-                            {selected}/{group.options.length}
-                          </span>
-                        )}
-                        <Icon
-                          icon={UiChevronRight}
-                          className="shrink-0 text-muted-foreground"
-                        />
-                      </div>
-                    );
-                  })}
-                  {groups.length === 0 && (
-                    <div className="px-2 py-3 text-sm text-muted-foreground">
-                      No groups
-                    </div>
-                  )}
-                </div>
-              </div>
+function NestedMultiControls({
+  filter, chrome, activeGroup, setActiveGroup, draft, setDraft,
+}: {
+  filter: FilterBarNestedMultiFilter;
+  chrome: FilterBarFilterPanelChrome | "popover";
+  activeGroup: string | null;
+  setActiveGroup: (group: string | null) => void;
+  draft: FilterBarNestedMultiFilter["value"];
+  setDraft: (value: FilterBarNestedMultiFilter["value"]) => void;
+}) {
+  const groups = filter.groups;
+  const embedded = chrome === "embedded";
+  const activeGroupData = useMemo(
+    () =>
+      groups.find((group) => group.groupKey === activeGroup) ??
+      (chrome === "popover" ? undefined : groups[0]) ??
+      null,
+    [groups, activeGroup, chrome],
+  );
 
-              {activeGroupData && (
-                <div
-                  onMouseEnter={() => setActiveGroup(activeGroupData.groupKey)}
-                  className="ml-1.5 min-w-[16rem] max-w-[20rem] rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-lg shadow-black/5"
-                >
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                      {activeGroupData.label ?? activeGroupData.groupKey}
-                    </div>
-                    <button
-                      type="button"
-                      className="text-[10px] text-primary disabled:text-muted-foreground"
-                      onClick={() => clearGroup(activeGroupData.groupKey)}
-                      disabled={
-                        (selectedByGroup[activeGroupData.groupKey] ?? 0) === 0
-                      }
-                    >
-                      Clear
-                    </button>
-                  </div>
+  const selectedByGroup = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const group of groups) {
+      let n = 0;
+      for (const option of group.options) {
+        if (draft[option.value]) n += 1;
+      }
+      counts[group.groupKey] = n;
+    }
+    return counts;
+  }, [groups, draft]);
 
-                  <div className="max-h-72 space-y-0.5 overflow-auto">
-                    {activeGroupData.options.map((option) => {
-                      const mode = draft[option.value] ?? "neutral";
-                      const title =
-                        option.title ?? multiSelectOptionText(option);
-                      return (
-                        <div
-                          key={option.value}
-                          role="button"
-                          tabIndex={0}
-                          data-filter-option={option.value}
-                          className="rounded-md px-1.5 py-0.5 hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none"
-                          onClick={() =>
-                            setDraft(
-                              updateMultiFilterValue(
-                                draft,
-                                option.value,
-                                nextFilterMode(mode),
-                              ),
-                            )
-                          }
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                              event.preventDefault();
-                              setDraft(
-                                updateMultiFilterValue(
-                                  draft,
-                                  option.value,
-                                  nextFilterMode(mode),
-                                ),
-                              );
-                            } else if (event.key === "ArrowLeft") {
-                              event.preventDefault();
-                              setActiveGroup(null);
-                            }
-                          }}
-                        >
-                          <FilterPill
-                            className="w-full justify-between"
-                            // Show only the value side here — the key is already
-                            // implied by the parent group panel.
-                            label={renderNestedOptionLabel(
-                              option,
-                              activeGroupData.groupKey,
-                            )}
-                            mode={mode}
-                            title={title}
-                            togglePosition="right"
-                            onModeChange={(next) =>
-                              setDraft(
-                                updateMultiFilterValue(
-                                  draft,
-                                  option.value,
-                                  next,
-                                ),
-                              )
-                            }
-                          />
-                        </div>
-                      );
-                    })}
-                    {activeGroupData.options.length === 0 && (
-                      <div className="px-2 py-3 text-sm text-muted-foreground">
-                        No values
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
+  const sortedGroups = useMemo(() => {
+    const selected: typeof groups = [];
+    const rest: typeof groups = [];
+    for (const group of groups) {
+      if ((selectedByGroup[group.groupKey] ?? 0) > 0) selected.push(group);
+      else rest.push(group);
+    }
+    return [...selected, ...rest];
+  }, [groups, selectedByGroup]);
+
+  const clearGroup = (groupKey: string) => {
+    const group = groups.find((g) => g.groupKey === groupKey);
+    if (!group) return;
+    const next = { ...draft };
+    for (const option of group.options) {
+      delete next[option.value];
+    }
+    setDraft(next);
+  };
+
+  return (
+    <div className="flex">
+      <div
+        data-filter-panel-chrome={chrome === "popover" ? undefined : chrome}
+        className={cn(
+          "min-w-[14rem] max-w-[16rem] text-popover-foreground",
+          embedded
+            ? "p-0"
+            : "rounded-md border border-border bg-popover p-2 shadow-black/5",
+          chrome === "popover" ? "shadow-lg" : !embedded && "shadow-sm",
+        )}
+      >
+        {!embedded && (
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+              {filter.label}
             </div>
-          </FloatingFocusManager>
-        </FloatingPortal>
+            <button
+              type="button"
+              className="text-[10px] text-primary disabled:text-muted-foreground"
+              onClick={() => setDraft({})}
+              disabled={Object.keys(draft).length === 0}
+            >
+              Clear all
+            </button>
+          </div>
+        )}
+
+        <div className="max-h-72 space-y-0.5 overflow-auto">
+          {sortedGroups.map((group) => {
+            const selected = selectedByGroup[group.groupKey] ?? 0;
+            const isActive = group.groupKey === activeGroup;
+            return (
+              <button
+                type="button"
+                key={group.groupKey}
+                onMouseEnter={() => setActiveGroup(group.groupKey)}
+                onFocus={() => setActiveGroup(group.groupKey)}
+                onClick={() => setActiveGroup(group.groupKey)}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowRight") {
+                    event.preventDefault();
+                    setActiveGroup(group.groupKey);
+                  }
+                }}
+                className={cn(
+                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-left text-sm",
+                  "hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none",
+                  isActive && "bg-accent/60",
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate">
+                  {group.label ?? group.groupKey}
+                </span>
+                {selected > 0 && (
+                  <span className="rounded-full bg-primary/15 px-1.5 text-[10px] font-medium text-primary">
+                    {selected}/{group.options.length}
+                  </span>
+                )}
+                <Icon
+                  icon={UiChevronRight}
+                  className="shrink-0 text-muted-foreground"
+                />
+              </button>
+            );
+          })}
+          {groups.length === 0 && (
+            <div className="px-2 py-3 text-sm text-muted-foreground">
+              No groups
+            </div>
+          )}
+        </div>
+      </div>
+
+      {activeGroupData && (
+        <div
+          onMouseEnter={() => setActiveGroup(activeGroupData.groupKey)}
+          className={cn(
+            "ml-1.5 min-w-[16rem] max-w-[20rem] rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-black/5",
+            chrome === "popover" ? "shadow-lg" : "shadow-sm",
+          )}
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+              {activeGroupData.label ?? activeGroupData.groupKey}
+            </div>
+            <button
+              type="button"
+              className="text-[10px] text-primary disabled:text-muted-foreground"
+              onClick={() => clearGroup(activeGroupData.groupKey)}
+              disabled={(selectedByGroup[activeGroupData.groupKey] ?? 0) === 0}
+            >
+              Clear
+            </button>
+          </div>
+
+          <div className="max-h-72 space-y-0.5 overflow-auto">
+            {activeGroupData.options.map((option) => {
+              const mode = draft[option.value] ?? "neutral";
+              const title = option.title ?? multiSelectOptionText(option);
+              return (
+                <button
+                  type="button"
+                  key={option.value}
+                  data-filter-option={option.value}
+                  className="block w-full rounded-md px-1.5 py-0.5 text-left hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none"
+                  onClick={() =>
+                    setDraft(
+                      updateMultiFilterValue(
+                        draft,
+                        option.value,
+                        nextFilterMode(mode),
+                      ),
+                    )
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key === "ArrowLeft") {
+                      event.preventDefault();
+                      setActiveGroup(null);
+                    }
+                  }}
+                >
+                  <FilterPill
+                    interactive={false}
+                    className="w-full justify-between"
+                    label={renderNestedOptionLabel(
+                      option,
+                      activeGroupData.groupKey,
+                    )}
+                    mode={mode}
+                    title={title}
+                    togglePosition="right"
+                    onModeChange={(next) =>
+                      setDraft(
+                        updateMultiFilterValue(draft, option.value, next),
+                      )
+                    }
+                  />
+                </button>
+              );
+            })}
+            {activeGroupData.options.length === 0 && (
+              <div className="px-2 py-3 text-sm text-muted-foreground">
+                No values
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );
@@ -2835,23 +2603,25 @@ function useDebouncedNumberDraft(
   const { autoSubmit } = useContext(FilterBarContext);
   const [draft, setDraft] = useState(value);
   const latestOnChange = useRef(onChange);
+  const lastValue = useRef(value);
+  const skipDraftChange = useRef(false);
 
   useEffect(() => {
     latestOnChange.current = onChange;
   }, [onChange]);
 
   useEffect(() => {
+    if (sameNumberFilterValue(lastValue.current, value)) return;
+    lastValue.current = value;
+    skipDraftChange.current = true;
     setDraft(value);
-  }, [
-    value.max,
-    value.maxOperator,
-    (value as FilterBarDurationValue).maxUnit,
-    value.min,
-    value.minOperator,
-    (value as FilterBarDurationValue).minUnit,
-  ]);
+  }, [value]);
 
   useEffect(() => {
+    if (skipDraftChange.current) {
+      skipDraftChange.current = false;
+      return;
+    }
     if (sameNumberFilterValue(draft, value)) return;
 
     if (!autoSubmit) {
