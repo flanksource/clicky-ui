@@ -30,6 +30,7 @@ export function ResultView({
   const single = (
     <ResultPanel
       response={evaluator.response}
+      request={evaluator.evaluatedRequest}
       pending={evaluator.pending}
       stale={evaluator.stale}
       onRun={evaluator.run}

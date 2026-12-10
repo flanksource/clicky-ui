@@ -5,7 +5,7 @@ import { UiArrowRight, UiWarningTriangle } from "../../../icons";
 import type { EvalResponse, PlaygroundSample, ResultExpectation } from "../api.ts";
 import { RUN_SHORTCUT_LABEL } from "../runShortcut";
 import { classifySample, nextFailure, resultTypes, tallySamples, type SampleOutcome } from "../sampleOutcome.ts";
-import type { SampleRuns } from "../useSampleRuns.ts";
+import type { SampleResult, SampleRuns } from "../useSampleRuns.ts";
 import { ExpectationStrip } from "./ExpectationStrip.tsx";
 import { ResultError, ResultValue, StaleButton } from "./ResultPanel.tsx";
 
@@ -34,8 +34,8 @@ const DOT: Record<SampleOutcome, string> = {
 export function SamplesPanel({ samples, runs, expectation, onUseInput }: SamplesPanelProps) {
   const [focused, setFocused] = useState(0);
   const classified = samples.map((sample) => {
-    const response = runs.results.find((entry) => entry.sample.id === sample.id)?.response;
-    return { sample, response, ...(response ? classifySample(response, expectation?.validate) : {}) };
+    const result = runs.results.find((entry) => entry.sample.id === sample.id);
+    return { sample, result, ...(result ? classifySample(result.response, expectation?.validate) : {}) };
   });
   const outcomes = classified.map((entry) => entry.outcome);
   const ran = classified.flatMap((entry) => (entry.outcome ? [entry.outcome] : []));
@@ -99,7 +99,7 @@ export function SamplesPanel({ samples, runs, expectation, onUseInput }: Samples
               />
               <span className="w-20 shrink-0 truncate font-medium">{entry.sample.label}</span>
               <code className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
-                {entry.response ? preview(entry.response) : runs.pending ? "…" : "not run"}
+                {entry.result ? preview(entry.result.response) : runs.pending ? "…" : "not run"}
               </code>
               {entry.issues?.[0] ? (
                 <span
@@ -126,7 +126,7 @@ export function SamplesPanel({ samples, runs, expectation, onUseInput }: Samples
       ) : current ? (
         <FocusedSample
           label={current.sample.label}
-          response={current.response}
+          result={current.result}
           expectation={expectation}
           stale={outdated}
           onUseInput={() => onUseInput(current.sample.input)}
@@ -163,17 +163,18 @@ function Tally({ tally }: { tally: Record<SampleOutcome, number> }) {
 
 function FocusedSample({
   label,
-  response,
+  result,
   expectation,
   stale,
   onUseInput,
 }: {
   label: string;
-  response: EvalResponse | undefined;
+  result: SampleResult | undefined;
   expectation: ResultExpectation | undefined;
   stale: boolean;
   onUseInput: () => void;
 }) {
+  const response = result?.response;
   return (
     <section aria-label={`${label} result`} className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-center gap-2 px-4 py-2 text-xs">
@@ -192,7 +193,7 @@ function FocusedSample({
         {!response ? (
           <p className="text-sm text-muted-foreground">Evaluating…</p>
         ) : response.error ? (
-          <ResultError error={response.error} />
+          <ResultError error={response.error} request={result?.request ?? null} />
         ) : (
           <ResultValue response={response} />
         )}

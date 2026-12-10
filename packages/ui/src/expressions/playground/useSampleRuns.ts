@@ -12,6 +12,7 @@ export interface SampleRunsPayload {
 
 export interface SampleResult {
   sample: PlaygroundSample;
+  request: EvalRequest;
   response: EvalResponse;
 }
 
@@ -83,7 +84,7 @@ export function useSampleRuns(
           response = { result: "", durationMs: 0, error: { message: String(cause) } };
         }
         if (controller.signal.aborted) return;
-        collected.push({ sample, response });
+        collected.push({ sample, request, response });
         setResults([...collected]);
         setProgress({ done: index + 1, total });
       };

@@ -2,12 +2,14 @@ import { Button } from "../../../components/button";
 import { Badge } from "../../../data/Badge";
 import { CodeBlock } from "../../../data/CodeBlock";
 import { JsonView } from "../../../data/JsonView";
-import type { EvalError, EvalResponse, ResultExpectation } from "../api.ts";
+import { ErrorDetails } from "../../../data/diagnostics/ErrorDetails";
+import type { EvalError, EvalRequest, EvalResponse, ResultExpectation } from "../api.ts";
 import { RUN_SHORTCUT_LABEL } from "../runShortcut";
 import { ExpectationStrip } from "./ExpectationStrip.tsx";
 
 interface ResultPanelProps {
   response: EvalResponse | null;
+  request: EvalRequest | null;
   pending: boolean;
   /** The shown result predates the current source or input. */
   stale: boolean;
@@ -17,6 +19,7 @@ interface ResultPanelProps {
 
 export function ResultPanel({
   response,
+  request,
   pending,
   stale,
   onRun,
@@ -49,7 +52,8 @@ export function ResultPanel({
       <div className="flex h-full flex-col">
         {expected}
         <div className="p-4">
-          <ResultError error={response.error} />
+          <ResultError error={response.error} request={request} />
+          {stale && !pending ? <div className="mt-2 flex justify-end"><StaleButton onRun={onRun} /></div> : null}
         </div>
       </div>
     );
@@ -90,17 +94,19 @@ export function StaleButton({ onRun, label = "Out of date — run again" }: { on
   );
 }
 
-export function ResultError({ error }: { error: EvalError }) {
-  return (
-    <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3">
-      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-destructive">
-        {error.line
-          ? `Error at line ${error.line}, column ${error.column}`
-          : "Error"}
-      </p>
-      <CodeBlock source={error.message} bare />
-    </div>
-  );
+export function ResultError({ error, request }: { error: EvalError; request: EvalRequest | null }) {
+  return <ErrorDetails
+    announce
+    title={error.line ? `Error at line ${error.line}, column ${error.column}` : "Error"}
+    diagnostics={{
+      message: error.message,
+      context: request ? [["Language", request.language]] : [],
+      ...(request ? { details: [
+        { label: "Expression", value: request.source },
+        ...(request.input === undefined ? [] : [{ label: "Sample input", value: request.input }]),
+      ] } : {}),
+    }}
+  />;
 }
 
 /**
