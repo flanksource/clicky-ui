@@ -57,6 +57,12 @@ describe("taskSegments", () => {
   });
 });
 
+it("retains aggregate progress when only one child snapshot has arrived", () => {
+  render(<TaskProgress snapshots={RUN.slice(0, 2)} />);
+  expect(screen.getByText("1/4")).toBeInTheDocument();
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "4");
+});
+
 describe("TaskProgress", () => {
   it("renders the group, child tasks, and a progressbar reflecting counts", () => {
     render(<TaskProgress snapshots={RUN} />);

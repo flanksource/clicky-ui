@@ -2,7 +2,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -31,6 +30,7 @@ import {
   useDebouncedMultiDraft,
   type FilterBarMultiFilterMode,
 } from "./filter-bar-field-utils";
+import { useFilterBarOverflow } from "./use-filter-bar-overflow";
 import { FilterBarMenu } from "./filter-bar-menu";
 import { useAnchoredPopup } from "./filter-bar-popup";
 import {
@@ -83,9 +83,6 @@ import {
 } from "./TriStateToggle";
 import { WorkloadPicker } from "./WorkloadPicker";
 import type { WorkloadKind, WorkloadResource } from "./workload-picker-utils";
-
-const FILTER_BAR_GAP_PX = 8;
-const FILTER_BAR_OVERFLOW_TRIGGER_ESTIMATE_PX = 44;
 
 export type FilterBarSearchProps = {
   /** Search update delay in milliseconds; zero updates local filters immediately. */
@@ -543,21 +540,6 @@ export function FilterBar({
   overlay,
 }: FilterBarProps) {
   const menuVariant = variant === "menu";
-  const hasRangeControls = Boolean(timeRange || dateRange);
-  const showApply = !autoSubmit && !!onApply;
-  const allFilters = useMemo(() => {
-    const configured = filters ?? [];
-    return [
-      ...configured.filter((filter) => filter.placement !== "overflow"),
-      ...configured.filter((filter) => filter.placement === "overflow"),
-    ];
-  }, [filters]);
-  const inlineFilterLimit = allFilters.findIndex(
-    (filter) => filter.placement === "overflow",
-  );
-  const maximumInlineFilters =
-    inlineFilterLimit === -1 ? allFilters.length : inlineFilterLimit;
-  const hasForcedOverflow = maximumInlineFilters < allFilters.length;
   const mobileFilterOverflow = useMediaQuery(belowBreakpoint("md"));
   const mobilePageOverflow = useMediaQuery(belowBreakpoint("sm"));
   // A tablet viewport with a sidebar leaves the bar phone-narrow, so the range
@@ -576,152 +558,8 @@ export function FilterBar({
   // hide filters a tablet has room for behind a popover.
   const mobileCollapse =
     overflowMode === "responsive" ? mobileFilterOverflow : mobilePageOverflow;
-  const responsiveOverflow =
-    !menuVariant &&
-    allFilters.length > 0 &&
-    (overflowMode === "responsive" || mobileCollapse || hasForcedOverflow);
-  const filterListRef = useRef<HTMLDivElement>(null);
-  const overflowTriggerRef = useRef<HTMLButtonElement>(null);
-  const filterNodeRefs = useRef(new Map<string, HTMLDivElement>());
-  const filterWidthCache = useRef(new Map<string, number>());
-  const filterKeys = useMemo(
-    () =>
-      allFilters
-        .map((filter) => `${filter.key}:${filter.placement ?? "auto"}`)
-        .join("\u0000"),
-    [allFilters],
-  );
-  const [visibleFilterCount, setVisibleFilterCount] =
-    useState(maximumInlineFilters);
-
-  // Latest-value refs so measureOverflow can be a stable useCallback. Reading
-  // the current values through refs sidesteps the closure-staleness problem
-  // without putting array references in the dep list — which is what caused
-  // the "Maximum update depth exceeded" cascade (allFilters in the deps made
-  // measureOverflow change on every render → ResizeObserver effect re-ran →
-  // setVisibleFilterCount fired → repeat).
-  const allFiltersRef = useRef(allFilters);
-  const responsiveOverflowRef = useRef(responsiveOverflow);
-  const mobileCollapseRef = useRef(mobileCollapse);
-  const maximumInlineFiltersRef = useRef(maximumInlineFilters);
-  useLayoutEffect(() => {
-    allFiltersRef.current = allFilters;
-    responsiveOverflowRef.current = responsiveOverflow;
-    mobileCollapseRef.current = mobileCollapse;
-    maximumInlineFiltersRef.current = maximumInlineFilters;
-  }, [allFilters, responsiveOverflow, mobileCollapse, maximumInlineFilters]);
-
-  useLayoutEffect(() => {
-    setVisibleFilterCount(
-      responsiveOverflowRef.current && mobileCollapseRef.current
-        ? 0
-        : maximumInlineFiltersRef.current,
-    );
-  }, [filterKeys, mobileCollapse]);
-
-  const measureOverflow = useCallback(() => {
-    const current = allFiltersRef.current;
-    const maximumInline = maximumInlineFiltersRef.current;
-    if (!responsiveOverflowRef.current) {
-      setVisibleFilterCount(current.length);
-      return;
-    }
-    if (mobileCollapseRef.current) {
-      setVisibleFilterCount(0);
-      return;
-    }
-
-    const filterList = filterListRef.current;
-    if (!filterList) return;
-
-    // An unlaid-out bar (jsdom, display:none) has no row width. A laid-out row
-    // whose flex-1 list is squeezed to 0px by search and range controls means
-    // "no room", and must push every filter into the menu rather than bail.
-    const rowWidth = filterList.parentElement?.getBoundingClientRect().width ?? 0;
-    if (rowWidth <= 0) return;
-    const availableWidth = Math.floor(filterList.getBoundingClientRect().width);
-
-    const widths = current.slice(0, maximumInline).map((filter) => {
-      const node = filterNodeRefs.current.get(filter.key);
-      const measured = node?.getBoundingClientRect().width ?? 0;
-      if (measured > 0) {
-        const width = Math.ceil(measured);
-        filterWidthCache.current.set(filter.key, width);
-        return width;
-      }
-      return (
-        filterWidthCache.current.get(filter.key) ?? estimateFilterWidth(filter)
-      );
-    });
-
-    const triggerWidth = Math.ceil(
-      overflowTriggerRef.current?.getBoundingClientRect().width ??
-        FILTER_BAR_OVERFLOW_TRIGGER_ESTIMATE_PX,
-    );
-    const triggerGap = triggerWidth > 0 ? FILTER_BAR_GAP_PX : 0;
-    const allInlineWidth = sumFilterWidths(widths);
-    const forcedOverflow = maximumInline < current.length;
-    const nextVisible =
-      !forcedOverflow && allInlineWidth <= availableWidth
-        ? maximumInline
-        : calculateVisibleFilterCount(
-            widths,
-            Math.max(0, availableWidth - triggerWidth - triggerGap),
-          );
-    setVisibleFilterCount((prev) =>
-      prev === nextVisible ? prev : nextVisible,
-    );
-  }, []);
-
-  useLayoutEffect(() => {
-    measureOverflow();
-  }, [measureOverflow]);
-
-  useEffect(() => {
-    if (!responsiveOverflow) return;
-
-    const filterList = filterListRef.current;
-    const trigger = overflowTriggerRef.current;
-    const ResizeObserverCtor =
-      typeof ResizeObserver === "undefined" ? null : ResizeObserver;
-
-    if (!ResizeObserverCtor) {
-      window.addEventListener("resize", measureOverflow);
-      measureOverflow();
-      return () => window.removeEventListener("resize", measureOverflow);
-    }
-
-    const observer = new ResizeObserverCtor(() => measureOverflow());
-    if (filterList) observer.observe(filterList);
-    if (trigger) observer.observe(trigger);
-    window.addEventListener("resize", measureOverflow);
-    measureOverflow();
-
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measureOverflow);
-    };
-  }, [measureOverflow, responsiveOverflow, mobileCollapse]);
-
-  const inlineEnd = Math.min(visibleFilterCount, maximumInlineFilters);
-  const inlineFilters = responsiveOverflow
-    ? allFilters.slice(0, inlineEnd)
-    : allFilters;
-  const overflowFilters = responsiveOverflow ? allFilters.slice(inlineEnd) : [];
-  const activeOverflowCount = overflowFilters.filter(
-    isFilterBarFilterActive,
-  ).length;
-
-  const setFilterNode = useCallback(
-    (key: string, node: HTMLDivElement | null) => {
-      if (!node) {
-        filterNodeRefs.current.delete(key);
-        return;
-      }
-      filterNodeRefs.current.set(key, node);
-    },
-    [],
-  );
+  const { allFilters, inlineFilters, overflowFilters, filterListRef, overflowTriggerRef, setFilterNode } =
+    useFilterBarOverflow({ filters, overflowMode, menuVariant, mobileCollapse });
 
   const row = (
     <FilterBarContext.Provider value={contextValue}>
@@ -766,72 +604,16 @@ export function FilterBar({
         )}
 
         {!menuVariant && allFilters.length > 0 && (
-          <div
-            ref={filterListRef}
-            data-filter-bar-list
-            className={cn(
-              "flex min-w-0 items-center gap-2",
-              overflowMode === "wrap"
-                ? "flex-wrap"
-                : inlineFilters.length > 0 && "flex-1",
-            )}
-          >
-            {inlineFilters.map((filter, index) => (
-              <div
-                key={filter.key}
-                ref={(node) => setFilterNode(filter.key, node)}
-                data-filter-bar-item={filter.key}
-                className="min-w-0 shrink-0"
-              >
-                {renderFilterField(filter, !search && index === 0)}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {responsiveOverflow && overflowFilters.length > 0 && (
-          <OverflowFiltersMenu
-            triggerRef={overflowTriggerRef}
-            filters={overflowFilters}
-            activeHidden={activeOverflowCount}
-            allHidden={inlineFilters.length === 0}
+          <FilterBarInlineFields
+            {...{ inlineFilters, overflowFilters, filterListRef, overflowTriggerRef, setFilterNode, overflowMode, onApply }}
+            growFirst={!search}
             mobilePage={mobilePageOverflow}
-            {...(onApply ? { onApply } : {})}
           />
         )}
 
-        {(hasRangeControls || trailing || showApply) && (
-          <div className="ml-auto flex min-w-0 items-center justify-end gap-2 max-md:flex-nowrap md:shrink-0 md:flex-wrap">
-            {dateRange && (
-              <RangeControlButton
-                kind="date"
-                label="Date range"
-                {...dateRange}
-              />
-            )}
-            {timeRange && (
-              <RangeControlButton
-                kind={timeRange.timeEnabled === false ? "date" : "time"}
-                label={
-                  timeRange.timeEnabled === false ? "Date range" : "Time range"
-                }
-                {...timeRange}
-              />
-            )}
-            {trailing}
-            {showApply && (
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                disabled={isPending}
-                onClick={onApply}
-              >
-                {isPending ? "Loading…" : applyLabel}
-              </Button>
-            )}
-          </div>
-        )}
+        <FilterBarTrailingControls
+          {...{ dateRange, timeRange, trailing, autoSubmit, onApply, applyLabel, isPending }}
+        />
       </div>
     </FilterBarContext.Provider>
   );
@@ -854,6 +636,99 @@ export function FilterBar({
       >
         {overlay}
       </div>
+    </div>
+  );
+}
+
+function FilterBarInlineFields({
+  inlineFilters,
+  overflowFilters,
+  filterListRef,
+  overflowTriggerRef,
+  setFilterNode,
+  overflowMode,
+  onApply,
+  growFirst,
+  mobilePage,
+}: Omit<ReturnType<typeof useFilterBarOverflow>, "allFilters"> & {
+  overflowMode: NonNullable<FilterBarProps["overflowMode"]>;
+  onApply: FilterBarProps["onApply"];
+  growFirst: boolean;
+  mobilePage: boolean;
+}) {
+  return (
+    <>
+      <div
+        ref={filterListRef}
+        data-filter-bar-list
+        className={cn(
+          "flex min-w-0 items-center gap-2",
+          overflowMode === "wrap"
+            ? "flex-wrap"
+            : inlineFilters.length > 0 && "flex-1",
+        )}
+      >
+        {inlineFilters.map((filter, index) => (
+          <div
+            key={filter.key}
+            ref={(node) => setFilterNode(filter.key, node)}
+            data-filter-bar-item={filter.key}
+            className="min-w-0 shrink-0"
+          >
+            {renderFilterField({ filter, grow: growFirst && index === 0 })}
+          </div>
+        ))}
+      </div>
+
+      {overflowFilters.length > 0 && (
+        <OverflowFiltersMenu
+          triggerRef={overflowTriggerRef}
+          filters={overflowFilters}
+          activeHidden={overflowFilters.filter(isFilterBarFilterActive).length}
+          allHidden={inlineFilters.length === 0}
+          mobilePage={mobilePage}
+          onApply={onApply}
+        />
+      )}
+    </>
+  );
+}
+
+function FilterBarTrailingControls({
+  dateRange, timeRange, trailing, autoSubmit, onApply, applyLabel, isPending,
+}: {
+  dateRange: FilterBarProps["dateRange"];
+  timeRange: FilterBarProps["timeRange"];
+  trailing: ReactNode;
+  autoSubmit: boolean;
+  onApply: FilterBarProps["onApply"];
+  applyLabel: string;
+  isPending: boolean;
+}) {
+  const showApply = !autoSubmit && !!onApply;
+  if (!(dateRange || timeRange || trailing || showApply)) return null;
+  return (
+    <div className="ml-auto flex min-w-0 items-center justify-end gap-2 max-md:flex-nowrap md:shrink-0 md:flex-wrap">
+      {dateRange && <RangeControlButton kind="date" label="Date range" {...dateRange} />}
+      {timeRange && (
+        <RangeControlButton
+          kind={timeRange.timeEnabled === false ? "date" : "time"}
+          label={timeRange.timeEnabled === false ? "Date range" : "Time range"}
+          {...timeRange}
+        />
+      )}
+      {trailing}
+      {showApply && (
+        <Button
+          type="button"
+          variant="default"
+          size="sm"
+          disabled={isPending}
+          onClick={onApply}
+        >
+          {isPending ? "Loading…" : applyLabel}
+        </Button>
+      )}
     </div>
   );
 }
@@ -933,111 +808,58 @@ export function FilterBarFilterPanel({
 
   return (
     <FilterBarContext.Provider value={contextValue}>
-      <FilterBarFilterPanelContent filter={filter} chrome={chrome} />
+      {renderFilterField({ filter, grow: true, chrome })}
     </FilterBarContext.Provider>
   );
 }
 
-function FilterBarFilterPanelContent({
+function renderFilterField({
   filter,
-  chrome = "full",
+  grow,
+  chrome,
 }: {
   filter: FilterBarFilter;
+  grow: boolean;
   chrome?: FilterBarFilterPanelChrome;
 }) {
-  return (
-    <>
-      {filter.kind === "lookup" && <LookupFilterField filter={filter} grow />}
-      {filter.kind === "lookup-multi" && (
-        <LookupMultiFilterField filter={filter} grow />
-      )}
-      {filter.kind === "multi" && (
-        <MultiFilterPanel filter={filter} chrome={chrome} />
-      )}
-      {filter.kind === "tree" && <TreeFilterField filter={filter} grow />}
-      {filter.kind === "nested-multi" && (
-        <NestedMultiFilterPanel filter={filter} chrome={chrome} />
-      )}
-      {filter.kind === "workload" && (
-        <WorkloadFilterField filter={filter} grow />
-      )}
-      {filter.kind === "select-multi" && (
-        <SelectMultiFilterField filter={filter} grow />
-      )}
-      {(filter.kind === "number" || filter.kind === "duration") && (
-        <NumberFilterPanel filter={filter} chrome={chrome} />
-      )}
-      {filter.kind === "enum" && <EnumFilterField filter={filter} grow />}
-      {filter.kind === "boolean" && <BooleanFilterField filter={filter} />}
-      {filter.kind === "tristate" && <TriStateFilterField filter={filter} />}
-      {filter.kind === "date-range" && (
-        <FilterBarRangePanel
-          kind={filter.timeEnabled === false ? "date" : "time"}
-          label={filter.label}
-          {...dateRangeFilterProps(filter)}
-        />
-      )}
-      {filter.kind === "text" && <TextFilterField filter={filter} grow />}
-    </>
-  );
-}
-
-function renderFilterField(filter: FilterBarFilter, grow: boolean) {
-  if (filter.kind === "lookup") {
-    return <LookupFilterField filter={filter} grow={grow} />;
+  switch (filter.kind) {
+    case "lookup":
+      return <LookupFilterField filter={filter} grow={grow} />;
+    case "lookup-multi":
+      return <LookupMultiFilterField filter={filter} grow={grow} />;
+    case "multi":
+      return chrome
+        ? <MultiFilterPanel filter={filter} chrome={chrome} />
+        : <MultiFilterField filter={filter} grow={grow} />;
+    case "tree":
+      return <TreeFilterField filter={filter} grow={grow} />;
+    case "nested-multi":
+      return chrome
+        ? <NestedMultiFilterPanel filter={filter} chrome={chrome} />
+        : <NestedMultiFilterField filter={filter} grow={grow} />;
+    case "workload":
+      return <WorkloadFilterField filter={filter} grow={grow} />;
+    case "select-multi":
+      return <SelectMultiFilterField filter={filter} grow={grow} />;
+    case "number":
+    case "duration":
+      return chrome
+        ? <NumberFilterPanel filter={filter} chrome={chrome} />
+        : <NumberFilterField filter={filter} grow={grow} />;
+    case "enum":
+      return <EnumFilterField filter={filter} grow={grow} />;
+    case "boolean":
+      return <BooleanFilterField filter={filter} />;
+    case "tristate":
+      return <TriStateFilterField filter={filter} />;
+    case "date-range": {
+      const Range = chrome ? FilterBarRangePanel : RangeControlButton;
+      const kind = filter.timeEnabled === false ? "date" : "time";
+      return <Range kind={kind} label={filter.label} {...dateRangeFilterProps(filter)} />;
+    }
+    case "text":
+      return <TextFilterField filter={filter} grow={grow} />;
   }
-
-  if (filter.kind === "lookup-multi") {
-    return <LookupMultiFilterField filter={filter} grow={grow} />;
-  }
-
-  if (filter.kind === "multi") {
-    return <MultiFilterField filter={filter} grow={grow} />;
-  }
-
-  if (filter.kind === "tree") {
-    return <TreeFilterField filter={filter} grow={grow} />;
-  }
-
-  if (filter.kind === "nested-multi") {
-    return <NestedMultiFilterField filter={filter} grow={grow} />;
-  }
-
-  if (filter.kind === "workload") {
-    return <WorkloadFilterField filter={filter} grow={grow} />;
-  }
-
-  if (filter.kind === "select-multi") {
-    return <SelectMultiFilterField filter={filter} grow={grow} />;
-  }
-
-  if (filter.kind === "number" || filter.kind === "duration") {
-    return <NumberFilterField filter={filter} grow={grow} />;
-  }
-
-  if (filter.kind === "enum") {
-    return <EnumFilterField filter={filter} grow={grow} />;
-  }
-
-  if (filter.kind === "boolean") {
-    return <BooleanFilterField filter={filter} />;
-  }
-
-  if (filter.kind === "tristate") {
-    return <TriStateFilterField filter={filter} />;
-  }
-
-  if (filter.kind === "date-range") {
-    return (
-      <RangeControlButton
-        kind={filter.timeEnabled === false ? "date" : "time"}
-        label={filter.label}
-        {...dateRangeFilterProps(filter)}
-      />
-    );
-  }
-
-  return <TextFilterField filter={filter} grow={grow} />;
 }
 
 function OverflowFiltersMenu({
@@ -1058,13 +880,12 @@ function OverflowFiltersMenu({
    */
   allHidden: boolean;
   mobilePage: boolean;
-  onApply?: () => void;
+  onApply: FilterBarProps["onApply"];
 }) {
   const [open, setOpen] = useState(false);
   const [stagedValues, setStagedValues] = useState<
     Record<string, FilterBarValue>
   >({});
-  const hasHidden = filters.length > 0;
   const hiddenFilterKeys = useMemo(
     () => filters.map((filter) => filter.key).join("\u0000"),
     [filters],
@@ -1093,10 +914,6 @@ function OverflowFiltersMenu({
   // Merge floating-ui's reference ref with the caller's triggerRef (the parent
   // measures the trigger width through it for overflow layout).
   const setTriggerRef = useMergeRefs([refs.setReference, triggerRef]);
-
-  useEffect(() => {
-    if (!hasHidden) closeOverflowMenu();
-  }, [closeOverflowMenu, hasHidden]);
 
   useEffect(() => {
     if (!open) return;
@@ -1149,21 +966,15 @@ function OverflowFiltersMenu({
   const triggerLabel = allHidden ? "Filters" : "More filters";
 
   return (
-    <div
-      className={cn(
-        "inline-flex shrink-0",
-        !hasHidden && "invisible pointer-events-none",
-      )}
-      aria-hidden={!hasHidden || undefined}
-    >
+    <div className="inline-flex shrink-0">
       <Button
         ref={setTriggerRef}
         type="button"
         variant="outline"
         size="sm"
         aria-label={triggerLabel}
-        tabIndex={hasHidden ? 0 : -1}
-        title={hasHidden ? triggerLabel : undefined}
+        tabIndex={0}
+        title={triggerLabel}
         className={cn(
           "h-8 min-w-0 gap-1.5 px-2 text-xs font-normal max-md:h-9",
           activeHidden > 0 && "border-primary/40 text-primary",
@@ -1182,7 +993,7 @@ function OverflowFiltersMenu({
 
       {mobilePage && (
         <Modal
-          open={hasHidden && open}
+          open={open}
           onClose={closeOverflowMenu}
           title="Filters"
           headerSlot={clearAll}
@@ -1193,7 +1004,7 @@ function OverflowFiltersMenu({
         </Modal>
       )}
 
-      {!mobilePage && hasHidden && open && (
+      {!mobilePage && open && (
         <FloatingPortal>
           <FloatingFocusManager context={context} modal={false}>
             <div
@@ -3415,38 +3226,4 @@ function isMultiFilterValue(
   value: FilterBarValue,
 ): value is Record<string, FilterBarMultiFilterMode> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function calculateVisibleFilterCount(widths: number[], availableWidth: number) {
-  if (widths.length === 0) return 0;
-
-  let used = 0;
-  let count = 0;
-  for (const width of widths) {
-    const nextUsed = used + (count > 0 ? FILTER_BAR_GAP_PX : 0) + width;
-    if (nextUsed > availableWidth) break;
-    used = nextUsed;
-    count += 1;
-  }
-  return count;
-}
-
-function sumFilterWidths(widths: number[]) {
-  if (widths.length === 0) return 0;
-  return (
-    widths.reduce((total, width) => total + width, 0) +
-    (widths.length - 1) * FILTER_BAR_GAP_PX
-  );
-}
-
-function estimateFilterWidth(filter: FilterBarFilter) {
-  if (filter.kind === "boolean")
-    return Math.max(88, filter.label.length * 8 + 40);
-  // Multi renders as a combobox field (min-w-[11rem] ≈ 176px); nested keeps
-  // its compact trigger button.
-  if (filter.kind === "multi" || filter.kind === "tree") return 176;
-  if (filter.kind === "nested-multi") return 136;
-  if (filter.kind === "workload") return 224;
-  if (filter.kind === "number" || filter.kind === "duration") return 152;
-  return Math.max(144, filter.label.length * 8 + 96);
 }

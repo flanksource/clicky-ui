@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, type RefObject } from "react";
+import { Fragment, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { FilterPill } from "../data/FilterPill";
 import { Icon, LabelIcon } from "../data/Icon";
@@ -7,27 +7,7 @@ import { cn } from "../lib/utils";
 import type { ComboboxOption, ComboboxTriStateMode } from "./combobox-types";
 import type { ComboboxMenuPosition } from "../lib/combobox";
 
-export function ComboboxMenu({
-  customEntry,
-  filtered,
-  floatingZ,
-  footer,
-  header,
-  ariaLabel,
-  hasOptions,
-  highlighted,
-  isSelected,
-  listId,
-  listRef,
-  loading,
-  menuPos,
-  modes,
-  multiple,
-  onHighlight,
-  onSelect,
-  onSetMode,
-  tristate,
-}: {
+type ComboboxMenuProps = {
   customEntry: ComboboxOption | null;
   filtered: ComboboxOption[];
   floatingZ: number;
@@ -49,34 +29,26 @@ export function ComboboxMenu({
   onSelect: (option: ComboboxOption) => void;
   onSetMode: (value: string, mode: string) => void;
   tristate: boolean;
-}) {
+};
+
+export function ComboboxMenu(props: ComboboxMenuProps) {
+  const { filtered, floatingZ, footer, header, ariaLabel, listId, listRef, menuPos, multiple } = props;
   const inline = menuPos == null;
   const mobile = menuPos?.strategy === "mobile";
-  const isEmpty =
-    filtered.length === 0 && !customEntry && !loading && !hasOptions && footer == null && !header;
+  if (inline && isEmptyInlineMenu(props)) {
+    return null;
+  }
+  const listboxProps = {
+    id: listId,
+    role: "listbox",
+    "aria-label": ariaLabel,
+    "aria-multiselectable": multiple || undefined,
+  };
   const listbox = (
     <div
-      id={header ? undefined : listId}
       ref={listRef}
-      role={header ? undefined : "listbox"}
-      aria-label={header ? undefined : ariaLabel}
-      aria-multiselectable={!header && multiple ? true : undefined}
-      {...(menuPos != null
-        ? {
-            style: {
-              position: mobile ? "absolute" : "fixed",
-              ...(menuPos.top != null
-                ? { top: menuPos.top }
-                : { bottom: menuPos.bottom }),
-              left: menuPos.left,
-              ...(mobile ? { width: menuPos.width } : { minWidth: menuPos.width }),
-              maxWidth: menuPos.maxWidth,
-              maxHeight: menuPos.maxHeight,
-              zIndex: mobile ? undefined : floatingZ,
-              pointerEvents: mobile ? "auto" : undefined,
-            } as const,
-          }
-        : {})}
+      {...(!header && listboxProps)}
+      style={comboboxMenuStyle(menuPos, floatingZ)}
       className={cn(
         "text-popover-foreground",
         // Inline is headless: the host panel owns the chrome, sizing and scrolling.
@@ -89,162 +61,9 @@ export function ComboboxMenu({
       {header}
       <div
         className={cn(filtered.some(option => option.layout === "responsive") && "@container/combobox-options")}
-        id={header ? listId : undefined}
-        role={header ? "listbox" : undefined}
-        aria-label={header ? ariaLabel : undefined}
-        aria-multiselectable={header && multiple ? true : undefined}
+        {...(header ? listboxProps : {})}
       >
-        {loading && filtered.length === 0 && (
-          <div className="px-2 py-4 text-center text-sm text-muted-foreground">
-            Loading…
-          </div>
-        )}
-        {/* "No results" answers "did my query match anything?" — a control with
-          no option set at all (a free tag list) was never asked the question, so
-          it says nothing rather than reporting an empty search. */}
-        {!loading && filtered.length === 0 && !customEntry && hasOptions && (
-          <div className="px-2 py-4 text-center text-sm text-muted-foreground">
-            No results
-          </div>
-        )}
-        {filtered.map((option, index) => {
-          const selected = isSelected(option.value);
-          const mode = tristate && Object.hasOwn(modes, option.value) ? modes[option.value] : undefined;
-          const showHeader =
-            option.group != null && option.group !== filtered[index - 1]?.group;
-          const selectionIndicator = (
-            <span
-              data-slot="combobox-selection-indicator"
-              aria-hidden
-              className={cn(
-                "shrink-0 text-xs",
-                option.description && option.descriptionLayout !== "inline" && "mt-1",
-                selected ? "opacity-100" : "opacity-0",
-              )}
-            >
-              <Icon icon={UiCheck} />
-            </span>
-          );
-          return (
-            <Fragment key={option.value}>
-              {showHeader && (
-                <div
-                  role="presentation"
-                  className="select-none px-2 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
-                >
-                  {option.group}
-                </div>
-              )}
-              <div
-                id={listId ? `${listId}-${index}` : undefined}
-                role="option"
-                aria-selected={tristate ? mode != null : selected}
-                aria-disabled={option.disabled}
-                data-combobox-value={option.value}
-                {...(mode != null
-                  ? {
-                      "aria-label": `${option.label}, ${
-                        mode === "include" ? "included" : "excluded"
-                      }`,
-                    }
-                  : {})}
-                {...(option.title !== undefined ? { title: option.title } : {})}
-                {...(tristate ? { "data-filter-option": option.value } : {})}
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  if (!tristate && !option.disabled) onSelect(option);
-                }}
-                {...(tristate
-                  ? {
-                      onClick: () => {
-                        if (!option.disabled) onSelect(option);
-                      },
-                    }
-                  : {})}
-                onMouseEnter={() => onHighlight(index)}
-                className={cn(
-                  "flex cursor-pointer rounded-sm py-1.5 text-sm",
-                  multiple ? "gap-2 px-2" : "gap-1.5 px-1.5",
-                  option.layout === "responsive" ? "items-start @min-[28rem]/combobox-options:items-center" : option.description && option.descriptionLayout !== "inline" ? "items-start" : "items-center",
-                  index === highlighted && "bg-accent",
-                  selected && !tristate && "font-medium",
-                  option.disabled && "cursor-not-allowed opacity-50",
-                  option.className,
-                )}
-              >
-                {tristate ? (
-                  <div className="min-w-0 flex-1">
-                    <FilterPill
-                      mode={mode ?? "neutral"}
-                      togglePosition="right"
-                      interactive={false}
-                      label={
-                        <span className="inline-flex min-w-0 items-center gap-1.5">
-                          <LabelIcon
-                            icon={option.icon}
-                            className="shrink-0 text-sm text-muted-foreground"
-                          />
-                          <span className="truncate">{option.label}</span>
-                        </span>
-                      }
-                      onModeChange={(next) => onSetMode(option.value, next)}
-                      className="w-full justify-between"
-                      {...(option.count !== undefined
-                        ? { count: option.count }
-                        : {})}
-                    />
-                    <ComboboxOptionDescription
-                      description={option.description}
-                    />
-                  </div>
-                ) : (
-                  <>
-                    {multiple && selectionIndicator}
-                    <LabelIcon
-                      icon={option.icon}
-                      className={cn(
-                        "shrink-0 text-sm text-muted-foreground",
-                        option.description && option.descriptionLayout !== "inline" && "mt-1",
-                      )}
-                    />
-                    <ComboboxOptionText option={option} />
-                    {option.trailing != null && option.layout !== "responsive" && (
-                      // Capped and truncating rather than `shrink-0`: in a menu
-                      // clamped by the viewport edge the label is what identifies
-                      // the option, so the preview yields first.
-                      <span className="ml-auto min-w-0 max-w-[55%] truncate pl-2 text-right text-xs text-muted-foreground">
-                        {option.trailing}
-                      </span>
-                    )}
-                    {!multiple && selectionIndicator}
-                  </>
-                )}
-              </div>
-            </Fragment>
-          );
-        })}
-        {customEntry && (
-          <div
-            id={listId ? `${listId}-${filtered.length}` : undefined}
-            role="option"
-            aria-selected={false}
-            data-filter-add-custom={customEntry.value}
-            title={customEntry.title}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => onSelect(customEntry)}
-            onMouseEnter={() => onHighlight(filtered.length)}
-            className={cn(
-              "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-primary",
-              highlighted === filtered.length && "bg-accent",
-            )}
-          >
-            <LabelIcon
-              icon={customEntry.icon}
-              className="text-sm text-muted-foreground"
-            />
-            <span className="min-w-0 truncate">{customEntry.label}</span>
-          </div>
-        )}
+        <ComboboxMenuOptions {...props} />
         {footer != null && (
           <div className="select-none px-2 py-1.5 text-[11px] text-muted-foreground">
             {footer}
@@ -253,7 +72,7 @@ export function ComboboxMenu({
       </div>
     </div>
   );
-  if (inline) return isEmpty ? null : listbox;
+  if (inline) return listbox;
   return createPortal(
     mobile ? (
       <div
@@ -271,6 +90,250 @@ export function ComboboxMenu({
       listbox
     ),
     document.body,
+  );
+}
+
+function isEmptyInlineMenu({
+  filtered, customEntry, loading, hasOptions, footer, header,
+}: Pick<ComboboxMenuProps, "filtered" | "customEntry" | "loading" | "hasOptions" | "footer" | "header">) {
+  return filtered.length === 0 && !customEntry && !loading && !hasOptions && footer == null && !header;
+}
+
+function ComboboxMenuOptions({
+  filtered, loading, hasOptions, customEntry, listId, isSelected, tristate, modes, multiple, highlighted, onHighlight, onSelect, onSetMode,
+}: Pick<
+  ComboboxMenuProps,
+  "filtered" | "loading" | "hasOptions" | "customEntry" | "listId" | "isSelected" | "tristate"
+  | "modes" | "multiple" | "highlighted" | "onHighlight" | "onSelect" | "onSetMode"
+>) {
+  return (
+    <>
+      <ComboboxMenuStatus
+        hasMatches={filtered.length > 0}
+        loading={loading}
+        showNoResults={hasOptions && !customEntry}
+      />
+      {filtered.map((option, index) => (
+        <Fragment key={option.value}>
+          {option.group != null && option.group !== filtered[index - 1]?.group && (
+            <div
+              role="presentation"
+              className="select-none px-2 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
+            >
+              {option.group}
+            </div>
+          )}
+          <ComboboxOptionRow
+            id={listId ? `${listId}-${index}` : undefined}
+            option={option}
+            selected={isSelected(option.value)}
+            mode={tristate && Object.hasOwn(modes, option.value) ? modes[option.value] : undefined}
+            multiple={multiple}
+            tristate={tristate}
+            highlighted={index === highlighted}
+            onHighlight={() => onHighlight(index)}
+            onSelect={onSelect}
+            onSetMode={onSetMode}
+          />
+        </Fragment>
+      ))}
+      {customEntry && (
+        <div
+          id={listId ? `${listId}-${filtered.length}` : undefined}
+          role="option"
+          aria-selected={false}
+          data-filter-add-custom={customEntry.value}
+          title={customEntry.title}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => onSelect(customEntry)}
+          onMouseEnter={() => onHighlight(filtered.length)}
+          className={cn(
+            "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-primary",
+            highlighted === filtered.length && "bg-accent",
+          )}
+        >
+          <LabelIcon
+            icon={customEntry.icon}
+            className="text-sm text-muted-foreground"
+          />
+          <span className="min-w-0 truncate">{customEntry.label}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ComboboxMenuStatus({
+  hasMatches, loading, showNoResults,
+}: {
+  hasMatches: boolean;
+  loading: boolean | undefined;
+  showNoResults: boolean;
+}) {
+  if (hasMatches || (!loading && !showNoResults)) return null;
+  return (
+    <div className="px-2 py-4 text-center text-sm text-muted-foreground">
+      {loading ? "Loading…" : "No results"}
+    </div>
+  );
+}
+
+function comboboxMenuStyle(
+  menuPos: ComboboxMenuPosition | null | undefined,
+  floatingZ: number,
+): CSSProperties | undefined {
+  if (menuPos == null) return;
+  const mobile = menuPos.strategy === "mobile";
+  return {
+    position: mobile ? "absolute" : "fixed",
+    top: menuPos.top ?? undefined,
+    bottom: menuPos.top == null ? menuPos.bottom : undefined,
+    left: menuPos.left,
+    width: mobile ? menuPos.width : undefined,
+    minWidth: mobile ? undefined : menuPos.width,
+    maxWidth: menuPos.maxWidth,
+    maxHeight: menuPos.maxHeight,
+    zIndex: mobile ? undefined : floatingZ,
+    pointerEvents: mobile ? "auto" : undefined,
+  };
+}
+
+function ComboboxOptionRow({
+  option, id, selected, mode, multiple, tristate, highlighted, onHighlight, onSelect, onSetMode,
+}: Pick<ComboboxMenuProps, "multiple" | "tristate" | "onSelect" | "onSetMode"> & {
+  option: ComboboxOption;
+  id: string | undefined;
+  selected: boolean;
+  mode: ComboboxTriStateMode | undefined;
+  highlighted: boolean;
+  onHighlight: () => void;
+}) {
+  return (
+    <div
+      id={id}
+      role="option"
+      aria-selected={tristate ? mode != null : selected}
+      aria-disabled={option.disabled}
+      data-combobox-value={option.value}
+      aria-label={mode && `${option.label}, ${mode === "include" ? "included" : "excluded"}`}
+      title={option.title}
+      data-filter-option={tristate ? option.value : undefined}
+      onMouseDown={(event) => {
+        event.preventDefault();
+        if (!tristate && !option.disabled) onSelect(option);
+      }}
+      onClick={tristate && !option.disabled ? () => onSelect(option) : undefined}
+      onMouseEnter={onHighlight}
+      className={comboboxOptionClasses({ option, multiple, selected: selected && !tristate, highlighted })}
+    >
+      {tristate ? (
+        <ComboboxTriStateOption option={option} mode={mode} onSetMode={onSetMode} />
+      ) : (
+        <ComboboxOptionLabel option={option} multiple={multiple} selected={selected} />
+      )}
+    </div>
+  );
+}
+
+function comboboxOptionClasses({
+  option, multiple, selected, highlighted,
+}: {
+  option: ComboboxOption;
+  multiple: boolean;
+  selected: boolean;
+  highlighted: boolean;
+}) {
+  const stacked = option.description && option.descriptionLayout !== "inline";
+  const alignment = option.layout === "responsive"
+    ? "items-start @min-[28rem]/combobox-options:items-center"
+    : stacked ? "items-start" : "items-center";
+  return cn(
+    "flex cursor-pointer rounded-sm py-1.5 text-sm",
+    multiple ? "gap-2 px-2" : "gap-1.5 px-1.5",
+    alignment,
+    selected && "font-medium",
+    option.disabled && "cursor-not-allowed opacity-50",
+    option.className,
+    highlighted && "bg-accent",
+  );
+}
+
+function ComboboxTriStateOption({
+  option, mode, onSetMode,
+}: {
+  option: ComboboxOption;
+  mode: ComboboxTriStateMode | undefined;
+  onSetMode: ComboboxMenuProps["onSetMode"];
+}) {
+  return (
+    <div className="min-w-0 flex-1">
+      <FilterPill
+        mode={mode ?? "neutral"}
+        togglePosition="right"
+        interactive={false}
+        label={
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <LabelIcon
+              icon={option.icon}
+              className="shrink-0 text-sm text-muted-foreground"
+            />
+            <span className="truncate">{option.label}</span>
+          </span>
+        }
+        onModeChange={(next) => onSetMode(option.value, next)}
+        className="w-full justify-between"
+        {...(option.count !== undefined
+          ? { count: option.count }
+          : {})}
+      />
+      <ComboboxOptionDescription
+        description={option.description}
+      />
+    </div>
+  );
+}
+
+function ComboboxOptionLabel({
+  option, multiple, selected,
+}: {
+  option: ComboboxOption;
+  multiple: boolean;
+  selected: boolean;
+}) {
+  const selectionIndicator = (
+    <span
+      data-slot="combobox-selection-indicator"
+      aria-hidden
+      className={cn(
+        "shrink-0 text-xs",
+        option.description && option.descriptionLayout !== "inline" && "mt-1",
+        selected ? "opacity-100" : "opacity-0",
+      )}
+    >
+      <Icon icon={UiCheck} />
+    </span>
+  );
+  return (
+    <>
+      {multiple && selectionIndicator}
+      <LabelIcon
+        icon={option.icon}
+        className={cn(
+          "shrink-0 text-sm text-muted-foreground",
+          option.description && option.descriptionLayout !== "inline" && "mt-1",
+        )}
+      />
+      <ComboboxOptionText option={option} />
+      {option.trailing != null && option.layout !== "responsive" && (
+        // Capped and truncating rather than `shrink-0`: in a menu
+        // clamped by the viewport edge the label is what identifies
+        // the option, so the preview yields first.
+        <span className="ml-auto min-w-0 max-w-[55%] truncate pl-2 text-right text-xs text-muted-foreground">
+          {option.trailing}
+        </span>
+      )}
+      {!multiple && selectionIndicator}
+    </>
   );
 }
 

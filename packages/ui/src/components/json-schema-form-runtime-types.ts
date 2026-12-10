@@ -213,11 +213,11 @@ export interface RenderContext extends FormErrorContext {
   // "required-first" floats required fields up, "priority" floats required AND
   // non-empty fields up (see SortMode and JsonSchemaFormProps.requiredFirst).
   sortMode: SortMode;
-  // Case-insensitive substring the display-options menu filters top-level fields
-  // by (matched against keys, labels, and non-secret values, including nested values). Only the outermost object
-  // level (depth 0) is filtered, so nested object subtrees stay intact. Unset or
-  // blank shows every field.
+  // Substring used to narrow the current subtree. A matching field label clears
+  // it for that field's descendants so the whole subtree is visible.
   fieldFilter?: string;
+  // Remains true inside matching subtrees so visible sections stay expanded.
+  fieldFilterActive: boolean;
   // debug renders the fields the form would hide, marked with why, and gives
   // every field a hover card saying where it comes from (the menu's Debug).
   debug?: boolean;

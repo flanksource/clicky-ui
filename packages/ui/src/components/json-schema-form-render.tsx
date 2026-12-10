@@ -425,7 +425,7 @@ export function renderFieldRow(
         helpDisplay={built.help}
         {...(field.collapsibleSection && field.label ? {
           collapseLabel: field.label,
-          reveal: Boolean(ctx.fieldFilter),
+          reveal: ctx.fieldFilterActive,
         } : {})}
         {...(hasFormHelp(field) ? { helper: <FormHelp field={field} /> } : {})}
       >
