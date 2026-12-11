@@ -4,8 +4,11 @@
 // Refresh). Ported from gavel's VerificationStepOutput.tsx (the checklist list
 // and the CelDetails block).
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Clicky } from "../Clicky";
+import { CodeBlock } from "../CodeBlock";
+import { CodeBlockActions } from "../code-block-actions";
+import { shellCommandLines, shellQuote } from "../../lib/shell-command";
 import { JsonView } from "../JsonView";
 import { ViolationLocations } from "../lint/ViolationLocations";
 import { readQuery, readStepDetail, readViolation, splitExecutionDetail, waitDecidedBy, withoutQuery, withoutViolation, type WaitDetail } from "./stepKind";
@@ -174,13 +177,32 @@ type StepDetailResult = ReturnType<typeof readStepDetail>;
 type QueryResult = ReturnType<typeof readQuery>;
 type ViolationResult = ReturnType<typeof readViolation>;
 
+// A command longer than this shows cut to one line until "Show more" lays it
+// out a flag per line.
+const COMMAND_PREVIEW_CHARS = 120;
+
 function CommandSection({ command, cwd, exitCode }: { command: string; cwd: string | undefined; exitCode: unknown }) {
+  const [expanded, setExpanded] = useState(false);
+  const line = cwd ? `cd ${shellQuote(cwd)} && ${command}` : command;
+  const long = line.length > COMMAND_PREVIEW_CHARS;
+  const shown = !long ? line : expanded ? shellCommandLines(line) : `${line.slice(0, COMMAND_PREVIEW_CHARS)} …`;
   return (
     <div className="min-w-0 space-y-1" data-step-section="command">
       <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Command</div>
-      <code className="block overflow-x-auto whitespace-pre rounded bg-muted px-2 py-1.5 text-xs">
-        {command}
-      </code>
+      <CodeBlock
+        language="bash"
+        source={shown}
+        toolbar={
+          <span className="flex items-center gap-1">
+            {long && (
+              <button type="button" className="text-[11px] text-primary hover:underline" onClick={() => setExpanded(!expanded)}>
+                {expanded ? "Show less" : "Show more"}
+              </button>
+            )}
+            <CodeBlockActions source={line} language="bash" copyable />
+          </span>
+        }
+      />
       <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
         {cwd && <span>in {cwd}</span>}
         {typeof exitCode === "number" && (
