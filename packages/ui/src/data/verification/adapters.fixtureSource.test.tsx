@@ -51,6 +51,31 @@ function failedStep(source: unknown): Test {
   };
 }
 
+describe("fixture step command", () => {
+  const LONG_DIR = "/envs/OIPA_DEV0BASE.v2/playbooks/.tmp/jms-recon/CreateScheme.Out/20261210T105935Z/prod-bots";
+  const longStep = (): Test => ({
+    ...failedStep(SOURCE),
+    context: { command: `oipa-cli --context prod-bots osc run --prepare ${LONG_DIR}/xml --manifest ${LONG_DIR}/manifest.json --ndjson`, cwd: "/repo", exit_code: 1 },
+  });
+  const commandSection = () => query<HTMLElement>("[data-step-section='command']")!;
+
+  it("shows a short command whole, labelled bash", () => {
+    renderDetail(failedStep(SOURCE));
+    expect(commandSection()).toHaveTextContent("bash");
+    expect(commandSection()).toHaveTextContent("./xero-cli templates render us-f5472");
+    expect(within(commandSection()).queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+
+  it("cuts a long command to one line until Show more lays out a flag per line", () => {
+    renderDetail(longStep());
+    expect(commandSection()).not.toHaveTextContent("--ndjson");
+    fireEvent.click(within(commandSection()).getByRole("button", { name: "Show more" }));
+    const code = commandSection().querySelector("pre, code")!.textContent!;
+    expect(code).toContain("cd /repo && oipa-cli \\\n  --context prod-bots osc run \\\n");
+    expect(code).toContain(`  --manifest ${LONG_DIR}/manifest.json \\\n  --ndjson`);
+  });
+});
+
 describe("readStepSource", () => {
   it("reads gavel's source snippet", () => {
     expect(readStepSource({ source: { ...SOURCE, more_lines: 3 } })).toEqual({
@@ -119,6 +144,27 @@ describe("fixture step source", () => {
     expect(query("[data-raw-detail]")).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "YAML" }));
     expect(query("[data-step-source]")).toHaveTextContent("exec: ./xero-cli");
+  });
+
+  it("toggles between the authored source and its resolved templates", () => {
+    const resolved = "  - id: us-f5472\n    kind: exec\n    exec: ./xero-cli --tenant acme";
+    renderDetail(failedStep({ ...SOURCE, text: `${STEP_TEXT} --tenant {{.item}}`, resolved }));
+    const section = () => query("[data-step-source]")!;
+    expect(section()).toHaveTextContent("--tenant {{.item}}");
+    fireEvent.click(within(section() as HTMLElement).getByRole("radio", { name: "Resolved" }));
+    expect(section()).toHaveTextContent("--tenant acme");
+    expect(section()).not.toHaveTextContent("{{.item}}");
+  });
+
+  it("says why the templates could not be resolved", () => {
+    renderDetail(failedStep({ ...SOURCE, resolved_error: "render: references a value that is not set" }));
+    fireEvent.click(within(query("[data-step-source]") as HTMLElement).getByRole("radio", { name: "Resolved" }));
+    expect(query("[data-step-source]")).toHaveTextContent("Could not resolve templates: render: references a value that is not set");
+  });
+
+  it("offers no toggle for a source without templates", () => {
+    renderDetail(failedStep(SOURCE));
+    expect(within(query("[data-step-source]") as HTMLElement).queryByRole("radio", { name: "Resolved" })).toBeNull();
   });
 
   it.each([

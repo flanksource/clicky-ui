@@ -70,6 +70,37 @@ export function branchTitle(schema: JsonSchemaProperty): string | undefined {
   return schema.title ?? schema.allOf?.find((member) => member.title)?.title;
 }
 
+const TYPE_LABELS: Record<string, string> = {
+  string: "Text", number: "Number", integer: "Number", boolean: "Yes / No",
+  array: "List", object: "Object", null: "None",
+};
+
+// branchName names an untitled branch by what it holds: its one allowed value
+// (`all`), a choice of values, or its type.
+function branchName(schema: JsonSchemaProperty): string {
+  const only = schema.const !== undefined ? [schema.const] : schema.enum;
+  if (only?.length === 1 && only[0] !== null) {
+    const value = String(only[0]);
+    return value.charAt(0).toUpperCase() + value.slice(1);
+  }
+  if (only && only.length > 1) return "Choice";
+  const type = branchType(schema);
+  return TYPE_LABELS[type] ?? type;
+}
+
+// branchLabels labels each union branch for its picker: its title, else a name
+// for what it holds. Labels two branches would share are numbered.
+export function branchLabels(branches: JsonSchemaProperty[]): string[] {
+  const names = branches.map((branch) => branchTitle(branch) ?? branchName(branch));
+  const seen = new Map<string, number>();
+  return names.map((name) => {
+    if (names.filter((other) => other === name).length === 1) return name;
+    const n = (seen.get(name) ?? 0) + 1;
+    seen.set(name, n);
+    return `${name} ${n}`;
+  });
+}
+
 // branchProperties merges a branch's own properties with its unconditional
 // `allOf` members (an inlined `$ref` composition), so discriminator consts and
 // closed key sets declared on the referenced schema still identify the branch.

@@ -20,6 +20,13 @@ describe("SymbolBadge", () => {
     },
   );
 
+  it("renders its glyph in the shared baseline slot, keeping the symbol-icon marker", () => {
+    const { container } = render(<SymbolBadge style="inline" icon={UiFunctionSquare}>{CALL}</SymbolBadge>);
+    const slot = container.querySelector("[data-symbol-icon]");
+    expect(slot).toHaveAttribute("data-inline-glyph");
+    expect(slot?.querySelector("svg")).toBeInTheDocument();
+  });
+
   it("fills the badge and gives only the outline variant a colored border", () => {
     const { container } = render(<>
       <SymbolBadge style="badge" color={COLOR}>{CALL}</SymbolBadge>

@@ -17,3 +17,44 @@ export function shellCommandLine({
   const line = [command, ...(args ?? [])].map(shellQuote).join(" ");
   return cwd ? `cd ${shellQuote(cwd)} && ${line}` : line;
 }
+
+/** The words of a shell line, each kept exactly as written (quotes and escapes included). */
+export function splitShellWords(line: string): string[] {
+  const words: string[] = [];
+  let word = "";
+  let quote: "'" | '"' | undefined;
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i]!;
+    if (quote) {
+      word += char;
+      if (char === "\\" && quote === '"' && i + 1 < line.length) word += line[++i];
+      else if (char === quote) quote = undefined;
+    } else if (char === "'" || char === '"') {
+      quote = char;
+      word += char;
+    } else if (char === "\\" && i + 1 < line.length) {
+      word += char + line[++i];
+    } else if (/\s/.test(char)) {
+      if (word) words.push(word);
+      word = "";
+    } else {
+      word += char;
+    }
+  }
+  if (word) words.push(word);
+  return words;
+}
+
+/**
+ * A shell line laid out to read: the command, then each `--flag` and the words
+ * up to the next flag on their own indented continuation line. Pastes into a
+ * shell as the same command.
+ */
+export function shellCommandLines(line: string): string {
+  const lines: string[][] = [[]];
+  for (const word of splitShellWords(line)) {
+    if (word.startsWith("-") && lines[lines.length - 1]!.length > 0) lines.push([]);
+    lines[lines.length - 1]!.push(word);
+  }
+  return lines.map((words, i) => (i === 0 ? "" : "  ") + words.join(" ")).join(" \\\n");
+}

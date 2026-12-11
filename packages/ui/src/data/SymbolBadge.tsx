@@ -2,7 +2,8 @@ import { isValidElement, type HTMLAttributes, type ReactElement } from "react";
 import { cn } from "../lib/utils";
 import { badgeVariants } from "./badge-variants";
 import { CodeLine } from "./CodeLine";
-import { Icon, type StaticIconComponent } from "./Icon";
+import type { StaticIconComponent } from "./Icon";
+import { InlineGlyph } from "./InlineGlyph";
 
 const COLORS = new Map([
   ["neutral", "text-foreground"],
@@ -66,9 +67,7 @@ export function SymbolBadge({
         ...(style === "badge" ? { backgroundColor: `color-mix(in srgb, ${colorClass === undefined ? color : "currentColor"} 16%, transparent)` } : {}),
       }}
     >
-      {icon !== undefined && <span data-symbol-icon aria-hidden className="relative w-[1.25em] shrink-0 before:invisible before:content-['.']">
-        <Icon icon={icon} width="1.25em" className={cn("absolute top-1/2 -translate-y-1/2", iconClassName)} />
-      </span>}
+      {icon !== undefined && <InlineGlyph data-symbol-icon icon={icon} {...(iconClassName !== undefined ? { className: iconClassName } : {})} />}
       {typeof children === "string"
         ? <CodeLine code={children} {...(language !== undefined ? { language } : {})} className="min-w-0 truncate" />
         : <span className="min-w-0 whitespace-normal">{children}</span>}
