@@ -719,7 +719,15 @@ export function StepOutputs({ outputs }: { outputs: unknown }) {
 // ── Source ──────────────────────────────────────────────────────────────────
 
 /** The YAML or markdown lines a failed step was written as, under its file and line range. */
+type SourceView = "source" | "resolved";
+
+const SOURCE_VIEWS: SegmentedOption<SourceView>[] = [
+  { id: "source", label: "Source" },
+  { id: "resolved", label: "Resolved" },
+];
+
 export function StepSourceSection({ result }: { result: StepSourceResult }) {
+  const [view, setView] = useState<SourceView>("source");
   if (result.kind === "none") return null;
   if (result.kind === "invalid") {
     return (
@@ -732,13 +740,23 @@ export function StepSourceSection({ result }: { result: StepSourceResult }) {
   }
   const { source } = result;
   const location = <span className="font-mono text-[11px] text-muted-foreground" title={source.file}>{basename(source.file)}:{source.line}-{source.endLine}</span>;
+  const resolvable = source.resolved !== undefined || source.resolvedError !== undefined;
+  const resolved = resolvable && view === "resolved";
+  const toggle = resolvable ? (
+    <SegmentedControl size="sm" aria-label="Source view" value={view} options={SOURCE_VIEWS} onChange={setView} />
+  ) : undefined;
   return (
     <div data-step-source="">
       <Section name="source" title="Source" aside={location}>
         {source.error ? (
           <div className={cn("rounded border px-2 py-1 text-xs", ALERT_ROW)}>Source unavailable: {source.error}</div>
+        ) : resolved && source.resolvedError ? (
+          <>
+            {toggle}
+            <div role="alert" className={cn("rounded border px-2 py-1 text-xs", ALERT_ROW)}>Could not resolve templates: {source.resolvedError}</div>
+          </>
         ) : (
-          <CodeBlock language={source.language} source={source.text ?? ""} copyable />
+          <CodeBlock language={source.language} source={(resolved ? source.resolved : source.text) ?? ""} copyable toolbar={toggle} />
         )}
         {source.moreLines ? <div className="text-[11px] text-muted-foreground">… {source.moreLines} more lines</div> : null}
       </Section>

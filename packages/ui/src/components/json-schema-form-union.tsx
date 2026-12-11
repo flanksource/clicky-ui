@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Select } from "./select";
 import { SegmentedControl } from "./SegmentedControl";
 import {
-  unionBranches, matchesUnionBranch, branchTitle, branchType, seedUnionBranch,
+  unionBranches, matchesUnionBranch, branchLabels, branchType, seedUnionBranch,
   stringListBranch, stringListTags, stringListValue,
 } from "./json-schema-form-union-model";
 import type { FieldControl, RenderContext } from "./json-schema-form-types";
@@ -43,10 +43,7 @@ function BranchControl({ field, fieldId, ctx }: { field: FieldControl; fieldId: 
     ["string", "number", "integer", "boolean"].includes(branchType(item)) && Object.keys(item).every((key) => key === "type"),
   );
   const disabled = ctx.readOnly || field.readOnly;
-  const options = branches.map((item, i) => {
-    const title = branchTitle(item);
-    return { value: String(i), label: title && branches.filter((other) => branchTitle(other) === title).length === 1 ? title : `${title ?? "Variant"} (${branchType(item)} ${i + 1})` };
-  });
+  const options = branchLabels(branches).map((label, i) => ({ value: String(i), label }));
   const selectBranch = (value: string) => {
     const next = Number(value);
     const target = branches[next];

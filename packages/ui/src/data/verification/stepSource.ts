@@ -16,6 +16,10 @@ export type StepSource = {
   moreLines?: number;
   /** Why the lines could not be read; set instead of `text`. */
   error?: string;
+  /** `text` with its `{{…}}` templates rendered as the step ran them. */
+  resolved?: string;
+  /** Why `text` could not be rendered; set instead of `resolved`. */
+  resolvedError?: string;
 };
 
 export type StepSourceResult =
@@ -58,6 +62,8 @@ export function readStepSource(detail: unknown): StepSourceResult {
       text: optionalField(raw, "text", isString, "a string"),
       moreLines: optionalField(raw, "more_lines", isNumber, "a number"),
       error: optionalField(raw, "error", isString, "a string"),
+      resolved: optionalField(raw, "resolved", isString, "a string"),
+      resolvedError: optionalField(raw, "resolved_error", isString, "a string"),
     };
     for (const [key, value] of Object.entries(optional)) {
       if (value !== undefined) (source as Rec)[key] = value;
