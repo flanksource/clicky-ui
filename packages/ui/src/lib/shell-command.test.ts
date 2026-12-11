@@ -1,5 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { shellCommandLine, shellQuote } from "./shell-command";
+import { shellCommandLine, shellCommandLines, shellQuote, splitShellWords } from "./shell-command";
+
+describe("splitShellWords", () => {
+  it.each([
+    ["git status", ["git", "status"]],
+    ["  git   status  ", ["git", "status"]],
+    ["printf '%s|%s' 'east coast' 'it'\\''s 0'", ["printf", "'%s|%s'", "'east coast'", "'it'\\''s 0'"]],
+    ['echo "a b" c\\ d', ["echo", '"a b"', "c\\ d"]],
+    ["", []],
+  ])("splits %j into words, keeping each word's quoting", (line, words) => {
+    expect(splitShellWords(line)).toEqual(words);
+  });
+});
+
+describe("shellCommandLines", () => {
+  it("puts each flag with its value on its own indented continuation line", () => {
+    expect(
+      shellCommandLines(
+        "cd /repo && oipa-cli --context prod-bots --no-progress osc run --prepare '/a b/xml' --manifest /m.json --ndjson",
+      ),
+    ).toBe(
+      [
+        "cd /repo && oipa-cli \\",
+        "  --context prod-bots \\",
+        "  --no-progress osc run \\",
+        "  --prepare '/a b/xml' \\",
+        "  --manifest /m.json \\",
+        "  --ndjson",
+      ].join("\n"),
+    );
+  });
+
+  it("keeps a command without flags on one line", () => {
+    expect(shellCommandLines("git status")).toBe("git status");
+  });
+});
 
 describe("shellQuote", () => {
   it.each([

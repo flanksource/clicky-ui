@@ -9,6 +9,7 @@ import { type VariantProps } from "class-variance-authority";
 import { cn } from "../lib/utils";
 import { badgeVariants } from "./badge-variants";
 import { Icon, type StaticIconComponent } from "./Icon";
+import { InlineGlyph } from "./InlineGlyph";
 
 type LegacyBadgeVariantProps = VariantProps<typeof badgeVariants>;
 
@@ -34,6 +35,7 @@ type RichSizeClasses = {
   frame: string;
   segment: string;
   text: string;
+  /** Icon width and height, as a CSS length. */
   icon: string;
   gap: string;
 };
@@ -43,35 +45,35 @@ const RICH_SIZE_CLASSES: Record<BadgeSize, RichSizeClasses> = {
     frame: "min-h-4",
     segment: "px-1.5 py-0.5",
     text: "text-[10px] leading-4",
-    icon: "h-3 w-3",
+    icon: "0.75rem",
     gap: "gap-1",
   },
   xs: {
     frame: "min-h-[18px]",
     segment: "px-2 py-0.5",
     text: "text-[11px] leading-4",
-    icon: "h-3.5 w-3.5",
+    icon: "0.875rem",
     gap: "gap-1",
   },
   sm: {
     frame: "min-h-5",
     segment: "px-2 py-0.5",
     text: "text-xs leading-4",
-    icon: "h-3.5 w-3.5",
+    icon: "0.875rem",
     gap: "gap-1.5",
   },
   md: {
     frame: "min-h-6",
     segment: "px-2.5 py-1",
     text: "text-sm leading-4",
-    icon: "h-4 w-4",
+    icon: "1rem",
     gap: "gap-1.5",
   },
   lg: {
     frame: "min-h-7",
     segment: "px-3 py-1.5",
     text: "text-base leading-5",
-    icon: "h-5 w-5",
+    icon: "1.25rem",
     gap: "gap-2",
   },
 };
@@ -579,6 +581,31 @@ function renderRoot({
   );
 }
 
+// An icon beside text sits in a baseline row through InlineGlyph, so it centres on the text's cap
+// height; an icon with no text beside it is centred like any other flex item.
+function withGlyph({
+  icon,
+  size,
+  gap,
+  text,
+}: {
+  icon: string | StaticIconComponent | undefined;
+  size: string;
+  gap: string;
+  text: ReactNode;
+}) {
+  if (!icon) return text;
+  if (text == null || text === false) {
+    return <Icon {...(typeof icon === "string" ? { name: icon } : { icon })} width={size} className="shrink-0" />;
+  }
+  return (
+    <span className={cn("inline-flex min-w-0 items-baseline", gap)}>
+      <InlineGlyph icon={icon} size={size} />
+      {text}
+    </span>
+  );
+}
+
 export function Badge({
   tone,
   variant,
@@ -651,22 +678,22 @@ export function Badge({
         className,
       ),
       style: legacyStyle,
-      content: (
-        <>
-          {icon && (
-            <Icon
-              {...(typeof icon === "string" ? { name: icon } : { icon })}
-              className="text-[1em]"
-            />
-          )}
-          {count !== undefined && <span>{count}</span>}
-          {children != null && (
-            <span className={textBehaviorClasses} title={legacyChildren.title}>
-              {legacyChildren.content}
-            </span>
-          )}
-        </>
-      ),
+      content: withGlyph({
+        icon,
+        size: "1em",
+        gap: "gap-1",
+        text:
+          count === undefined && children == null ? null : (
+            <>
+              {count !== undefined && <span>{count}</span>}
+              {children != null && (
+                <span className={textBehaviorClasses} title={legacyChildren.title}>
+                  {legacyChildren.content}
+                </span>
+              )}
+            </>
+          ),
+      }),
     });
   }
 
@@ -748,15 +775,20 @@ export function Badge({
     applyColorValue(borderColor, "borderColor", wrapperStyle, wrapperClasses);
   }
 
-  const iconEl = icon ? (
-    <Icon
-      {...(typeof icon === "string" ? { name: icon } : { icon })}
-      className={cn("shrink-0", sizeClasses.icon)}
-    />
-  ) : null;
+  const hasLabelSegment = richLabel != null || icon != null;
+  const labelSegment = withGlyph({
+    icon,
+    size: sizeClasses.icon,
+    gap: sizeClasses.gap,
+    text:
+      richLabel != null ? (
+        <span className={textBehaviorClasses} title={resolvedLabel.title}>
+          {resolvedLabel.content}
+        </span>
+      ) : null,
+  });
 
   if (resolvedVariant === "label") {
-    const hasLabelSegment = richLabel != null || iconEl != null;
     const labelClasses = [
       "inline-flex items-center self-stretch",
       richValue != null ? "shrink-0" : "min-w-0",
@@ -795,12 +827,7 @@ export function Badge({
         <>
           {hasLabelSegment && (
             <span className={cn(labelClasses, labelClassName)} style={labelStyle}>
-              {iconEl}
-              {richLabel != null && (
-                <span className={textBehaviorClasses} title={resolvedLabel.title}>
-                  {resolvedLabel.content}
-                </span>
-              )}
+              {labelSegment}
             </span>
           )}
           {richValue != null && (
@@ -824,7 +851,7 @@ export function Badge({
   ];
   const valueClasses = [
     "inline-flex min-w-0 items-center font-semibold",
-    richLabel != null || iconEl != null ? "flex-1" : "",
+    hasLabelSegment ? "flex-1" : "",
     sizeClasses.segment,
   ];
 
@@ -843,15 +870,8 @@ export function Badge({
     style: wrapperStyle,
     content: (
       <>
-        {(richLabel != null || iconEl != null) && (
-          <span className={cn(labelClasses, labelClassName)}>
-            {iconEl}
-            {richLabel != null && (
-              <span className={textBehaviorClasses} title={resolvedLabel.title}>
-                {resolvedLabel.content}
-              </span>
-            )}
-          </span>
+        {hasLabelSegment && (
+          <span className={cn(labelClasses, labelClassName)}>{labelSegment}</span>
         )}
         {richValue != null && (
           <span className={cn(valueClasses, valueClassName)}>
