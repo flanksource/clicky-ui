@@ -27,6 +27,23 @@ export {
 } from "./hooks/use-sort";
 export { useHistoryRoute, type UseHistoryRouteOptions } from "./hooks/use-history-route";
 export {
+  useUrlState,
+  useUrlTableState,
+  type UrlStateCodecOptions,
+  type UrlStateSetOptions,
+  type UrlStateSetter,
+  type UrlStateStringOptions,
+  type UrlTableState,
+  type UseUrlTableStateOptions,
+  type UseUrlTableStateResult,
+} from "./hooks/use-url-state";
+export {
+  useUnsavedChangesGuard,
+  DEFAULT_UNSAVED_CHANGES_MESSAGE,
+  type UnsavedChangesGuard,
+  type UseUnsavedChangesGuardOptions,
+} from "./hooks/use-unsaved-changes-guard";
+export {
   useEventSourceFactory,
   type EventSourceFactory,
   type EventSourceLike,

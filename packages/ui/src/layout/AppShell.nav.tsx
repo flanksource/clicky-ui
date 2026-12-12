@@ -17,6 +17,12 @@ import {
   useNavDrag,
   type NavDragState,
 } from "./AppShell.nav.drag";
+import {
+  isNavItemActive,
+  NavPathnameContext,
+  resolveNavOrder,
+  useNavPathname,
+} from "./AppShell.nav.match";
 
 // Per-group collapsed state. Owned by the host (AppShell, or NavigationTree
 // outside it) via `useGroupCollapsed` and passed down, because AppShell renders
@@ -41,25 +47,44 @@ export function NavSections({
   onNavigate?: () => void;
   className?: string;
 }) {
+  const { pathname } = useRouter();
   return (
-    <nav
-      className={cn(
-        "flex flex-col gap-0.5",
-        collapsed ? "px-2" : "px-density-2",
-        className,
-      )}
-    >
-      {sections.map((section, index) => (
-        <NavSection
-          key={section.label ?? `section-${index}`}
-          section={section}
-          collapsed={collapsed}
-          groupState={groupState}
-          {...(onNavigate ? { onNavigate } : {})}
-        />
-      ))}
-    </nav>
+    <NavPathnameContext.Provider value={pathname}>
+      <nav
+        className={cn(
+          "flex flex-col gap-0.5",
+          collapsed ? "px-2" : "px-density-2",
+          className,
+        )}
+      >
+        {sections.map((section, index) => (
+          <NavSection
+            key={section.label ?? `section-${index}`}
+            section={section}
+            collapsed={collapsed}
+            groupState={groupState}
+            {...(onNavigate ? { onNavigate } : {})}
+          />
+        ))}
+      </nav>
+    </NavPathnameContext.Provider>
   );
+}
+
+type NavChild =
+  | { kind: "item"; key: string; item: AppShellNavItem }
+  | { kind: "group"; key: string; group: AppShellNavGroup };
+
+// orderedNavChildren interleaves a parent's items and groups per its `order`.
+// `first` is the default for children `order` leaves out: the list variant has
+// always shown items before groups, the tree variant groups before items.
+function orderedNavChildren(
+  parent: { items?: AppShellNavItem[]; groups?: AppShellNavGroup[]; order?: string[] },
+  first: "items" | "groups",
+): NavChild[] {
+  const items = (parent.items ?? []).map((item): NavChild => ({ kind: "item", key: item.key, item }));
+  const groups = (parent.groups ?? []).map((group): NavChild => ({ kind: "group", key: group.key, group }));
+  return resolveNavOrder(first === "items" ? [...items, ...groups] : [...groups, ...items], parent.order);
 }
 
 function NavSection({
@@ -120,25 +145,23 @@ function NavSection({
       {folded ? null : section.variant === "tree" && !collapsed ? <NavTree section={section} groupState={groupState} dragState={dragState}
         renderItem={(item, options) => <NavItemRow item={item} collapsed={false} renderLink={renderLink}
           {...(options.drag ? { dragState } : {})} {...(onNavigate ? { onNavigate } : {})} />} /> : <>
-      {section.variant !== "tree" &&
-        section.items?.map((item) => (
+      {orderedNavChildren(section, section.variant === "tree" ? "groups" : "items").map((child) =>
+        child.kind === "item" ? (
           <NavItemRow
-            key={item.key}
-            item={item}
+            key={`item:${child.key}`}
+            item={child.item}
             collapsed={collapsed}
             renderLink={renderLink}
             dragState={dragState}
             {...(onNavigate ? { onNavigate } : {})}
           />
-        ))}
-      {section.groups?.map((group) =>
-        // A collapsed rail has no room for group headings, so the whole
+        ) : // A collapsed rail has no room for group headings, so the whole
         // subtree flattens into the icon strip rather than hiding behind
         // toggles the user cannot see.
         collapsed ? (
-          flattenGroup(group).map((item) => (
+          flattenGroup(child.group).map((item) => (
             <NavItemRow
-              key={item.key}
+              key={`item:${item.key}`}
               item={item}
               collapsed
               renderLink={renderLink}
@@ -148,8 +171,8 @@ function NavSection({
           ))
         ) : (
           <NavGroupRows
-            key={group.key}
-            group={group}
+            key={`group:${child.key}`}
+            group={child.group}
             renderLink={renderLink}
             groupState={groupState}
             dragState={dragState}
@@ -157,29 +180,19 @@ function NavSection({
           />
         ),
       )}
-      {section.variant === "tree" &&
-        section.items?.map((item) => (
-          <NavItemRow
-            key={item.key}
-            item={item}
-            collapsed={collapsed}
-            renderLink={renderLink}
-            dragState={dragState}
-            {...(onNavigate ? { onNavigate } : {})}
-          />
-        ))}
       </>}
     </div>
   );
 }
 
 // flattenGroup collects every destination in a group's subtree — its own row
-// (when it has one), its items, and everything under its nested groups.
+// (when it has one), then its items and nested groups in the group's `order`.
 function flattenGroup(group: AppShellNavGroup): AppShellNavItem[] {
   return [
     ...(group.item ? [group.item] : []),
-    ...group.items,
-    ...(group.groups ?? []).flatMap(flattenGroup),
+    ...orderedNavChildren(group, "items").flatMap((child) =>
+      child.kind === "item" ? [child.item] : flattenGroup(child.group),
+    ),
   ];
 }
 
@@ -340,26 +353,27 @@ function NavGroupRows({
       )}
       {!collapsed && (
         <div className="ml-4 mt-0.5 flex flex-col gap-0.5">
-          {group.items.map((item) => (
+          {orderedNavChildren(group, "items").map((child) =>
+            child.kind === "item" ? (
               <NavItemRow
-                key={item.key}
-                item={item}
+                key={`item:${child.key}`}
+                item={child.item}
                 collapsed={false}
                 renderLink={renderLink}
                 dragState={dragState}
                 {...(onNavigate ? { onNavigate } : {})}
               />
-            ))}
-          {group.groups?.map((child) => (
-            <NavGroupRows
-              key={child.key}
-              group={child}
-              renderLink={renderLink}
-              groupState={groupState}
-              dragState={dragState}
-              {...(onNavigate ? { onNavigate } : {})}
-            />
-          ))}
+            ) : (
+              <NavGroupRows
+                key={`group:${child.key}`}
+                group={child.group}
+                renderLink={renderLink}
+                groupState={groupState}
+                dragState={dragState}
+                {...(onNavigate ? { onNavigate } : {})}
+              />
+            ),
+          )}
         </div>
       )}
     </div>
@@ -383,10 +397,11 @@ function NavItemRow({
   const [contextTarget, setContextTarget] = useState<HTMLElement | null>(null);
   const target = { key: item.key, kind: "item" } as const;
   const dragProps = dragState?.props({ drag: target, drop: target });
+  const active = isNavItemActive(item, useNavPathname());
   const className = cn(
     "flex w-full items-center gap-2.5 rounded-md px-density-2 py-1.5 text-left text-[13px] text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
     collapsed && "justify-center px-0",
-    item.active && "bg-sidebar-accent font-medium text-sidebar-primary",
+    active && "bg-sidebar-accent font-medium text-sidebar-primary",
   );
   const children: ReactNode = (
     <>

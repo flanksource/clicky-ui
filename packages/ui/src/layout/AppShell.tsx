@@ -10,6 +10,8 @@ import { NavSections } from "./AppShell.nav";
 import { useGroupCollapsed } from "./useGroupCollapsed";
 import type { AppShellNavDrag } from "./AppShell.nav.drag";
 import { contentWidthClassName, type ContentWidth } from "./content-width";
+import { ErrorWrapper, type ErrorWrapperProps } from "../components/ErrorWrapper";
+import { useRouter } from "../rpc/router";
 
 // AppShell is a sidebar-first application shell. The full-height DARK nav rail
 // owns the brand + collapse toggle and renders grouped nav sections; the top bar
@@ -28,8 +30,21 @@ export type AppShellNavItem = {
   label: ReactNode;
   /** Leading icon (icon name or component). */
   icon?: string | StaticIconComponent;
-  /** Highlights the item as the current location. */
+  /** Highlights the item as the current location. Wins over `match` when set. */
   active?: boolean;
+  /**
+   * Derives `active` from the RouterAdapter's pathname instead of the host
+   * computing it. Ignored when `active` is set; absent means the item is never
+   * highlighted by the shell (the previous behaviour).
+   *
+   * - `"exact"`: the pathname equals `to` (trailing slash and query ignored).
+   * - `"prefix"`: the pathname is `to` or below it (`/rates` matches `/rates/preview`
+   *   but not `/rates-archive`). A `to` of `/` only matches `/`.
+   * - `string[]`: route patterns, any of which matches. `:name` matches one
+   *   segment and a trailing `*` matches the rest, e.g. `["/template-editor/:name"]`.
+   *   An empty list throws.
+   */
+  match?: "exact" | "prefix" | string[];
   /** Routing destination; rendered as an anchor via the RouterAdapter. */
   to: string;
   /** Opens `to` in a new tab. */
@@ -72,8 +87,9 @@ export type AppShellNavGroup = {
   groups?: AppShellNavGroup[];
   /**
    * Render order of this group's children, as keys of `items` and `groups`,
-   * interleaving the two. Tree variant only. Children whose keys are omitted
-   * follow in the default order (groups, then items); a key matching no child
+   * interleaving the two. Honoured by both nav variants. Children whose keys
+   * are omitted follow, items before groups in the list variant and groups
+   * before items in the tree variant; a key matching no child (or repeated)
    * throws.
    */
   order?: string[];
@@ -131,9 +147,11 @@ export type AppShellNavSection = {
   groups?: AppShellNavGroup[];
   /**
    * Render order of the section's children, as keys of `items` and `groups`,
-   * interleaving the two. Tree variant only; absent keeps groups before items.
-   * Children whose keys are omitted follow in the default order; a key
-   * matching no child throws.
+   * interleaving the two. Honoured by both variants (and by a collapsed rail,
+   * which flattens groups in place). Absent keeps the default: items before
+   * groups in the list variant, groups before items in the tree variant.
+   * Children whose keys are omitted follow in that default order; a key
+   * matching no child (or repeated) throws.
    */
   order?: string[];
   /**
@@ -181,8 +199,14 @@ export type AppShellProps = {
   sidebar?: ReactNode | ((collapsed: boolean) => ReactNode);
   /** Pinned below the rail header (e.g. a context switcher). */
   sidebarHeader?: ReactNode;
-  /** Pinned to the bottom of the rail (version, account). */
-  sidebarFooter?: ReactNode;
+  /**
+   * Pinned to the bottom of the rail (version, account). A function receives
+   * the collapsed flag, like `sidebar`, so it can render a compact icon form
+   * and is centred in the collapsed rail. A plain node is hidden while the
+   * rail is collapsed — it was laid out for the expanded width. The mobile
+   * drawer always renders the expanded form.
+   */
+  sidebarFooter?: ReactNode | ((collapsed: boolean) => ReactNode);
   /** Show the collapse toggle. Defaults to true when a rail is present. */
   collapsible?: boolean;
   /** Initial collapsed state (uncontrolled). */
@@ -222,6 +246,16 @@ export type AppShellProps = {
   children: ReactNode;
   /** Centers content at responsive wide breakpoints, or allows it to fill the workspace. */
   contentWidth?: ContentWidth;
+  /**
+   * Wraps the main content in an inline {@link ErrorWrapper} that resets when
+   * the RouterAdapter's pathname changes, so a page crash leaves the rail,
+   * header and any chat widget usable and navigating away recovers. Pass an
+   * object to add `onError`, `onReset`, a custom `renderFallback`, or extra
+   * `resetKeys` (appended after the pathname).
+   */
+  contentErrorBoundary?:
+    | boolean
+    | Pick<ErrorWrapperProps, "onError" | "onReset" | "renderFallback" | "resetKeys">;
 
   /**
    * Outlines every slot in its own colour and labels it with its `data-slot`
@@ -244,6 +278,22 @@ function readStored(key: string | undefined): string | null {
 }
 
 const DEFAULT_GROUP_COLLAPSE_KEY = "clicky-ui:app-shell:groups";
+
+function ContentBoundary({
+  boundary,
+  children,
+}: {
+  boundary: true | Exclude<AppShellProps["contentErrorBoundary"], boolean | undefined>;
+  children: ReactNode;
+}) {
+  const { pathname } = useRouter();
+  const { resetKeys = [], ...rest } = boundary === true ? {} : boundary;
+  return (
+    <ErrorWrapper variant="inline" resetKeys={[pathname, ...resetKeys]} {...rest}>
+      {children}
+    </ErrorWrapper>
+  );
+}
 
 export function AppShell(props: AppShellProps) {
   const {
@@ -274,6 +324,7 @@ export function AppShell(props: AppShellProps) {
     bodyBackLabel = "Back",
     children,
     contentWidth = "contained",
+    contentErrorBoundary,
     debugSlots = false,
     className,
     headerClassName,
@@ -333,6 +384,19 @@ export function AppShell(props: AppShellProps) {
               {...(onNavigate ? { onNavigate } : {})}
             />
           );
+  const renderSidebarFooter = (collapsedValue: boolean) =>
+    typeof sidebarFooter === "function"
+      ? sidebarFooter(collapsedValue)
+      : collapsedValue
+        ? null
+        : sidebarFooter;
+  const railFooter = hasSidebar ? renderSidebarFooter(collapsed) : null;
+  const drawerFooter = hasSidebar && mobileSidebarOpen ? renderSidebarFooter(false) : null;
+  const content = contentErrorBoundary ? (
+    <ContentBoundary boundary={contentErrorBoundary}>{children}</ContentBoundary>
+  ) : (
+    children
+  );
 
   return (
     <div
@@ -389,12 +453,15 @@ export function AppShell(props: AppShellProps) {
           <div className="min-h-0 flex-1 overflow-y-auto py-density-2">
             {renderSidebarContent(collapsed)}
           </div>
-          {sidebarFooter && (
+          {railFooter && (
             <div
               data-slot="app-shell-sidebar-footer"
-              className="mt-auto shrink-0 border-t border-sidebar-border px-density-3 py-density-2"
+              className={cn(
+                "mt-auto shrink-0 border-t border-sidebar-border py-density-2",
+                collapsed ? "flex justify-center px-2" : "px-density-3",
+              )}
             >
-              {sidebarFooter}
+              {railFooter}
             </div>
           )}
         </aside>
@@ -587,11 +654,11 @@ export function AppShell(props: AppShellProps) {
                 <main
                   data-slot="app-shell-main"
                   className={cn(
-                    "min-h-0 min-w-0 flex-1 overflow-auto",
+                    "min-h-0 min-w-0 flex-1 overflow-auto bg-shell-content",
                     contentClassName,
                   )}
                 >
-                  {children}
+                  {content}
                 </main>
               </div>
             }
@@ -601,7 +668,7 @@ export function AppShell(props: AppShellProps) {
           <main
             data-slot="app-shell-main"
             className={cn(
-              "min-h-0 min-w-0 flex-1 overflow-auto",
+              "min-h-0 min-w-0 flex-1 overflow-auto bg-shell-content",
               contentClassName,
             )}
           >
@@ -610,7 +677,7 @@ export function AppShell(props: AppShellProps) {
               data-content-width={contentWidth}
               className={cn(contentWidthClassName(contentWidth), "h-full")}
             >
-              {children}
+              {content}
             </div>
           </main>
         )}
@@ -654,9 +721,9 @@ export function AppShell(props: AppShellProps) {
             <div className="min-h-0 flex-1 overflow-y-auto py-density-2">
               {renderSidebarContent(false, () => setMobileSidebarOpen(false))}
             </div>
-            {sidebarFooter && (
+            {drawerFooter && (
               <div className="mt-auto shrink-0 border-t border-sidebar-border px-density-3 py-density-2">
-                {sidebarFooter}
+                {drawerFooter}
               </div>
             )}
           </aside>

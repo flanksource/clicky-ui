@@ -225,7 +225,7 @@ export function EntityExplorerApp({
         </div>
       }
       navSections={navSections}
-      sidebarFooter={<ThemeSwitcher />}
+      sidebarFooter={() => <ThemeSwitcher />}
       {...(actions ? { actions } : {})}
       // The page header belongs to the host, not to OperationCatalog — the
       // catalog renders only its results. OperationEntityPage still titles
