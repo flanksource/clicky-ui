@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { EvalRequest } from "../expressions/playground/api.ts";
 import { jsonPathPlaygroundEvaluator } from "./jsonPathPlaygroundEvaluator";
-import type { JSONPathEvalRequest, JSONPathEvalResult } from "./JSONPathPlayground";
+import type { JSONPathEvalRequest, JSONPathEvalResult } from "./jsonPathPlaygroundContext";
 
 const ROW = { metadata: { email: "ada@example.com" }, tags: ["a", "b"] };
 

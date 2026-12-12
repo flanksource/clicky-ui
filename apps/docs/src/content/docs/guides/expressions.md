@@ -88,6 +88,19 @@ export function ExpressionsPage() {
 
 The host owns navigation and gives the playground a bounded height. If the application already provides theme and density contexts, mount the playground inside them.
 
+### JSONPath fields
+
+`JSONPathField` (and the forms that embed it, such as the secret picker's Helm values) is exported from `@flanksource/clicky-ui/components`, which never imports Monaco. Its full-size playground is opt-in: wrap the field, or a whole form, in `JSONPathPlaygroundProvider` with `JSONPathPlayground` from `@flanksource/clicky-ui/expressions/playground`. Without a provider the field keeps its input and JSON-path dropdown and has no **Open playground…** action.
+
+```tsx
+import { JSONPathField, JSONPathPlaygroundProvider } from "@flanksource/clicky-ui/components";
+import { JSONPathPlayground } from "@flanksource/clicky-ui/expressions/playground";
+
+<JSONPathPlaygroundProvider playground={JSONPathPlayground}>
+  <JSONPathField aria-label="Records" json={sample} value={path} onChange={setPath} />
+</JSONPathPlaygroundProvider>;
+```
+
 | Prop | Purpose |
 | --- | --- |
 | `apiBase` | Mounted API prefix; defaults to `/api`. Supply it without a trailing slash. |

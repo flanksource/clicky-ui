@@ -1,22 +1,13 @@
 import { QueryClient, QueryClientContext, QueryClientProvider } from "@tanstack/react-query";
-import { lazy, Suspense, useContext, useState, type ReactNode } from "react";
+import { Suspense, useContext, useState, type ReactNode } from "react";
 import { ConnectionPicker, type ConnectionCreateRequest } from "../connections/ConnectionPicker";
 import { ErrorDetails } from "../data/diagnostics/ErrorDetails";
 import { Modal } from "../overlay/Modal";
 import { ErrorWrapper } from "./ErrorWrapper";
-import { useConnectionApiBase } from "./form-connection-context";
+import { useConnectionApiBase, useConnectionCreateDialog } from "./form-connection-context";
 import type { FieldControl, FieldOption } from "./json-schema-form-types";
 import { comboboxAriaProps, toText } from "./json-schema-form-utils";
 import type { FormSize } from "./json-schema-form-size";
-
-// The create dialog pulls in the whole schema form; it loads when first opened.
-// Besides keeping the dialog out of every form's bundle, the dynamic import
-// keeps the module graph one-directional: the form never statically imports
-// something that imports the form.
-const LazyCreateConnectionDialog = lazy(async () => {
-  const mod = await import("../connections/CreateConnectionDialog");
-  return { default: mod.CreateConnectionDialog };
-});
 
 // connectionTypes reads `x-connection-types` off a `format: "connection"`
 // property: absent means any type, present must be a non-empty list of names.
@@ -33,8 +24,12 @@ function connectionTypes(field: FieldControl): string[] | undefined {
 
 // ConnectionLookupControl is the picker for a `format: "connection"` lookup
 // field: the lookup's options in a ConnectionPicker whose value is the
-// `connection://` ref. When the form was given a `connectionApiBase` the menu
-// ends with "New {type} connection…", which creates one and selects it.
+// `connection://` ref. When the form was given a `connectionApiBase` and the
+// host supplied a create dialog, the menu ends with "New {type} connection…",
+// which creates one and selects it; without a dialog the action is hidden. The
+// dialog is the host's, supplied by ConnectionCreateDialogProvider: it renders
+// the whole schema form with its Monaco YAML view, which this module must not
+// import (statically or lazily) or every form's bundle carries Monaco.
 export function ConnectionLookupControl({
   field,
   fieldId,
@@ -53,8 +48,10 @@ export function ConnectionLookupControl({
   onSearch: (query: string) => void;
 }) {
   const apiBase = useConnectionApiBase();
+  const CreateDialog = useConnectionCreateDialog();
   const [creating, setCreating] = useState<ConnectionCreateRequest>();
   const types = connectionTypes(field);
+  const canCreate = Boolean(apiBase && CreateDialog);
 
   return (
     <>
@@ -68,15 +65,15 @@ export function ConnectionLookupControl({
         loading={loading}
         onSearch={onSearch}
         {...(types ? { types } : {})}
-        {...(apiBase ? { onCreate: setCreating } : {})}
+        {...(canCreate ? { onCreate: setCreating } : {})}
         {...(field.nullable
           ? { clearable: true, clearLabel: `Clear ${field.label} to null`, onClear: () => field.onChange(null) }
           : {})}
         {...comboboxAriaProps(field, fieldId)}
       />
-      {creating && apiBase ? (
+      {creating && apiBase && CreateDialog ? (
         <CreateConnectionHost onClose={() => setCreating(undefined)}>
-          <LazyCreateConnectionDialog
+          <CreateDialog
             apiBase={apiBase}
             existing={options.map((option) => option.value)}
             {...(creating.type ? { type: creating.type } : {})}

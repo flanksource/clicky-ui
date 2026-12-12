@@ -1,63 +1,17 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { cn } from "../lib/utils";
-import { Icon } from "../data/Icon";
-import { initialInput, rowSamples } from "../expressions/playground/hostEvaluation";
-import { LazyEmbeddedPlayground } from "../expressions/playground/LazyEmbeddedPlayground";
-import type { FormatPath } from "../expressions/playground/api";
-import { UiInfo, UiWarningTriangle } from "../icons";
-import { Modal } from "../overlay/Modal";
-import { Button } from "./button";
-import { jsonPathPlaygroundEvaluator } from "./jsonPathPlaygroundEvaluator";
-
-/** What evaluating an expression against one row reports back. */
-export interface JSONPathEvalResult {
-  matches: unknown[];
-  count: number;
-  /** Why the expression could not be evaluated — a parse error is an answer, not a failure. */
-  error?: string;
-  /** Backend field the expression addresses, when it addresses one rather than selecting a set. */
-  filterField?: string;
-}
-
-export interface JSONPathEvalRequest {
-  jsonpath: string;
-  /** Column the path is rooted at, when it addresses a decoded JSON-encoded column. */
-  source?: string;
-  row: unknown;
-}
-
-export interface JSONPathPlaygroundProps {
-  open: boolean;
-  onClose: () => void;
-  /** Sampled rows to browse. "All samples" appears once there is more than one. */
-  rows: unknown[];
-  /** The expression the field currently holds. */
-  value: string;
-  /** Commits the drafted expression, along with the column it must be rooted at. */
-  onCommit: (path: string, context: { root?: string }) => void;
-  /**
-   * True when `onCommit` writes the root itself. It only changes what the
-   * dialog says about a path that descends into an encoded column: that the
-   * root will be recorded, rather than instructing the author to go and record
-   * it. Consumers that drop the root leave this unset and keep the warning.
-   */
-  assignsRoot?: boolean;
-  /**
-   * The column the field's path is *already* rooted at — its saved `source`.
-   *
-   * Without it the dialog evaluates from the row while the value it was opened
-   * with is written against a decoded column, so a column that works perfectly
-   * well reports no matches and an author is invited to fix it.
-   */
-  source?: string;
-  /**
-   * Evaluates the draft against the input row, on the backend that will run it.
-   * Without it the dialog can pick a path from the object graph but not preview
-   * what it selects, and says so instead of guessing.
-   */
-  evaluate?: (request: JSONPathEvalRequest) => Promise<JSONPathEvalResult>;
-  title?: string;
-}
+import { Button } from "../../components/button";
+import { jsonPathPlaygroundEvaluator } from "../../components/jsonPathPlaygroundEvaluator";
+import type {
+  JSONPathEvalResult,
+  JSONPathPlaygroundProps,
+} from "../../components/jsonPathPlaygroundContext";
+import { Icon } from "../../data/Icon";
+import { UiInfo, UiWarningTriangle } from "../../icons";
+import { cn } from "../../lib/utils";
+import { Modal } from "../../overlay/Modal";
+import type { FormatPath } from "./api";
+import { initialInput, rowSamples } from "./hostEvaluation";
+import { LazyEmbeddedPlayground } from "./LazyEmbeddedPlayground";
 
 /**
  * The full-size counterpart to the inline JSONPath dropdown: the expression

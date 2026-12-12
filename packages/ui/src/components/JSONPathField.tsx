@@ -5,10 +5,10 @@ import { IconButton } from "./IconButton";
 import { InputField, type InputFieldInputProps } from "./InputField";
 import { buildJSONPathNode, type JSONPathNode } from "./jsonPathTree";
 import {
-  JSONPathPlayground,
+  useJSONPathPlayground,
   type JSONPathEvalRequest,
   type JSONPathEvalResult,
-} from "./JSONPathPlayground";
+} from "./jsonPathPlaygroundContext";
 import { TreePickerField } from "./TreePickerField";
 
 export type { JSONPathNode } from "./jsonPathTree";
@@ -25,7 +25,11 @@ export type JSONPathFieldProps = Omit<InputFieldInputProps, "onChange" | "suffix
    * alone — a field absent from the first row cannot be browsed otherwise.
    */
   rows?: unknown[];
-  /** Enables the playground's live match preview. See JSONPathPlaygroundProps. */
+  /**
+   * Enables the playground's live match preview. See JSONPathPlaygroundProps.
+   * The playground itself is opt-in through `JSONPathPlaygroundProvider`;
+   * without one the field has no "Open playground…" action.
+   */
   evaluate?: (request: JSONPathEvalRequest) => Promise<JSONPathEvalResult>;
   /**
    * Commits a picked path together with the column it must be rooted at, set
@@ -58,6 +62,7 @@ export function JSONPathField({
   "aria-label": ariaLabel,
   ...inputProps
 }: JSONPathFieldProps) {
+  const Playground = useJSONPathPlayground();
   const [playgroundOpen, setPlaygroundOpen] = useState(false);
   const roots = useMemo(() => json === undefined ? [] : [buildJSONPathNode(json, "$", 0)], [json]);
   const playgroundRows = useMemo(
@@ -83,19 +88,23 @@ export function JSONPathField({
         // The dropdown caps its walk to open instantly, so it can run out of
         // room on a document this row happens to be. The playground is where
         // that document is browsed in full.
-        renderFooter={({ close }) => (
-          <button
-            type="button"
-            onClick={() => {
-              close();
-              setPlaygroundOpen(true);
-            }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-          >
-            <Icon icon={UiFullscreen} className="text-xs" />
-            Open playground…
-          </button>
-        )}
+        {...(Playground
+          ? {
+              renderFooter: ({ close }: { close: () => void }) => (
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    setPlaygroundOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                >
+                  <Icon icon={UiFullscreen} className="text-xs" />
+                  Open playground…
+                </button>
+              ),
+            }
+          : {})}
         renderRow={({ node }) => (
           <span className="flex min-w-0 flex-1 items-center gap-density-2 font-mono text-xs">
             <span className="shrink-0 text-primary">{node.path}</span>
@@ -124,8 +133,8 @@ export function JSONPathField({
           />
         )}
       />
-      {playgroundOpen && (
-        <JSONPathPlayground
+      {Playground && playgroundOpen && (
+        <Playground
           open
           onClose={() => setPlaygroundOpen(false)}
           rows={playgroundRows}

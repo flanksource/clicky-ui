@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { Combobox } from "../../components/Combobox";
 import { JSONPathField } from "../../components/JSONPathField";
+import { JSONPathPlaygroundProvider } from "../../components/jsonPathPlaygroundContext";
+import { JSONPathPlayground } from "../../expressions/playground/JSONPathPlayground";
 import { SegmentedControl } from "../../components/SegmentedControl";
 import { UiBraces, UiColumns, UiDatabase, UiFunctionSquare } from "../../icons";
 import { CelTestButton } from "../cel/celEditor";
@@ -332,22 +334,24 @@ function JsonPathInput({
       icon={<UiBraces />}
       help="Path computing the value, rooted at the row or at the Source a pick sets."
     >
-      <JSONPathField
-        aria-label="JSONPath"
-        value={field.jsonpath ?? ""}
-        onChange={(next) => onChange({ jsonpath: next || undefined })}
-        // A path picked out of a JSON-encoded column sets the Source it needs in
-        // the same edit rather than leaving the author to pair the two by hand.
-        // A path picked outside one clears it: alongside a jsonpath, Source is
-        // the root, and a stale root re-roots the new path at a column it was
-        // never written against.
-        onSelectPath={(next, { root }) =>
-          onChange({ jsonpath: next || undefined, source: root })
-        }
-        {...(field.source ? { source: field.source } : {})}
-        {...(rows.length === 0 ? {} : { json: rows[0], rows })}
-        evaluate={evaluateJsonPath}
-      />
+      <JSONPathPlaygroundProvider playground={JSONPathPlayground}>
+        <JSONPathField
+          aria-label="JSONPath"
+          value={field.jsonpath ?? ""}
+          onChange={(next) => onChange({ jsonpath: next || undefined })}
+          // A path picked out of a JSON-encoded column sets the Source it needs in
+          // the same edit rather than leaving the author to pair the two by hand.
+          // A path picked outside one clears it: alongside a jsonpath, Source is
+          // the root, and a stale root re-roots the new path at a column it was
+          // never written against.
+          onSelectPath={(next, { root }) =>
+            onChange({ jsonpath: next || undefined, source: root })
+          }
+          {...(field.source ? { source: field.source } : {})}
+          {...(rows.length === 0 ? {} : { json: rows[0], rows })}
+          evaluate={evaluateJsonPath}
+        />
+      </JSONPathPlaygroundProvider>
     </EditorField>
   );
 }

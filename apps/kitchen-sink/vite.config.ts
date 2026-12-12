@@ -26,6 +26,10 @@ export default defineConfig({
         replacement: resolve(uiSrc, "monaco.ts"),
       },
       {
+        find: /^@flanksource\/clicky-ui\/expressions\/playground$/,
+        replacement: resolve(uiSrc, "expressions/playground.ts"),
+      },
+      {
         find: /^@flanksource\/clicky-ui\/rpc$/,
         replacement: resolve(uiSrc, "rpc.ts"),
       },

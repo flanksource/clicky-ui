@@ -1,12 +1,17 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { INPUT_PANE, SOURCE_PANE, insertedExpressions } from "../test/expression-playground.test-utils";
-import { JSONPathField } from "./JSONPathField";
-import type { JSONPathEvalRequest, JSONPathEvalResult } from "./JSONPathPlayground";
+import { INPUT_PANE, SOURCE_PANE, insertedExpressions } from "../../test/expression-playground.test-utils";
+import { JSONPathField } from "../../components/JSONPathField";
+import {
+  JSONPathPlaygroundProvider,
+  type JSONPathEvalRequest,
+  type JSONPathEvalResult,
+} from "../../components/jsonPathPlaygroundContext";
+import { JSONPathPlayground } from "./JSONPathPlayground";
 
-vi.mock("monaco-editor", async () => (await import("../test/expression-playground.test-utils")).monacoEditorStub);
-vi.mock("../monaco/MonacoEditor", async () => (await import("../test/expression-playground.test-utils")).fakeMonacoEditorModule);
+vi.mock("monaco-editor", async () => (await import("../../test/expression-playground.test-utils")).monacoEditorStub);
+vi.mock("../../monaco/MonacoEditor", async () => (await import("../../test/expression-playground.test-utils")).fakeMonacoEditorModule);
 
 function Field({
   json,
@@ -25,16 +30,18 @@ function Field({
 }) {
   const [value, setValue] = useState(initial);
   return (
-    <JSONPathField
-      aria-label="Records"
-      json={json}
-      value={value}
-      onChange={setValue}
-      {...(rows ? { rows } : {})}
-      {...(evaluate ? { evaluate } : {})}
-      {...(onSelectPath ? { onSelectPath } : {})}
-      {...(source ? { source } : {})}
-    />
+    <JSONPathPlaygroundProvider playground={JSONPathPlayground}>
+      <JSONPathField
+        aria-label="Records"
+        json={json}
+        value={value}
+        onChange={setValue}
+        {...(rows ? { rows } : {})}
+        {...(evaluate ? { evaluate } : {})}
+        {...(onSelectPath ? { onSelectPath } : {})}
+        {...(source ? { source } : {})}
+      />
+    </JSONPathPlaygroundProvider>
   );
 }
 

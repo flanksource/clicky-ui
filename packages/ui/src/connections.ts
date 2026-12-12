@@ -20,7 +20,11 @@
  *   (icon, endpoint and badges come from the server), by its `connection://`
  *   ref. `JsonSchemaForm` renders it for a `format: "connection"` lookup field,
  *   and given a `connectionApiBase` its footer opens `CreateConnectionDialog`,
- *   which POSTs a new connection to `{apiBase}/connection` and selects it.
+ *   which POSTs a new connection to `{apiBase}/connection` and selects it. The
+ *   form takes the dialog from `ConnectionCreateDialogProvider` (exported by
+ *   `/components`, which never imports Monaco): wrap the form in
+ *   `<ConnectionCreateDialogProvider dialog={CreateConnectionDialog}>`. Without
+ *   one the "New connection…" action is hidden.
  */
 export * from "./connections/ConnectionsPage";
 export {
