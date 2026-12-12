@@ -8,6 +8,8 @@ import {
 } from "react";
 import { useCommentState } from "./comment-persistence";
 import { cn } from "../lib/utils";
+import { Button } from "../components/button";
+import { Loading } from "../components/loading";
 import { Icon } from "../data/Icon";
 import { UiComment } from "../icons";
 import type { DropdownMenuItem } from "../overlay/DropdownMenu";
@@ -418,9 +420,13 @@ export function CommentSidePanel(props: CommentSidePanelProps) {
     { active: 0, resolved: 0, closed: 0 },
   );
   const visible = selectCommentThreadsByStage(ctx.comments, ctx.config, stage);
+  const fetching = ctx.loading === true;
+  const failed = ctx.error != null;
   if (
     ctx.railMode === "closed" &&
-    counts.active + counts.resolved + counts.closed === 0
+    counts.active + counts.resolved + counts.closed === 0 &&
+    !fetching &&
+    !failed
   )
     return null;
 
@@ -492,6 +498,23 @@ export function CommentSidePanel(props: CommentSidePanelProps) {
           </button>
         )}
       </div>
+      {fetching && <Loading size="sm" label="Loading comments…" className="px-1" />}
+      {failed && (
+        <div
+          role="alert"
+          data-testid="comment-load-error"
+          className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+        >
+          <span className="min-w-0 flex-1 break-words">
+            {typeof ctx.error === "string" ? ctx.error : ctx.error?.message}
+          </span>
+          {ctx.onRetry && (
+            <Button type="button" variant="outline" size="sm" onClick={ctx.onRetry}>
+              Retry
+            </Button>
+          )}
+        </div>
+      )}
       {ctx.railMode !== "closed" && props.drift && (
         <DriftList
           items={driftItemsOf({ roots: getRoots(visible), drift: props.drift, label })}
@@ -500,6 +523,7 @@ export function CommentSidePanel(props: CommentSidePanelProps) {
         />
       )}
       {ctx.railMode === "all" ? (
+        (fetching || failed) && visible.length === 0 ? null : (
         <AllComments
           detailOptions={detailOptions}
           drift={props.drift}
@@ -523,6 +547,7 @@ export function CommentSidePanel(props: CommentSidePanelProps) {
             ? { extraAssignItems: props.extraAssignItems }
             : {})}
         />
+        )
       ) : ctx.railMode === "focused" && ctx.focusedAnchor ? (
         <div
           ref={focusedRef}

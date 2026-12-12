@@ -116,3 +116,41 @@ function ExternalDocumentDemo() {
 export const ExternalDocument: Story = {
   render: () => <ExternalDocumentDemo />,
 };
+
+function LoadingAndErrorDemo() {
+  const [state, setState] = useState<"loading" | "error" | "ready">("loading");
+  const { comments, callbacks } = useDemoCommentStore(sampleComments);
+  return (
+    <CommentProvider
+      comments={state === "ready" ? comments : []}
+      config={sampleConfig}
+      resolveAnchor={dottedAnchorResolver}
+      initialRailMode="all"
+      loading={state === "loading"}
+      error={state === "error" ? new Error("GET /api/comments failed with 503") : null}
+      onRetry={() => setState("loading")}
+      {...callbacks}
+    >
+      <div className="flex gap-6">
+        <div className="flex-1 space-y-3">
+          <div className="flex gap-2">
+            {(["loading", "error", "ready"] as const).map((next) => (
+              <Button key={next} size="sm" variant={state === next ? "default" : "outline"} onClick={() => setState(next)}>
+                {next}
+              </Button>
+            ))}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            A fetch in flight shows a loading status instead of "No open comments"; a failed fetch shows the error with Retry
+            when the host supplies `onRetry`.
+          </p>
+        </div>
+        <CommentSidePanel anchorLabels={anchorLabels} />
+      </div>
+    </CommentProvider>
+  );
+}
+
+export const LoadingAndError: Story = {
+  render: () => <LoadingAndErrorDemo />,
+};

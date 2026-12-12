@@ -58,6 +58,12 @@ export type CommentProviderProps =CommentCallbacks & {
   railHeaderActions?: ReactNode;
   /** Recover comment UI and drafts in this tab under a document-specific key. */
   persistenceKey?: string;
+  /** The comments are still being fetched; the side panel shows a loading status, not an empty rail. */
+  loading?: boolean;
+  /** Why fetching the comments failed; the side panel announces it instead of showing an empty rail. */
+  error?: Error | string | null;
+  /** Re-runs the failed fetch; the side panel offers Retry beside the error when this is set. */
+  onRetry?: () => void;
 };
 
 /**
@@ -99,6 +105,9 @@ function CommentProviderInner({
   initialRailMode = "closed",
   railHeaderActions,
   persistenceKey,
+  loading,
+  error,
+  onRetry,
 }: CommentProviderProps) {
   const [railMode, setRailMode] = useCommentState<CommentRailMode>("rail", initialRailMode);
   const [focusedAnchor, setFocusedAnchor] = useCommentState<CommentAnchor | null>("focused-anchor", null);
@@ -285,6 +294,9 @@ function CommentProviderInner({
       commentMeta,
       railMode,
       railHeaderActions,
+      ...(loading !== undefined ? { loading } : {}),
+      ...(error !== undefined ? { error } : {}),
+      ...(onRetry ? { onRetry } : {}),
       focusedAnchor,
       focusAnchor,
       openCommentList,
@@ -304,6 +316,9 @@ function CommentProviderInner({
       commentMeta,
       railMode,
       railHeaderActions,
+      loading,
+      error,
+      onRetry,
       focusedAnchor,
       focusAnchor,
       openCommentList,

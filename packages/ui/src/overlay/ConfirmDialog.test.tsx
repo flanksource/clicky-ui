@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ConfirmDialog, type ConfirmDialogProps, type ConfirmOptions } from "./ConfirmDialog";
+import { ConfirmDialog, type ConfirmDialogProps, type ConfirmOptions, type ConfirmReasonOptions } from "./ConfirmDialog";
 import { useConfirm } from "./useConfirm";
 
-const OPTIONS: ConfirmOptions = {
+const OPTIONS: Omit<ConfirmOptions, "reason"> = {
   title: "Run template against dev?",
   warning: "Custom SQL functions may change data.",
   confirmLabel: "Run",
 };
 
-function Harness({ options, onResult }: { options: ConfirmOptions; onResult: (ok: boolean) => void }) {
+function Harness({ options, onResult }: { options: Omit<ConfirmOptions, "reason">; onResult: (ok: boolean) => void }) {
   const { confirm, dialog } = useConfirm();
   const ask = async () => onResult(await confirm(options));
   return (
@@ -22,7 +22,7 @@ function Harness({ options, onResult }: { options: ConfirmOptions; onResult: (ok
   );
 }
 
-function ask(options: ConfirmOptions = OPTIONS) {
+function ask(options: Omit<ConfirmOptions, "reason"> = OPTIONS) {
   const onResult = vi.fn();
   const view = render(<Harness options={options} onResult={onResult} />);
   fireEvent.click(screen.getByRole("button", { name: "ask" }));
@@ -104,5 +104,88 @@ describe("ConfirmDialog pending and error", () => {
   it("renders no alert without an error", () => {
     dialog({ warning: "Deletes every member." });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("ConfirmDialog reason", () => {
+  const REASON = { label: "Rejection reason", placeholder: "Why is this rejected?", required: true };
+  const dialog = (reason?: ConfirmReasonOptions) => {
+    const onConfirm = vi.fn();
+    render(<ConfirmDialog open title="Reject 3 requests?" confirmLabel="Reject" {...(reason ? { reason } : {})} onConfirm={onConfirm} onCancel={vi.fn()} />);
+    return { onConfirm };
+  };
+
+  it("renders no reason field unless asked for one", () => {
+    dialog();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("labels the field and keeps confirm disabled while a required reason is blank", () => {
+    const { onConfirm } = dialog(REASON);
+    const field = screen.getByRole("textbox", { name: "Rejection reason" });
+    expect(field).toHaveAttribute("placeholder", "Why is this rejected?");
+    expect(field).toBeRequired();
+    const confirm = screen.getByRole("button", { name: "Reject" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(field, { target: { value: "   " } });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("confirms with the trimmed reason once one is typed", () => {
+    const { onConfirm } = dialog(REASON);
+    fireEvent.change(screen.getByRole("textbox", { name: "Rejection reason" }), { target: { value: "  Duplicate invoice  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    expect(onConfirm.mock.calls).toEqual([["Duplicate invoice"]]);
+  });
+
+  it("allows confirming an optional reason left empty, passing an empty string", () => {
+    const { onConfirm } = dialog({ label: "Note" });
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    expect(onConfirm.mock.calls).toEqual([[""]]);
+  });
+
+  it("passes no reason argument when the dialog has no reason field", () => {
+    const onConfirm = vi.fn();
+    render(<ConfirmDialog open title="Delete?" confirmLabel="Delete" onConfirm={onConfirm} onCancel={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(onConfirm.mock.calls).toEqual([[undefined]]);
+  });
+});
+
+describe("useConfirm confirmWithReason", () => {
+  function ReasonHarness({ onResult }: { onResult: (result: { reason: string } | null) => void }) {
+    const { confirmWithReason, dialog } = useConfirm();
+    return (
+      <>
+        <button
+          type="button"
+          onClick={async () =>
+            onResult(await confirmWithReason({ title: "Reject?", confirmLabel: "Reject", reason: { label: "Reason", required: true } }))
+          }
+        >
+          ask
+        </button>
+        {dialog}
+      </>
+    );
+  }
+
+  it("resolves with the reason text when confirmed", async () => {
+    const onResult = vi.fn();
+    render(<ReasonHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "ask" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), { target: { value: "Out of policy" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Reject" })));
+    expect(onResult.mock.calls).toEqual([[{ reason: "Out of policy" }]]);
+  });
+
+  it("resolves null when cancelled", async () => {
+    const onResult = vi.fn();
+    render(<ReasonHarness onResult={onResult} />);
+    fireEvent.click(screen.getByRole("button", { name: "ask" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Cancel" })));
+    expect(onResult.mock.calls).toEqual([[null]]);
   });
 });
