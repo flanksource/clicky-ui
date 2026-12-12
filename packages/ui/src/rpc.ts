@@ -147,7 +147,18 @@ export {
   entityContextItemID,
   clickyRowRecord,
   contextItemFromEntityRow,
+  contextPaletteGroups,
+  parseContextScope,
+  type EntityContextExtraSource,
+  type ContextPaletteSource,
+  type ContextPaletteSelection,
+  type ContextPaletteGroupsInput,
 } from "./rpc/OperationEntityContextPicker.model";
+export {
+  cacheContextQuery,
+  cacheContextItem,
+  type EntityContextCacheResource,
+} from "./rpc/OperationEntityContextCache";
 export {
   OperationCommandPage,
   type OperationCommandPageProps,

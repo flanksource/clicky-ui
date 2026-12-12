@@ -2,8 +2,9 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import type { ClickyRow } from "../data/Clicky";
 import type { StaticIconComponent } from "../data/Icon";
 import type { ChatContextItem } from "../data/ai/context";
+import { Button } from "../components/button";
+import { Icon } from "../data/Icon";
 import { UiAdd, UiTable } from "../icons";
-import { DropdownMenu, type DropdownMenuItem } from "../overlay/DropdownMenu";
 import { packParameterValues, type ParameterValues } from "./formMetadata";
 import {
   filterOperationsBySurface,
@@ -25,7 +26,13 @@ import {
   clickyRowRecord,
   contextItemFromEntityRow,
   entityContextItemID,
+  type EntityContextExtraSource,
 } from "./OperationEntityContextPicker.model";
+import {
+  OperationEntityContextPalette,
+  type ContextPaletteSurface,
+} from "./OperationEntityContextPalette";
+import type { EntityContextCacheResource } from "./OperationEntityContextCache";
 
 export type EntityContextSurfaceFilter = (
   surface: ClickySurface,
@@ -72,7 +79,7 @@ export type EntityContextSurfaceRenderContext = {
   items: ChatContextItem[];
   onAdd: (item: ChatContextItem) => void;
   onAddMany: (items: ChatContextItem[]) => void;
-  /** True while this surface is the one chosen from the dropdown. */
+  /** True while this surface is the one chosen with the palette's browse row. */
   open: boolean;
   close: () => void;
   defaultView: ReactNode;
@@ -92,20 +99,30 @@ export type OperationEntityContextPickerProps = {
   surfaceGroup?: EntityContextSurfaceText;
   surfaceIcon?: EntityContextSurfaceIcon;
   surfaceColor?: EntityContextSurfaceColor;
-  /** Icon for a top-level provider/group row (the submenu trigger). */
+  /** Icon for surfaces in a group that supply no icon of their own. */
   surfaceGroupIcon?: EntityContextGroupIcon;
-  /** Icon colour for a top-level provider/group row. */
+  /** Icon colour for surfaces in a group that supply no colour of their own. */
   surfaceGroupColor?: EntityContextGroupColor;
-  /** Replaces the picker dialog for surfaces the host browses its own way. */
+  /**
+   * Replaces the "Browse <label> table…" dialog for surfaces the host browses
+   * its own way. The palette's search rows always attach through `onAdd`.
+   */
   surfaceRenderer?: EntityContextSurfaceRenderer;
+  /**
+   * Host-supplied sources beside the entity surfaces (pull requests, say). Each
+   * is queried with the current query; its items are attached as returned.
+   */
+  extraSources?: EntityContextExtraSource[];
+  /**
+   * Surfaces the palette searches through a clicky cache resource instead of
+   * their list operation, keyed by surface key: the search reaches every cached
+   * row, and a picked row attaches without a detail call.
+   */
+  cacheResources?: Record<string, EntityContextCacheResource>;
   triggerLabel?: string;
 };
 
-type ContextSurface = {
-  surface: ClickySurface;
-  listOperation: ResolvedOperation;
-  detailOperation?: ResolvedOperation;
-};
+const NO_EXTRA_SOURCES: EntityContextExtraSource[] = [];
 
 const plural = (count: number) => (count === 1 ? "" : "s");
 
@@ -122,19 +139,18 @@ export function OperationEntityContextPicker({
   surfaceGroupIcon,
   surfaceGroupColor,
   surfaceRenderer,
+  extraSources = NO_EXTRA_SOURCES,
+  cacheResources,
   triggerLabel = "Add context",
 }: OperationEntityContextPickerProps) {
-  const {
-    operations,
-    spec,
-    isLoading: operationsLoading,
-  } = useOperations(client);
-  const [open, setOpen] = useState(false);
-  const [surfaceKey, setSurfaceKey] = useState("");
+  const { operations, spec } = useOperations(client);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [browseKey, setBrowseKey] = useState("");
 
-  const surfaces = useMemo<ContextSurface[]>(() => {
+  const surfaces = useMemo<ContextPaletteSurface[]>(() => {
     return getClickySurfaces(spec)
-      .flatMap((surface): ContextSurface[] => {
+      .flatMap((surface): ContextPaletteSurface[] => {
         const surfaceOperations = filterOperationsBySurface(
           operations,
           surface.key,
@@ -150,39 +166,56 @@ export function OperationEntityContextPicker({
           surfaceOperations,
           surface.key,
         );
+        const group =
+          surfaceGroup?.(surface, listOperation) ?? surface.parent;
+        const color =
+          surfaceColor?.(surface, listOperation) ??
+          (group ? surfaceGroupColor?.(group) : undefined);
         return [
           {
             surface,
             listOperation,
             ...(detailOperation ? { detailOperation } : {}),
+            label: surfaceLabel?.(surface, listOperation) ?? surface.title,
+            icon:
+              surfaceIcon?.(surface, listOperation) ??
+              resolveSurfaceIcon(surface.icon) ??
+              (group ? surfaceGroupIcon?.(group) : undefined) ??
+              UiTable,
+            ...(color ? { color } : {}),
+            ...(group ? { group } : {}),
           },
         ];
       })
-      .sort((left, right) => {
-        const leftGroup =
-          surfaceGroup?.(left.surface, left.listOperation) ??
-          left.surface.parent ??
-          "";
-        const rightGroup =
-          surfaceGroup?.(right.surface, right.listOperation) ??
-          right.surface.parent ??
-          "";
-        return (
-          leftGroup.localeCompare(rightGroup) ||
-          left.surface.title.localeCompare(right.surface.title)
-        );
-      });
-  }, [operations, spec, surfaceFilter, surfaceGroup]);
+      .sort(
+        (left, right) =>
+          (left.group ?? "").localeCompare(right.group ?? "") ||
+          left.surface.title.localeCompare(right.surface.title),
+      );
+  }, [
+    operations,
+    spec,
+    surfaceColor,
+    surfaceFilter,
+    surfaceGroup,
+    surfaceGroupColor,
+    surfaceGroupIcon,
+    surfaceIcon,
+    surfaceLabel,
+  ]);
 
-  const selected = surfaces.find((entry) => entry.surface.key === surfaceKey);
+  const browsed = surfaces.find((entry) => entry.surface.key === browseKey);
   const existingIDs = useMemo(
     () => new Set(items.map((item) => item.id)),
     [items],
   );
 
   const hydrateRow = useCallback(
-    async (row: ClickyRow, listFilters: ParameterValues) => {
-      if (!selected) throw new Error("Select an entity type first.");
+    async (
+      selected: ContextPaletteSurface,
+      row: ClickyRow,
+      listFilters: ParameterValues,
+    ) => {
       const recordID = getClickyRowId(row);
       if (!recordID) {
         throw new Error("This row does not expose a stable record ID.");
@@ -236,15 +269,25 @@ export function OperationEntityContextPicker({
         throw new Error("This row does not expose a stable record ID.");
       return contextItem;
     },
-    [client, existingIDs, selected],
+    [client, existingIDs],
+  );
+
+  const attachSurfaceRow = useCallback(
+    async (entry: ContextPaletteSurface, row: ClickyRow) =>
+      onAdd(await hydrateRow(entry, row, {})),
+    [hydrateRow, onAdd],
   );
 
   // Adds every record that hydrates, then rejects with the failures so the
   // picker keeps the dialog open and shows them.
   const attachRows = useCallback(
-    async (rows: ClickyRow[], listFilters: ParameterValues) => {
+    async (
+      entry: ContextPaletteSurface,
+      rows: ClickyRow[],
+      listFilters: ParameterValues,
+    ) => {
       const results = await Promise.allSettled(
-        rows.map((row) => hydrateRow(row, listFilters)),
+        rows.map((row) => hydrateRow(entry, row, listFilters)),
       );
       const added = results.flatMap((result) =>
         result.status === "fulfilled" ? [result.value] : [],
@@ -266,123 +309,65 @@ export function OperationEntityContextPicker({
     [hydrateRow, onAdd, onAddMany],
   );
 
-  const menuItems = useMemo<DropdownMenuItem[]>(() => {
-    // `surfaces` is pre-sorted by group then title, so bucketing by group in
-    // insertion order yields a stable provider → type tree without re-sorting.
-    const groups: Array<{ group: string; leaves: DropdownMenuItem[] }> = [];
-    const byGroup = new Map<string, DropdownMenuItem[]>();
-    for (const entry of surfaces) {
-      const group =
-        surfaceGroup?.(entry.surface, entry.listOperation) ??
-        entry.surface.parent ??
-        "Other";
-      const label =
-        surfaceLabel?.(entry.surface, entry.listOperation) ??
-        entry.surface.title;
-      const icon =
-        surfaceIcon?.(entry.surface, entry.listOperation) ??
-        resolveSurfaceIcon(entry.surface.icon) ??
-        UiTable;
-      const iconColor = surfaceColor?.(entry.surface, entry.listOperation);
-      const leaf: DropdownMenuItem = {
-        label,
-        title: label,
-        icon,
-        ...(iconColor ? { iconColor } : {}),
-        onSelect: () => {
-          setSurfaceKey(entry.surface.key);
-          setOpen(true);
-        },
-      };
-      let bucket = byGroup.get(group);
-      if (!bucket) {
-        bucket = [];
-        byGroup.set(group, bucket);
-        groups.push({ group, leaves: bucket });
-      }
-      bucket.push(leaf);
-    }
-
-    // A single group would nest everything under one lone submenu; render its
-    // types flat instead.
-    if (groups.length <= 1) return groups[0]?.leaves ?? [];
-
-    return groups.map(({ group, leaves }): DropdownMenuItem => {
-      const groupColor = surfaceGroupColor?.(group);
-      // A submenu child already sits under its group header — don't repeat the
-      // group name in the child label. The tooltip (title) and the detail dialog
-      // keep the full label.
-      const prefix = `${group} `;
-      const children = leaves.map((leaf) =>
-        typeof leaf.label === "string" && leaf.label.startsWith(prefix)
-          ? { ...leaf, label: leaf.label.slice(prefix.length) }
-          : leaf,
-      );
-      return {
-        label: group,
-        title: group,
-        icon: surfaceGroupIcon?.(group) ?? leaves[0]?.icon ?? UiTable,
-        ...(groupColor ? { iconColor: groupColor } : {}),
-        onSelect: () => {},
-        children,
-      };
-    });
-  }, [
-    surfaceColor,
-    surfaceGroup,
-    surfaceGroupColor,
-    surfaceGroupIcon,
-    surfaceIcon,
-    surfaceLabel,
-    surfaces,
-  ]);
+  const browse = useCallback((surfaceKey: string) => {
+    setBrowseKey(surfaceKey);
+    setBrowseOpen(true);
+    setPaletteOpen(false);
+  }, []);
 
   const trigger = (
-    <DropdownMenu
-      label={triggerLabel}
-      icon={UiAdd}
+    <Button
+      type="button"
       variant="ghost"
       size="sm"
-      align="left"
-      menuLabel="Context entity types"
-      menuClassName="min-w-56"
-      items={
-        menuItems.length > 0
-          ? menuItems
-          : [
-              {
-                label: operationsLoading
-                  ? "Loading entity types…"
-                  : "No entity listings available",
-                disabled: true,
-                onSelect: () => {},
-              },
-            ]
-      }
+      aria-haspopup="dialog"
+      aria-expanded={paletteOpen}
+      onClick={() => setPaletteOpen(true)}
+    >
+      <Icon icon={UiAdd} />
+      {triggerLabel}
+    </Button>
+  );
+  const palette = (
+    <OperationEntityContextPalette
+      client={client}
+      open={paletteOpen}
+      onOpenChange={setPaletteOpen}
+      surfaces={surfaces}
+      extraSources={extraSources}
+      {...(cacheResources ? { cacheResources } : {})}
+      attachedIds={existingIDs}
+      attachSurfaceRow={attachSurfaceRow}
+      attachItem={onAdd}
+      onBrowse={browse}
     />
   );
 
-  if (!selected) return trigger;
+  if (!browsed) {
+    return (
+      <>
+        {trigger}
+        {palette}
+      </>
+    );
+  }
 
-  const selectedLabel =
-    surfaceLabel?.(selected.surface, selected.listOperation) ??
-    selected.surface.title;
-  const selectedSurfaceKey = selected.surface.key;
+  const browsedKey = browsed.surface.key;
   const defaultDialog = (
     <OperationEntityPicker
-      open={open}
-      onClose={() => setOpen(false)}
-      title={`Add ${selectedLabel} context`}
+      open={browseOpen}
+      onClose={() => setBrowseOpen(false)}
+      title={`Add ${browsed.label} context`}
       client={client}
-      surfaceKey={selectedSurfaceKey}
+      surfaceKey={browsedKey}
       mode="multi"
-      onSelect={(_ids, rows, { filters }) => attachRows(rows, filters)}
+      onSelect={(_ids, rows, { filters }) =>
+        attachRows(browsed, rows, filters)
+      }
       unavailableRows={{
         isUnavailable: (row) => {
           const id = getClickyRowId(row);
-          return (
-            !!id && existingIDs.has(entityContextItemID(selectedSurfaceKey, id))
-          );
+          return !!id && existingIDs.has(entityContextItemID(browsedKey, id));
         },
         label: "Attached",
         columnLabel: "Context",
@@ -408,19 +393,20 @@ export function OperationEntityContextPicker({
   return (
     <>
       {trigger}
+      {palette}
       {surfaceRenderer
         ? surfaceRenderer({
-            surface: selected.surface,
-            listOperation: selected.listOperation,
-            ...(selected.detailOperation
-              ? { detailOperation: selected.detailOperation }
+            surface: browsed.surface,
+            listOperation: browsed.listOperation,
+            ...(browsed.detailOperation
+              ? { detailOperation: browsed.detailOperation }
               : {}),
             items,
             onAdd,
             onAddMany: (added) =>
               onAddMany ? onAddMany(added) : added.forEach(onAdd),
-            open,
-            close: () => setOpen(false),
+            open: browseOpen,
+            close: () => setBrowseOpen(false),
             defaultView: defaultDialog,
           })
         : defaultDialog}
