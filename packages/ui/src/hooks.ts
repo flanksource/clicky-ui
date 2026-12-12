@@ -40,6 +40,17 @@ export { subscribeJSON } from "./hooks/event-stream";
 export { appendTailRows } from "./hooks/tail-buffer";
 export { useLiveSnapshot } from "./hooks/use-live-snapshot";
 export {
+  useCacheResource,
+  fetchCacheResource,
+  fetchAllCacheResource,
+  cacheResourceKey,
+  cacheQueryString,
+  type CacheResourceOptions,
+  type CacheResourcePage,
+  type CacheResourceParams,
+  type CacheResourceRequest,
+} from "./hooks/use-cache-resource";
+export {
   useTaskRun,
   useTaskRuns,
   type UseTaskRunOptions,
