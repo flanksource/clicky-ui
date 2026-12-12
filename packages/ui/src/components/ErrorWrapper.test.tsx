@@ -183,6 +183,99 @@ describe("ErrorWrapper", () => {
   });
 });
 
+function Flaky({ fail }: { fail: boolean }) {
+  if (fail) throw new Error("page exploded");
+  return <p>healthy page</p>;
+}
+
+describe("ErrorWrapper resetKeys", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("recovers when a reset key changes after a failure and calls onReset with the keys", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const onReset = vi.fn();
+    const { rerender } = render(
+      <ErrorWrapper resetKeys={["/a"]} onReset={onReset}>
+        <Flaky fail />
+      </ErrorWrapper>,
+    );
+    expect(screen.getByRole("alert")).toBeTruthy();
+    rerender(
+      <ErrorWrapper resetKeys={["/b"]} onReset={onReset}>
+        <Flaky fail={false} />
+      </ErrorWrapper>,
+    );
+    await waitFor(() => expect(screen.getByText("healthy page")).toBeTruthy());
+    expect(onReset).toHaveBeenCalledWith({ previous: ["/a"], next: ["/b"] });
+  });
+
+  it("stays failed while the keys are unchanged, even when the children are fixed", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { rerender } = render(
+      <ErrorWrapper resetKeys={["/a"]}>
+        <Flaky fail />
+      </ErrorWrapper>,
+    );
+    rerender(
+      <ErrorWrapper resetKeys={["/a"]}>
+        <Flaky fail={false} />
+      </ErrorWrapper>,
+    );
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.queryByText("healthy page")).toBeNull();
+  });
+
+  it("does not reset on the render that follows the crash when the keys changed with it", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { rerender } = render(
+      <ErrorWrapper resetKeys={["/a"]}>
+        <p>fine</p>
+      </ErrorWrapper>,
+    );
+    rerender(
+      <ErrorWrapper resetKeys={["/b"]}>
+        <Flaky fail />
+      </ErrorWrapper>,
+    );
+    expect(screen.getByRole("alert")).toBeTruthy();
+  });
+});
+
+describe("ErrorWrapper inline variant", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renders inside a host region: no nested main landmark and no viewport-height takeover", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <main>
+        <ErrorWrapper variant="inline">
+          <BrokenPage />
+        </ErrorWrapper>
+      </main>,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert.tagName).toBe("SECTION");
+    expect(alert).not.toHaveClass("min-h-dvh");
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Something went wrong" })).toBeTruthy();
+  });
+
+  it("themes the fallback with tokens rather than fixed colours", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { container } = render(
+      <ErrorWrapper variant="inline">
+        <BrokenPage />
+      </ErrorWrapper>,
+    );
+    expect(container.querySelector('[data-slot="error-wrapper"]')?.className).toMatch(/bg-background/);
+    expect(container.innerHTML).not.toMatch(/\b(?:bg|text|border)-(?:red|rose|amber|slate|gray|zinc)-\d{2,3}\b/);
+  });
+});
+
 function liveRegion(fallback: HTMLElement): HTMLElement {
   const region = fallback.querySelector<HTMLElement>('[aria-live="polite"]');
   if (!region) throw new Error("ErrorWrapper is missing its live region");

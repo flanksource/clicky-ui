@@ -468,7 +468,7 @@ export type FilterBarDateRangeFilter = FilterBarRangeProps & {
 
 /** The bar's own row. Shared with the overlay so the two cannot drift apart. */
 const FILTER_BAR_ROW_CLASS =
-  "flex items-center gap-2 overflow-visible bg-background py-1.5";
+  "flex items-center gap-2 overflow-visible bg-filter-bar py-1.5";
 
 export type FilterBarProps = {
   /** Optional global search control shown first. */

@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 import type { ClearableFieldProps } from "./field-clear-button";
 import type { FormSize } from "./json-schema-form-size";
+import type { MdxEditorFieldError } from "./mdx-editor-errors";
 
 export type MdxEditorHeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 export type MdxEditorViewMode = "rich-text" | "source" | "diff";
@@ -200,4 +201,19 @@ export interface MdxEditorFieldProps extends MdxEditorPluginOptions, ClearableFi
   textareaClassName?: string;
   "aria-label"?: string;
   commitInitialMarkdownNormalize?: boolean;
+  /**
+   * Fill the parent instead of growing with the document: the editor takes the container's height
+   * (the parent must have one) and scrolls inside it, with the toolbar pinned.
+   */
+  fullHeight?: boolean;
+  /**
+   * Called when the markdown fails to parse (with the line, column and a source snippet when the
+   * message carries a position) or when the rich editor itself fails to load.
+   */
+  onError?: (error: MdxEditorFieldError) => void;
+  /**
+   * Wraps the rich editor, so plugin UI (a toolbar button, a JSX block editor) can read a host
+   * context. Applied only to the rich editor, not the source fallback.
+   */
+  wrapEditor?: (editor: ReactNode) => ReactNode;
 }

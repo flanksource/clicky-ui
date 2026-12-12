@@ -91,6 +91,74 @@ describe("custom field types (formats)", () => {
   });
 });
 
+describe("custom field types matched by x-clicky-component", () => {
+  const seenPaths: string[] = [];
+  const amountExtension: FormExtension = {
+    name: "amount",
+    formats: {
+      amount: ({ value, onChange, fieldId, readOnly, ctx }) => {
+        seenPaths.push(ctx.instancePath ?? "<none>");
+        return (
+          <input
+            id={fieldId}
+            data-testid="amount"
+            readOnly={readOnly}
+            value={String(value ?? "")}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        );
+      },
+    },
+  };
+  const schema: JsonSchemaObject = {
+    type: "object",
+    properties: {
+      total: { type: "string", title: "Total", "x-clicky-component": "amount" },
+      note: { type: "string", title: "Note", "x-clicky-component": "unregistered-component" },
+    },
+  };
+
+  it("renders the registered renderer for a field tagged with the component name", () => {
+    const { onChange } = renderForm(schema, { extensions: [amountExtension] });
+    fireEvent.change(screen.getByTestId("amount"), { target: { value: "12.50" } });
+    expect(onChange).toHaveBeenCalledWith({ total: "12.50" });
+  });
+
+  it("hands the renderer the shared input id and the read-only state", () => {
+    renderForm(schema, { extensions: [amountExtension], value: { total: "9.00" }, readOnly: true });
+    const input = screen.getByTestId("amount");
+    expect(input).toHaveAttribute("readonly");
+    expect(screen.getByLabelText("Total")).toBe(input);
+  });
+
+  it("hands the renderer the instance path of a nested field", () => {
+    seenPaths.length = 0;
+    const nested: JsonSchemaObject = {
+      type: "object",
+      properties: {
+        invoice: { type: "object", properties: { total: { type: "string", title: "Total", "x-clicky-component": "amount" } } },
+      },
+    };
+    renderForm(nested, { extensions: [amountExtension] });
+    expect(seenPaths).toContain("/invoice/total");
+  });
+
+  it("leaves a component name no extension registered to the structural inference", () => {
+    renderForm(schema, { extensions: [amountExtension] });
+    expect(screen.getByLabelText("Note")).toHaveAttribute("data-jsf-input");
+  });
+
+  it("prefers a registered format over the component tag", () => {
+    const both: JsonSchemaObject = {
+      type: "object",
+      properties: { accent: { type: "string", title: "Accent", format: "swatch", "x-clicky-component": "amount" } },
+    };
+    renderForm(both, { extensions: [swatchExtension, amountExtension] });
+    expect(screen.getByTestId("swatch")).toBeInTheDocument();
+    expect(screen.queryByTestId("amount")).toBeNull();
+  });
+});
+
 describe("lookup handlers", () => {
   const schema: JsonSchemaObject = {
     type: "object",
