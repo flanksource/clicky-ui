@@ -1,23 +1,17 @@
 import { Button } from "../../components/button";
-import { cn } from "../../lib/utils";
-import { Icon } from "../Icon";
 import { RuntimeBar, type RuntimeBarValue } from "../runtime/RuntimeBar";
-import type { RuntimeBarAction } from "../runtime/RuntimeBarActions";
-import {
-  SEGMENT_CAPTION_CLASS,
-  SEGMENT_KEY_CLASS,
-  SegmentItemLabel,
-} from "../runtime/RuntimeBarSegment";
 import type { SpecRuntimeFamily } from "../runtime/runtime-mode";
+import {
+  chatRuntimeActionFields,
+  chatRuntimeBarValue,
+  splitChatRuntimeBarChange,
+} from "../chat/chat-runtime-fields";
 import type {
   ChatBudgetConfig,
   ChatModel,
   ChatModelRuntime,
   ClaudePermissionMode,
 } from "../chat/types";
-import { CLAUDE_PERMISSION_MODE_OPTIONS } from "../chat/types";
-import { sessionTone } from "./session-tones";
-import { permissionModeVisual } from "./SpecRuntimeEditor/permission-mode-visuals";
 
 export type AdvancedChatConfigProps = {
   models: ChatModel[];
@@ -50,29 +44,10 @@ export function AdvancedChatConfig({
   catalogError = null,
   onCatalogRetry,
 }: AdvancedChatConfigProps) {
-  // The bar edits the run's cost cap alongside its identity; the chat keeps the
-  // two in separate settings, so split them on the way out.
-  const barValue: RuntimeBarValue = {
-    ...runtime,
-    ...(budget?.cost !== undefined ? { budget: { cost: budget.cost } } : {}),
-  };
-  const handleBarChange = ({ budget: limits, ...next }: RuntimeBarValue) => {
-    if (
-      next.model !== runtime.model ||
-      next.id !== runtime.id ||
-      next.mode !== runtime.mode ||
-      next.temperature !== runtime.temperature ||
-      next.effort !== runtime.effort ||
-      next.noCache !== runtime.noCache ||
-      next.fallbacks !== runtime.fallbacks
-    ) {
-      onRuntimeChange?.(next);
-    }
-    if (limits?.cost === budget?.cost) return;
-    const updated: ChatBudgetConfig = { ...budget };
-    if (limits?.cost === undefined) delete updated.cost;
-    else updated.cost = limits.cost;
-    onBudgetChange?.(updated);
+  const handleBarChange = (value: RuntimeBarValue) => {
+    const changes = splitChatRuntimeBarChange({ value, runtime, budget });
+    if (changes.runtime) onRuntimeChange?.(changes.runtime);
+    if (changes.budget) onBudgetChange?.(changes.budget);
   };
 
   return (
@@ -113,16 +88,19 @@ export function AdvancedChatConfig({
         )}
         <RuntimeBar
           ariaLabel="Advanced runtime"
-          value={barValue}
+          value={chatRuntimeBarValue(runtime, budget)}
           onChange={handleBarChange}
           models={models}
           reasoningEfforts={reasoningEfforts}
           locked={runtimeLocked}
           showCost
           actions={{
-            fields: [
-              chatPermissionField(permissionMode, onPermissionModeChange),
-            ],
+            fields: chatRuntimeActionFields({
+              permissionMode,
+              onPermissionModeChange,
+              budget,
+              onBudgetChange,
+            }),
           }}
           {...(runtimeFamilies ? { families: runtimeFamilies } : {})}
           className="max-w-full"
@@ -132,54 +110,3 @@ export function AdvancedChatConfig({
   );
 }
 
-const PERMISSION_GROUP = "Permission mode";
-
-function chatPermissionField(
-  current: ClaudePermissionMode,
-  onChange: ((mode: ClaudePermissionMode) => void) | undefined,
-): RuntimeBarAction {
-  const option = CLAUDE_PERMISSION_MODE_OPTIONS.find(
-    (entry) => entry.value === current,
-  );
-  const label = option?.label ?? current;
-  // The chat speaks Claude's permission vocabulary, so it borrows Claude's
-  // per-mode glyphs and tones from the shared runtime-bar visuals.
-  const visual = (mode: ClaudePermissionMode) =>
-    permissionModeVisual("claude", mode);
-  const currentVisual = visual(current);
-  return {
-    id: "permissions.mode",
-    isSet: true,
-    label: PERMISSION_GROUP,
-    icon: currentVisual.icon,
-    iconClassName: sessionTone(currentVisual.tone).text,
-    title: `${PERMISSION_GROUP} — ${label}`,
-    caption: (
-      <>
-        <span className={cn(SEGMENT_KEY_CLASS, "min-w-0 truncate")}>Perms</span>
-        <Icon
-          icon={currentVisual.icon}
-          className={cn(
-            "size-4 shrink-0",
-            sessionTone(currentVisual.tone).text,
-          )}
-        />
-        <span className={cn(SEGMENT_CAPTION_CLASS, "shrink-0")}>{label}</span>
-      </>
-    ),
-    items: CLAUDE_PERMISSION_MODE_OPTIONS.map((entry) => ({
-      group: PERMISSION_GROUP,
-      icon: visual(entry.value).icon,
-      iconClassName: sessionTone(visual(entry.value).tone).text,
-      label: (
-        <SegmentItemLabel
-          text={entry.label}
-          hint={entry.description}
-          selected={entry.value === current}
-          stacked
-        />
-      ),
-      onSelect: () => onChange?.(entry.value),
-    })),
-  };
-}

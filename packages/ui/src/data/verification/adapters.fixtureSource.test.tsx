@@ -52,7 +52,7 @@ function failedStep(source: unknown): Test {
 }
 
 describe("fixture step command", () => {
-  const LONG_DIR = "/envs/OIPA_DEV0BASE.v2/playbooks/.tmp/jms-recon/CreateScheme.Out/20261210T105935Z/prod-bots";
+  const LONG_DIR = "/envs/ACME_DEV0BASE.v2/playbooks/.tmp/jms-recon/CreateScheme.Out/20261210T105935Z/prod-bots";
   const longStep = (): Test => ({
     ...failedStep(SOURCE),
     context: { command: `oipa-cli --context prod-bots osc run --prepare ${LONG_DIR}/xml --manifest ${LONG_DIR}/manifest.json --ndjson`, cwd: "/repo", exit_code: 1 },

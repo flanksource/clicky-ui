@@ -50,6 +50,8 @@ export {
   CompactToolPreferencesList,
   type AdvancedChatSettingsProps,
   type AdvancedTab,
+  type AdvancedDialogControl,
+  type AdvancedDialogState,
   type CompactToolPreferencesListProps,
   type ToolPreferencesMenuProps,
   type ToolPreferencesProps,

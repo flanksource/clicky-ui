@@ -60,10 +60,20 @@ export type ToolPreferencesProps = {
   catalogLoading?: boolean | undefined;
   catalogError?: string | null | undefined;
   onCatalogRetry?: (() => void) | undefined;
+  /** Lets the host open the Advanced dialog on a given tab, e.g. from the
+   *  chat's runtime bar. Omitted, the popover owns its open state. */
+  advancedDialog?: AdvancedDialogControl | undefined;
   className?: string;
 };
 
 export type AdvancedTab = "config" | "costs" | "permissions";
+
+export type AdvancedDialogState = { open: boolean; tab: AdvancedTab };
+
+export type AdvancedDialogControl = {
+  value: AdvancedDialogState;
+  onChange: (next: AdvancedDialogState) => void;
+};
 
 const ADVANCED_TABS: AdvancedTab[] = ["config", "costs", "permissions"];
 
@@ -75,9 +85,15 @@ const ADVANCED_TAB_ICONS: Record<AdvancedTab, typeof UiSliders> = {
 
 export function ToolPreferences({
   className = "",
+  advancedDialog,
   ...props
 }: ToolPreferencesProps) {
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [ownDialog, setOwnDialog] = useState<AdvancedDialogState>({
+    open: false,
+    tab: "config",
+  });
+  const dialog = advancedDialog?.value ?? ownDialog;
+  const setDialog = advancedDialog?.onChange ?? setOwnDialog;
 
   return (
     <>
@@ -103,18 +119,22 @@ export function ToolPreferences({
             onRule={props.onRule}
             onAdvanced={() => {
               closeMenu();
-              setAdvancedOpen(true);
+              setDialog({ open: true, tab: "config" });
             }}
           />
         )}
       </DropdownMenu>
       <Modal
-        open={advancedOpen}
-        onClose={() => setAdvancedOpen(false)}
+        open={dialog.open}
+        onClose={() => setDialog({ ...dialog, open: false })}
         title="Advanced Chat Settings"
         size="xl"
       >
-        <AdvancedChatSettings {...props} className="h-[70vh]" />
+        <AdvancedChatSettings
+          {...props}
+          defaultTab={dialog.tab}
+          className="h-[70vh]"
+        />
       </Modal>
     </>
   );

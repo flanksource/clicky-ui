@@ -20,6 +20,16 @@ export {
   type RuntimeBarProps,
   type RuntimeBarValue,
 } from "../runtime/RuntimeBar";
+export {
+  MAX_TOKENS_PRESETS,
+  chatPermissionField,
+  chatRuntimeActionFields,
+  chatRuntimeBarValue,
+  maxTokensField,
+  parseMaxTokens,
+  splitChatRuntimeBarChange,
+  withChatBudgetLimit,
+} from "./chat-runtime-fields";
 export { ToolCall, type ToolCallProps } from "./ToolCall";
 export { Suggestions, type SuggestionsProps } from "./Suggestion";
 export {
