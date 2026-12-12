@@ -117,7 +117,7 @@ const dueDate: JsonSchemaProperty = {
 };
 
 describe("untitled branch labels", () => {
-  const labels = (schema: JsonSchemaProperty) =>
+  const labels = () =>
     within(screen.getByRole("radiogroup", { name: "Parameter format" })).getAllByRole("radio").map((option) => option.textContent);
 
   it.each<[string, JsonSchemaProperty, string[]]>([
@@ -125,9 +125,11 @@ describe("untitled branch labels", () => {
     ["a const or an object", { oneOf: [{ const: "none" }, { type: "object", properties: { a: { type: "string" } } }] }, ["None", "Object"]],
     ["a choice or a number list", { oneOf: [{ type: "string", enum: ["a", "b"] }, { type: "array", items: { type: "number" } }] }, ["Choice", "List"]],
     ["two objects", { oneOf: [{ type: "object", properties: { a: { type: "string" } } }, { type: "object", properties: { b: { type: "string" } } }] }, ["Object 1", "Object 2"]],
+    ["an empty-string keyword or a list", { oneOf: [{ type: "string", const: "" }, { type: "array", items: { type: "string" } }] }, ["Empty string", "List"]],
+    ["a titled 'Object 1' and two untitled objects", { oneOf: [{ title: "Object 1", type: "string" }, { type: "object", properties: { a: { type: "string" } } }, { type: "object", properties: { b: { type: "string" } } }] }, ["Object 1", "Object 2", "Object 3"]],
   ])("names %s by what each branch holds", (_, schema, want) => {
     render(<ScalarForm schema={schema} initial={undefined} />);
-    expect(labels(schema)).toEqual(want);
+    expect(labels()).toEqual(want);
   });
 });
 

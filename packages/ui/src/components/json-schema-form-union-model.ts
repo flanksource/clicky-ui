@@ -81,6 +81,7 @@ function branchName(schema: JsonSchemaProperty): string {
   const only = schema.const !== undefined ? [schema.const] : schema.enum;
   if (only?.length === 1 && only[0] !== null) {
     const value = String(only[0]);
+    if (value === "") return "Empty string";
     return value.charAt(0).toUpperCase() + value.slice(1);
   }
   if (only && only.length > 1) return "Choice";
@@ -89,15 +90,21 @@ function branchName(schema: JsonSchemaProperty): string {
 }
 
 // branchLabels labels each union branch for its picker: its title, else a name
-// for what it holds. Labels two branches would share are numbered.
+// for what it holds. Labels two branches would share are numbered, skipping
+// any number that would collide with another branch's label.
 export function branchLabels(branches: JsonSchemaProperty[]): string[] {
   const names = branches.map((branch) => branchTitle(branch) ?? branchName(branch));
-  const seen = new Map<string, number>();
+  const taken = new Set(names);
+  const counts = new Map<string, number>();
   return names.map((name) => {
     if (names.filter((other) => other === name).length === 1) return name;
-    const n = (seen.get(name) ?? 0) + 1;
-    seen.set(name, n);
-    return `${name} ${n}`;
+    let n = counts.get(name) ?? 0;
+    let label: string;
+    do label = `${name} ${++n}`;
+    while (taken.has(label));
+    counts.set(name, n);
+    taken.add(label);
+    return label;
   });
 }
 

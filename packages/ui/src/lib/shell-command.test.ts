@@ -34,6 +34,20 @@ describe("shellCommandLines", () => {
   it("keeps a command without flags on one line", () => {
     expect(shellCommandLines("git status")).toBe("git status");
   });
+
+  it("leaves newline-separated commands unchanged instead of merging them", () => {
+    const script = "make build\nmake test --verbose";
+    expect(shellCommandLines(script)).toBe(script);
+  });
+
+  it("leaves a command with a comment unchanged so comment words stay in the comment", () => {
+    const line = "make build # then run --verbose";
+    expect(shellCommandLines(line)).toBe(line);
+  });
+
+  it("still splits flags when a # appears inside a word or quotes", () => {
+    expect(shellCommandLines("tool --tag a#b --note '# x'")).toBe("tool \\\n  --tag a#b \\\n  --note '# x'");
+  });
 });
 
 describe("shellQuote", () => {

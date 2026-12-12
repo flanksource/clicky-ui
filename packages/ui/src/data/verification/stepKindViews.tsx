@@ -742,21 +742,20 @@ export function StepSourceSection({ result }: { result: StepSourceResult }) {
   const location = <span className="font-mono text-[11px] text-muted-foreground" title={source.file}>{basename(source.file)}:{source.line}-{source.endLine}</span>;
   const resolvable = source.resolved !== undefined || source.resolvedError !== undefined;
   const resolved = resolvable && view === "resolved";
-  const toggle = resolvable ? (
+  // The toggle sits in the section header, outside the content/error branch, so it
+  // stays mounted (and focused) when switching views.
+  const toggle = resolvable && !source.error ? (
     <SegmentedControl size="sm" aria-label="Source view" value={view} options={SOURCE_VIEWS} onChange={setView} />
   ) : undefined;
   return (
     <div data-step-source="">
-      <Section name="source" title="Source" aside={location}>
+      <Section name="source" title="Source" aside={<span className="flex items-center gap-2">{toggle}{location}</span>}>
         {source.error ? (
           <div className={cn("rounded border px-2 py-1 text-xs", ALERT_ROW)}>Source unavailable: {source.error}</div>
         ) : resolved && source.resolvedError ? (
-          <>
-            {toggle}
-            <div role="alert" className={cn("rounded border px-2 py-1 text-xs", ALERT_ROW)}>Could not resolve templates: {source.resolvedError}</div>
-          </>
+          <div role="alert" className={cn("rounded border px-2 py-1 text-xs", ALERT_ROW)}>Could not resolve templates: {source.resolvedError}</div>
         ) : (
-          <CodeBlock language={source.language} source={(resolved ? source.resolved : source.text) ?? ""} copyable toolbar={toggle} />
+          <CodeBlock language={source.language} source={(resolved ? source.resolved : source.text) ?? ""} copyable />
         )}
         {source.moreLines ? <div className="text-[11px] text-muted-foreground">… {source.moreLines} more lines</div> : null}
       </Section>

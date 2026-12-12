@@ -162,6 +162,14 @@ describe("fixture step source", () => {
     expect(query("[data-step-source]")).toHaveTextContent("Could not resolve templates: render: references a value that is not set");
   });
 
+  it("keeps the same toggle element mounted when the resolved view shows an error", () => {
+    renderDetail(failedStep({ ...SOURCE, resolved_error: "render: references a value that is not set" }));
+    const toggle = () => within(query("[data-step-source]") as HTMLElement).getByRole("radio", { name: "Resolved" });
+    const before = toggle();
+    fireEvent.click(before);
+    expect(toggle()).toBe(before);
+  });
+
   it("offers no toggle for a source without templates", () => {
     renderDetail(failedStep(SOURCE));
     expect(within(query("[data-step-source]") as HTMLElement).queryByRole("radio", { name: "Resolved" })).toBeNull();
