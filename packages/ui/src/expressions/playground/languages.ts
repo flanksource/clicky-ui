@@ -8,21 +8,53 @@ import {
   UiFunction,
 } from "../../icons";
 import type { StaticIconComponent } from "../../data/Icon";
+import type { Monaco } from "@monaco-editor/react";
+import type { EvalRequest, EvalResponse } from "./api.ts";
 
-/** An evaluator on the Go side. */
-export type EvalLanguage = "cel" | "gotemplate" | "jsonpath" | "javascript";
+/** The evaluators the packaged Go server runs. */
+export type BuiltinEvalLanguage = "cel" | "gotemplate" | "jsonpath" | "javascript";
+
+/**
+ * Which evaluator runs a request: one of the packaged ones, or any name the
+ * host's `PlaygroundLanguage.evaluate` (or its server) understands. The
+ * intersection keeps the built-in names as editor suggestions.
+ */
+export type EvalLanguage = BuiltinEvalLanguage | (string & Record<never, never>);
 
 /** One entry in the playground's language rail. */
 export interface PlaygroundLanguage {
   id: string;
   label: string;
   icon: StaticIconComponent;
-  /** Rail section this language belongs to. */
-  section: "Expressions" | "Templates";
-  /** Monaco language for the source editor. */
-  editorLanguage: LanguageId | "javascript";
-  /** Which evaluator the Go server should run. */
+  /** Rail section this language belongs to; the built-ins use "Expressions" and "Templates". */
+  section: string;
+  /**
+   * Monaco language for the source editor: one of the packaged ones, or a
+   * language the host registers in `registerEditorLanguage`.
+   */
+  editorLanguage: LanguageId | "javascript" | (string & Record<never, never>);
+  /** Which evaluator should run it: the Go server's name for it, or the host's. */
   evalLanguage: EvalLanguage;
+  /**
+   * Evaluates this language in the host instead of on the Go server. Wins over
+   * the playground-wide `evaluate` prop, so one playground can offer packaged
+   * languages and the host's own side by side.
+   */
+  evaluate?: (request: EvalRequest, signal: AbortSignal) => Promise<EvalResponse>;
+  /**
+   * Registers `editorLanguage` (tokenizer, configuration, completion) with
+   * Monaco. Called with the Monaco instance before the editors mount, and again
+   * for a language that joins the offered list later; at most once per
+   * language object and Monaco instance, so a host need not guard against
+   * repeats.
+   */
+  registerEditorLanguage?: (monaco: Monaco) => void;
+  /**
+   * Monaco themes for the editors under this language, by clicky-ui theme.
+   * Defaults to the gomplate themes, which the playground defines itself; a host
+   * that gives its own must define them in `registerEditorLanguage`.
+   */
+  themes?: { light: string; dark: string };
   description: string;
   /**
    * Which half of the catalogue the Functions tab browses, if either. JSONPath
@@ -115,7 +147,7 @@ export const LANGUAGES: PlaygroundLanguage[] = [
   },
 ];
 
-/** Rail section order. */
+/** Rail section order for the built-in languages. */
 export const SECTIONS = ["Expressions", "Templates"] as const;
 
 /**

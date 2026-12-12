@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import type { PlaygroundSample, ResultExpectation } from "../api.ts";
 import type { Evaluator } from "../useEvaluator.ts";
@@ -15,6 +16,11 @@ interface ResultViewProps {
   samples: PlaygroundSample[];
   expectation?: ResultExpectation | undefined;
   onUseInput: (input: string) => void;
+  /**
+   * Replaces what shows for the current input, given the built-in panel to
+   * render or wrap. The all-samples table is not affected.
+   */
+  renderSingle?: ((defaultResult: ReactNode) => ReactNode) | undefined;
 }
 
 /** The Result tab: the current input's result, or every sample's once there are several. */
@@ -26,8 +32,9 @@ export function ResultView({
   samples,
   expectation,
   onUseInput,
+  renderSingle,
 }: ResultViewProps) {
-  const single = (
+  const defaultSingle = (
     <ResultPanel
       response={evaluator.response}
       request={evaluator.evaluatedRequest}
@@ -37,6 +44,7 @@ export function ResultView({
       expectation={expectation}
     />
   );
+  const single = renderSingle ? renderSingle(defaultSingle) : defaultSingle;
   if (samples.length < 2) return single;
 
   return (
