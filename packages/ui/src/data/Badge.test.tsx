@@ -18,9 +18,28 @@ describe("Badge", () => {
       </Badge>,
     );
 
-    const badge = screen.getByText("errors").parentElement;
+    const badge = screen.getByText("errors").closest("[class*='bg-']");
     expect(screen.getByText("12")).toBeInTheDocument();
     expect(badge?.className).toMatch(/bg-red-500/);
+    expect(document.querySelector("svg")).toBeInTheDocument();
+  });
+
+  it.each([
+    { name: "legacy", badge: <Badge tone="danger" icon={UiError}>errors</Badge> },
+    { name: "metric", badge: <Badge label="errors" value="12" icon={UiError} /> },
+    { name: "status", badge: <Badge variant="status" status="error" label="errors" icon={UiError} /> },
+    { name: "label", badge: <Badge variant="label" label="errors" value="12" icon={UiError} /> },
+  ])("sets the $name icon in the shared baseline slot beside its label", ({ badge }) => {
+    render(badge);
+    const glyph = document.querySelector("[data-inline-glyph]");
+    expect(glyph?.querySelector("svg")).toBeInTheDocument();
+    expect(glyph?.parentElement).toHaveClass("items-baseline");
+    expect(glyph?.parentElement).toContainElement(screen.getByText("errors"));
+  });
+
+  it("centres an icon-only rich badge without a baseline slot", () => {
+    render(<Badge variant="status" status="success" value="ready" icon={UiCheck} />);
+    expect(document.querySelector("[data-inline-glyph]")).toBeNull();
     expect(document.querySelector("svg")).toBeInTheDocument();
   });
 

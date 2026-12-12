@@ -160,7 +160,7 @@ describe("verificationAdapters: fixture/CEL detail", () => {
       context: { command: "go test ./todos/...", cwd: "/workspace", exit_code: 2 },
     });
 
-    expect(screen.getByText("go test ./todos/...")).toBeInTheDocument();
+    expect(screen.getByText("cd /workspace && go test ./todos/...")).toBeInTheDocument();
     expect(screen.getByText("in /workspace")).toBeInTheDocument();
     expect(screen.getByText("exit 2")).toBeInTheDocument();
   });

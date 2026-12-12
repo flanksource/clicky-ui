@@ -9,6 +9,7 @@ import { type VariantProps } from "class-variance-authority";
 import { cn } from "../lib/utils";
 import { badgeVariants } from "./badge-variants";
 import { Icon, type StaticIconComponent } from "./Icon";
+import { InlineGlyph } from "./InlineGlyph";
 
 type LegacyBadgeVariantProps = VariantProps<typeof badgeVariants>;
 
@@ -34,6 +35,7 @@ type RichSizeClasses = {
   frame: string;
   segment: string;
   text: string;
+  /** Icon width and height, as a CSS length. */
   icon: string;
   gap: string;
 };
@@ -43,35 +45,35 @@ const RICH_SIZE_CLASSES: Record<BadgeSize, RichSizeClasses> = {
     frame: "min-h-4",
     segment: "px-1.5 py-0.5",
     text: "text-[10px] leading-4",
-    icon: "h-3 w-3",
+    icon: "0.75rem",
     gap: "gap-1",
   },
   xs: {
     frame: "min-h-[18px]",
     segment: "px-2 py-0.5",
     text: "text-[11px] leading-4",
-    icon: "h-3.5 w-3.5",
+    icon: "0.875rem",
     gap: "gap-1",
   },
   sm: {
     frame: "min-h-5",
     segment: "px-2 py-0.5",
     text: "text-xs leading-4",
-    icon: "h-3.5 w-3.5",
+    icon: "0.875rem",
     gap: "gap-1.5",
   },
   md: {
     frame: "min-h-6",
     segment: "px-2.5 py-1",
     text: "text-sm leading-4",
-    icon: "h-4 w-4",
+    icon: "1rem",
     gap: "gap-1.5",
   },
   lg: {
     frame: "min-h-7",
     segment: "px-3 py-1.5",
     text: "text-base leading-5",
-    icon: "h-5 w-5",
+    icon: "1.25rem",
     gap: "gap-2",
   },
 };
@@ -579,259 +581,83 @@ function renderRoot({
   );
 }
 
-export function Badge({
-  tone,
-  variant,
-  size = "md",
+// An icon beside text sits in a baseline row through InlineGlyph, so it centres on the text's cap
+// height; an icon with no text beside it is centred like any other flex item.
+function withGlyph({
   icon,
-  count,
-  children,
-  className,
-  status,
-  label,
-  value,
-  color,
-  textColor,
-  borderColor,
-  shape,
-  href,
-  target = "_self",
-  rel,
-  wrap = false,
-  maxWidth,
-  truncate,
-  clickToCopy,
-  labelClassName,
-  valueClassName,
-}: BadgeProps) {
-  const richSignals =
-    label != null ||
-    value != null ||
-    status != null ||
-    shape != null ||
-    href != null ||
-    wrap === true ||
-    color != null ||
-    textColor != null ||
-    borderColor != null ||
-    labelClassName != null ||
-    valueClassName != null;
-  const resolvedVariant = variant ?? (richSignals ? "metric" : "soft");
+  size,
+  gap,
+  text,
+}: {
+  icon: string | StaticIconComponent | undefined;
+  size: string;
+  gap: string;
+  text: ReactNode;
+}) {
+  if (!icon) return text;
+  if (text == null || text === false) {
+    return <Icon {...(typeof icon === "string" ? { name: icon } : { icon })} width={size} className="shrink-0" />;
+  }
+  return (
+    <span className={cn("inline-flex min-w-0 items-baseline", gap)}>
+      <InlineGlyph icon={icon} size={size} />
+      {text}
+    </span>
+  );
+}
+
+const COPY_CLASSES =
+  "cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1";
+
+type ResolvedBadgeProps = BadgeProps & { size: BadgeSize; target: string };
+
+type TextBehavior = {
+  normalizedMaxWidth: string | undefined;
+  shouldWrapText: boolean;
+  /** Whether the badge is width-constrained (max width, truncation or wrapping). */
+  constrained: boolean;
+  fullTextTitle: boolean;
+  /** Classes for the element holding a text segment. */
+  classes: string;
+};
+
+type Display = ReturnType<typeof resolveDisplayNode>;
+
+function hasRichSignals(props: BadgeProps): boolean {
+  const { label, value, status, shape, href, color, textColor, borderColor, labelClassName, valueClassName } = props;
+  const signals = [label, value, status, shape, href, color, textColor, borderColor, labelClassName, valueClassName];
+  return props.wrap === true || signals.some((signal) => signal != null);
+}
+
+function resolveTextBehavior({ maxWidth, truncate, wrap }: BadgeProps): TextBehavior {
   const normalizedMaxWidth = normalizeMaxWidth(maxWidth);
-  const shouldWrapText = wrap && truncate == null;
-  const showFullTextTitle = shouldExposeFullTextTitle({ maxWidth, truncate, wrap });
-  const textBehaviorClasses = shouldWrapText
-    ? "min-w-0 whitespace-normal break-words [overflow-wrap:anywhere]"
-    : normalizedMaxWidth != null || truncate != null
-      ? "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
-      : "whitespace-nowrap";
+  const shouldWrapText = wrap === true && truncate == null;
+  const clipped = normalizedMaxWidth != null || truncate != null;
+  let classes = "whitespace-nowrap";
+  if (shouldWrapText) classes = "min-w-0 whitespace-normal break-words [overflow-wrap:anywhere]";
+  else if (clipped) classes = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap";
+  return {
+    normalizedMaxWidth,
+    shouldWrapText,
+    constrained: clipped || shouldWrapText,
+    fullTextTitle: Boolean(shouldExposeFullTextTitle({ maxWidth, truncate, wrap })),
+    classes,
+  };
+}
 
-  if (isLegacyVariant(resolvedVariant)) {
-    const legacyStyle: CSSProperties = {};
-    if (normalizedMaxWidth != null) {
-      legacyStyle.maxWidth = normalizedMaxWidth;
-    }
-    const legacyChildren = resolveDisplayNode(children, truncate, maxWidth, showFullTextTitle);
-    const legacyCopyText =
-      legacyChildren.fullText ?? (count !== undefined ? String(count) : undefined);
-    const canCopy = href == null && (clickToCopy ?? true) && legacyCopyText != null;
+function countText(count: number | undefined): string | undefined {
+  return count === undefined ? undefined : String(count);
+}
 
-    return renderRoot({
-      href,
-      target,
-      rel,
-      canCopy,
-      copyText: legacyCopyText,
-      className: cn(
-        badgeVariants({ tone, variant: resolvedVariant, size }),
-        (normalizedMaxWidth != null || shouldWrapText || truncate != null) && "min-w-0 max-w-full",
-        shouldWrapText && "whitespace-normal",
-        canCopy &&
-          "cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
-        className,
-      ),
-      style: legacyStyle,
-      content: (
-        <>
-          {icon && (
-            <Icon
-              {...(typeof icon === "string" ? { name: icon } : { icon })}
-              className="text-[1em]"
-            />
-          )}
-          {count !== undefined && <span>{count}</span>}
-          {children != null && (
-            <span className={textBehaviorClasses} title={legacyChildren.title}>
-              {legacyChildren.content}
-            </span>
-          )}
-        </>
-      ),
-    });
-  }
+function isCopyable(href: string | undefined, clickToCopy: boolean | undefined, copyText: string | undefined): boolean {
+  return href == null && (clickToCopy ?? true) && copyText != null;
+}
 
-  if (!isRichVariant(resolvedVariant)) {
-    return null;
-  }
-
-  const semanticStatus = status ?? toneToStatus(tone) ?? "info";
-  const sizeClasses = RICH_SIZE_CLASSES[size];
-  const richLabel = label ?? children;
-  const richValue = value ?? (richLabel == null && count !== undefined ? count : undefined);
-  const resolvedLabel =
-    richValue == null
-      ? resolveDisplayNode(richLabel, truncate, maxWidth, showFullTextTitle)
-      : {
-          content: richLabel,
-          fullText: toPlainText(richLabel),
-          title: showFullTextTitle ? (toPlainText(richLabel) ?? undefined) : undefined,
-        };
-  const resolvedValue =
-    richValue != null
-      ? resolveDisplayNode(richValue, truncate, maxWidth, showFullTextTitle)
-      : { content: richValue, fullText: undefined, title: undefined as string | undefined };
-  const copyText =
-    resolvedValue.fullText ??
-    resolvedLabel.fullText ??
-    (count !== undefined ? String(count) : undefined);
-  const canCopy = href == null && (clickToCopy ?? true) && copyText != null;
-  const shapeClass = getShapeClasses(shape ?? "pill");
-  const wrapperStyle: CSSProperties = {};
-  const wrapperClasses: string[] = [
-    "inline-flex align-middle items-stretch border font-medium shadow-none",
-    sizeClasses.frame,
-    sizeClasses.text,
-    normalizedMaxWidth != null || shouldWrapText || truncate != null ? "min-w-0 max-w-full" : "",
-    shapeClass,
-    shouldWrapText ? "whitespace-normal" : "whitespace-nowrap",
-    href ? "transition-opacity hover:opacity-80" : "",
-    canCopy
-      ? "cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
-      : "",
-  ];
-
-  if (normalizedMaxWidth != null) {
-    wrapperStyle.maxWidth = normalizedMaxWidth;
-  }
-
-  if (resolvedVariant === "status") {
-    wrapperClasses.push(STATUS_STYLES[semanticStatus].soft);
-  } else if (resolvedVariant === "metric") {
-    wrapperClasses.push("bg-muted/60 text-foreground border-border");
-  } else if (resolvedVariant === "outlined") {
-    if (status != null || toneToStatus(tone) != null) {
-      wrapperClasses.push(STATUS_STYLES[semanticStatus].outlined);
-    } else {
-      wrapperClasses.push("bg-background text-foreground border-border");
-    }
-  } else if (resolvedVariant === "custom") {
-    wrapperClasses.push("border-transparent bg-accent text-accent-foreground");
-  } else {
-    wrapperClasses.push("border-border bg-background text-foreground");
-  }
-
-  if (
-    resolvedVariant === "custom" ||
-    (resolvedVariant === "outlined" && status == null && toneToStatus(tone) == null)
-  ) {
-    applyColorValue(color, "backgroundColor", wrapperStyle, wrapperClasses);
-    applyColorValue(textColor, "color", wrapperStyle, wrapperClasses);
-    applyColorValue(borderColor, "borderColor", wrapperStyle, wrapperClasses);
-  }
-
-  if (
-    resolvedVariant !== "label" &&
-    borderColor != null &&
-    status == null &&
-    toneToStatus(tone) == null
-  ) {
-    applyColorValue(borderColor, "borderColor", wrapperStyle, wrapperClasses);
-  }
-
-  const iconEl = icon ? (
-    <Icon
-      {...(typeof icon === "string" ? { name: icon } : { icon })}
-      className={cn("shrink-0", sizeClasses.icon)}
-    />
-  ) : null;
-
-  if (resolvedVariant === "label") {
-    const hasLabelSegment = richLabel != null || iconEl != null;
-    const labelClasses = [
-      "inline-flex items-center self-stretch",
-      richValue != null ? "shrink-0" : "min-w-0",
-      sizeClasses.segment,
-      sizeClasses.gap,
-      richValue != null ? "border-r border-border/70" : "",
-    ];
-    const valueClasses = [
-      "inline-flex min-w-0 items-center self-stretch",
-      textColor == null || hasLabelSegment ? "text-foreground" : "",
-      hasLabelSegment ? "flex-1" : "",
-      sizeClasses.segment,
-    ];
-    const labelStyle: CSSProperties = {};
-
-    if (hasLabelSegment) {
-      labelClasses.push("bg-secondary text-secondary-foreground");
-      applyColorValue(color, "backgroundColor", labelStyle, labelClasses);
-      applyColorValue(textColor, "color", labelStyle, labelClasses);
-    } else {
-      applyColorValue(color, "backgroundColor", wrapperStyle, wrapperClasses);
-      applyColorValue(textColor, "color", wrapperStyle, wrapperClasses);
-    }
-
-    applyColorValue(borderColor, "borderColor", wrapperStyle, wrapperClasses);
-
-    return renderRoot({
-      href,
-      target,
-      rel,
-      canCopy,
-      copyText,
-      className: cn(wrapperClasses, className),
-      style: wrapperStyle,
-      content: (
-        <>
-          {hasLabelSegment && (
-            <span className={cn(labelClasses, labelClassName)} style={labelStyle}>
-              {iconEl}
-              {richLabel != null && (
-                <span className={textBehaviorClasses} title={resolvedLabel.title}>
-                  {resolvedLabel.content}
-                </span>
-              )}
-            </span>
-          )}
-          {richValue != null && (
-            <span className={cn(valueClasses, valueClassName)}>
-              <span className={textBehaviorClasses} title={resolvedValue.title}>
-                {resolvedValue.content}
-              </span>
-            </span>
-          )}
-        </>
-      ),
-    });
-  }
-
-  const labelClasses = [
-    "inline-flex items-center",
-    richValue != null ? "shrink-0" : "min-w-0",
-    sizeClasses.segment,
-    sizeClasses.gap,
-    richValue != null ? "border-r border-current/10" : "",
-  ];
-  const valueClasses = [
-    "inline-flex min-w-0 items-center font-semibold",
-    richLabel != null || iconEl != null ? "flex-1" : "",
-    sizeClasses.segment,
-  ];
-
-  if (resolvedVariant === "metric") {
-    labelClasses.push("text-muted-foreground");
-    valueClasses.push("text-foreground");
-  }
+function renderLegacyBadge(props: ResolvedBadgeProps, variant: LegacyBadgeVariant, text: TextBehavior) {
+  const { tone, size, icon, count, children, className, href, target, rel, truncate, maxWidth, clickToCopy } = props;
+  const display = resolveDisplayNode(children, truncate, maxWidth, text.fullTextTitle);
+  const copyText = display.fullText ?? countText(count);
+  const canCopy = isCopyable(href, clickToCopy, copyText);
 
   return renderRoot({
     href,
@@ -839,29 +665,235 @@ export function Badge({
     rel,
     canCopy,
     copyText,
-    className: cn(wrapperClasses, className),
-    style: wrapperStyle,
-    content: (
-      <>
-        {(richLabel != null || iconEl != null) && (
-          <span className={cn(labelClasses, labelClassName)}>
-            {iconEl}
-            {richLabel != null && (
-              <span className={textBehaviorClasses} title={resolvedLabel.title}>
-                {resolvedLabel.content}
-              </span>
-            )}
-          </span>
-        )}
-        {richValue != null && (
-          <span className={cn(valueClasses, valueClassName)}>
-            <span className={textBehaviorClasses} title={resolvedValue.title}>
-              {resolvedValue.content}
-            </span>
-          </span>
-        )}
-      </>
+    className: cn(
+      badgeVariants({ tone, variant, size }),
+      text.constrained && "min-w-0 max-w-full",
+      text.shouldWrapText && "whitespace-normal",
+      canCopy && COPY_CLASSES,
+      className,
     ),
+    style: text.normalizedMaxWidth != null ? { maxWidth: text.normalizedMaxWidth } : {},
+    content: withGlyph({ icon, size: "1em", gap: "gap-1", text: legacyBody(props, display, text) }),
   });
 }
-// HMR probe
+
+function legacyBody({ count, children }: BadgeProps, display: Display, text: TextBehavior) {
+  if (count === undefined && children == null) return null;
+  return (
+    <>
+      {count !== undefined && <span>{count}</span>}
+      {children != null && (
+        <span className={text.classes} title={display.title}>
+          {display.content}
+        </span>
+      )}
+    </>
+  );
+}
+
+type RichFrame = { classes: string[]; style: CSSProperties };
+
+type RichLayout = { labelClasses: string[]; labelStyle: CSSProperties; valueClasses: string[] };
+
+type RichParts = {
+  richLabel: ReactNode;
+  hasValue: boolean;
+  hasLabelSegment: boolean;
+  label: Display;
+  value: Display;
+};
+
+function resolveRichParts(props: ResolvedBadgeProps, text: TextBehavior): RichParts {
+  const { label, value, children, count, icon, truncate, maxWidth } = props;
+  const richLabel = label ?? children;
+  const richValue = value ?? (richLabel == null && count !== undefined ? count : undefined);
+  const hasValue = richValue != null;
+  return {
+    richLabel,
+    hasValue,
+    hasLabelSegment: richLabel != null || Boolean(icon),
+    // A label beside a value is never truncated; only the value is.
+    label: resolveDisplayNode(richLabel, hasValue ? undefined : truncate, maxWidth, text.fullTextTitle),
+    value: resolveDisplayNode(richValue, truncate, maxWidth, text.fullTextTitle),
+  };
+}
+
+function richToneClass(variant: RichBadgeVariant, explicitStatus: BadgeStatus | undefined): string {
+  const status = explicitStatus ?? "info";
+  switch (variant) {
+    case "status":
+      return STATUS_STYLES[status].soft;
+    case "metric":
+      return "bg-muted/60 text-foreground border-border";
+    case "outlined":
+      return explicitStatus != null ? STATUS_STYLES[status].outlined : "bg-background text-foreground border-border";
+    case "custom":
+      return "border-transparent bg-accent text-accent-foreground";
+    default:
+      return "border-border bg-background text-foreground";
+  }
+}
+
+function applyRichColors(variant: RichBadgeVariant, hasStatus: boolean, props: BadgeProps, frame: RichFrame) {
+  const freeform = variant === "custom" || (variant === "outlined" && !hasStatus);
+  if (freeform) {
+    applyColorValue(props.color, "backgroundColor", frame.style, frame.classes);
+    applyColorValue(props.textColor, "color", frame.style, frame.classes);
+  }
+  if (freeform || (variant !== "label" && !hasStatus)) {
+    applyColorValue(props.borderColor, "borderColor", frame.style, frame.classes);
+  }
+}
+
+function richFrame(
+  props: ResolvedBadgeProps,
+  variant: RichBadgeVariant,
+  text: TextBehavior,
+  canCopy: boolean,
+): RichFrame {
+  const { tone, status, shape, href } = props;
+  const size = RICH_SIZE_CLASSES[props.size];
+  const explicitStatus = status ?? toneToStatus(tone);
+  const frame: RichFrame = {
+    classes: [
+      "inline-flex align-middle items-stretch border font-medium shadow-none",
+      size.frame,
+      size.text,
+      text.constrained ? "min-w-0 max-w-full" : "",
+      getShapeClasses(shape ?? "pill"),
+      text.shouldWrapText ? "whitespace-normal" : "whitespace-nowrap",
+      href ? "transition-opacity hover:opacity-80" : "",
+      canCopy ? COPY_CLASSES : "",
+      richToneClass(variant, explicitStatus),
+    ],
+    style: text.normalizedMaxWidth != null ? { maxWidth: text.normalizedMaxWidth } : {},
+  };
+  applyRichColors(variant, explicitStatus != null, props, frame);
+  return frame;
+}
+
+function labelVariantLayout(props: ResolvedBadgeProps, parts: RichParts, frame: RichFrame): RichLayout {
+  const { color, textColor, borderColor } = props;
+  const { hasValue, hasLabelSegment } = parts;
+  const size = RICH_SIZE_CLASSES[props.size];
+  const labelClasses = [
+    "inline-flex items-center self-stretch",
+    hasValue ? "shrink-0" : "min-w-0",
+    size.segment,
+    size.gap,
+    hasValue ? "border-r border-border/70" : "",
+  ];
+  const valueClasses = [
+    "inline-flex min-w-0 items-center self-stretch",
+    textColor == null || hasLabelSegment ? "text-foreground" : "",
+    hasLabelSegment ? "flex-1" : "",
+    size.segment,
+  ];
+  const labelStyle: CSSProperties = {};
+  if (hasLabelSegment) labelClasses.push("bg-secondary text-secondary-foreground");
+  const colored = hasLabelSegment ? { style: labelStyle, classes: labelClasses } : frame;
+  applyColorValue(color, "backgroundColor", colored.style, colored.classes);
+  applyColorValue(textColor, "color", colored.style, colored.classes);
+  applyColorValue(borderColor, "borderColor", frame.style, frame.classes);
+  return { labelClasses, labelStyle, valueClasses };
+}
+
+function segmentedVariantLayout(
+  props: ResolvedBadgeProps,
+  variant: RichBadgeVariant,
+  parts: RichParts,
+): RichLayout {
+  const size = RICH_SIZE_CLASSES[props.size];
+  const labelClasses = [
+    "inline-flex items-center",
+    parts.hasValue ? "shrink-0" : "min-w-0",
+    size.segment,
+    size.gap,
+    parts.hasValue ? "border-r border-current/10" : "",
+  ];
+  const valueClasses = [
+    "inline-flex min-w-0 items-center font-semibold",
+    parts.hasLabelSegment ? "flex-1" : "",
+    size.segment,
+  ];
+  if (variant === "metric") {
+    labelClasses.push("text-muted-foreground");
+    valueClasses.push("text-foreground");
+  }
+  return { labelClasses, labelStyle: {}, valueClasses };
+}
+
+function renderRichSegments({
+  props,
+  text,
+  parts,
+  layout,
+}: {
+  props: ResolvedBadgeProps;
+  text: TextBehavior;
+  parts: RichParts;
+  layout: RichLayout;
+}) {
+  const { label, value, richLabel, hasValue, hasLabelSegment } = parts;
+  const size = RICH_SIZE_CLASSES[props.size];
+  const labelSegment = withGlyph({
+    icon: props.icon,
+    size: size.icon,
+    gap: size.gap,
+    text:
+      richLabel != null ? (
+        <span className={text.classes} title={label.title}>
+          {label.content}
+        </span>
+      ) : null,
+  });
+
+  return (
+    <>
+      {hasLabelSegment && (
+        <span className={cn(layout.labelClasses, props.labelClassName)} style={layout.labelStyle}>
+          {labelSegment}
+        </span>
+      )}
+      {hasValue && (
+        <span className={cn(layout.valueClasses, props.valueClassName)}>
+          <span className={text.classes} title={value.title}>
+            {value.content}
+          </span>
+        </span>
+      )}
+    </>
+  );
+}
+
+function renderRichBadge(props: ResolvedBadgeProps, variant: RichBadgeVariant, text: TextBehavior) {
+  const { count, className, href, target, rel, clickToCopy } = props;
+  const parts = resolveRichParts(props, text);
+  const copyText = parts.value.fullText ?? parts.label.fullText ?? countText(count);
+  const canCopy = isCopyable(href, clickToCopy, copyText);
+  const frame = richFrame(props, variant, text, canCopy);
+  const layout =
+    variant === "label"
+      ? labelVariantLayout(props, parts, frame)
+      : segmentedVariantLayout(props, variant, parts);
+
+  return renderRoot({
+    href,
+    target,
+    rel,
+    canCopy,
+    copyText,
+    className: cn(frame.classes, className),
+    style: frame.style,
+    content: renderRichSegments({ props, text, parts, layout }),
+  });
+}
+
+export function Badge(props: BadgeProps) {
+  const variant = props.variant ?? (hasRichSignals(props) ? "metric" : "soft");
+  const resolved: ResolvedBadgeProps = { ...props, size: props.size ?? "md", target: props.target ?? "_self" };
+  const text = resolveTextBehavior(props);
+  if (isLegacyVariant(variant)) return renderLegacyBadge(resolved, variant, text);
+  if (isRichVariant(variant)) return renderRichBadge(resolved, variant, text);
+  return null;
+}
