@@ -153,14 +153,14 @@ describe("verificationAdapters: fixture/CEL detail", () => {
     expect(screen.queryByText("expression")).not.toBeInTheDocument();
   });
 
-  it("renders the command, working directory and exit code for a fixture step", () => {
+  it("renders the command run from its working directory, and the exit code, for a fixture step", () => {
     renderDetail({
       name: "run smoke test",
       failed: true,
       context: { command: "go test ./todos/...", cwd: "/workspace", exit_code: 2 },
     });
 
-    expect(screen.getByText("go test ./todos/...")).toBeInTheDocument();
+    expect(screen.getByText("cd /workspace && go test ./todos/...")).toBeInTheDocument();
     expect(screen.getByText("in /workspace")).toBeInTheDocument();
     expect(screen.getByText("exit 2")).toBeInTheDocument();
   });
