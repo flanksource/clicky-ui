@@ -124,11 +124,7 @@ function useCacheResourceChanges(base: string, resource: string, page: CacheReso
   useEffect(() => {
     if (from === null) return;
     const invalidate = () => client.invalidateQueries({ queryKey: cacheResourceKey(base, resource) });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const refetch = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void invalidate(), invalidateDelayMs);
-    };
+    const refetch = coalesced(() => void invalidate(), invalidateDelayMs);
     // Unsubscribing clears the pending refetch, so a resubscription refetches now.
     const resubscribe = () => {
       setEnded(current.current);
@@ -137,14 +133,26 @@ function useCacheResourceChanges(base: string, resource: string, page: CacheReso
     };
     const url = `${base}/${encodeURIComponent(resource)}/changes${from.cursor ? `?after=${encodeURIComponent(from.cursor)}` : ""}`;
     const source = factory(url);
-    for (const kind of changeKinds) source.addEventListener(kind, refetch);
+    for (const kind of changeKinds) source.addEventListener(kind, refetch.call);
     source.addEventListener("reset", resubscribe);
     source.addEventListener("error", () => {
       if (source.readyState === EVENT_SOURCE_CLOSED) resubscribe();
     });
     return () => {
-      clearTimeout(timer);
+      refetch.cancel();
       source.close();
     };
   }, [factory, client, base, resource, from, current]);
+}
+
+/** Calls fn once delayMs after the last call; cancel drops a pending call. */
+function coalesced(fn: () => void, delayMs: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    call: () => {
+      clearTimeout(timer);
+      timer = setTimeout(fn, delayMs);
+    },
+    cancel: () => clearTimeout(timer),
+  };
 }
