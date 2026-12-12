@@ -56,6 +56,7 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-negative: var(--negative);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-placeholder: var(--placeholder);
@@ -73,6 +74,18 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-ring: var(--sidebar-ring);
+  /* Surface tokens: a host retheme these through the variables (e.g.
+   * `--table-header-bg`) instead of overriding component selectors. */
+  --color-table-header: var(--table-header-bg);
+  --color-filter-bar: var(--filter-bar-bg);
+  --color-shell-content: var(--shell-content-bg);
+  /* Table padding is density-driven. `inline` keeps the var() unresolved so it
+   * is read where it is used: a table inside a [data-density] subtree picks up
+   * that density, which a root-level resolution would not. */
+  --spacing-table-cell-x: var(--table-cell-px);
+  --spacing-table-cell-y: var(--table-cell-py);
+  --spacing-table-head-x: var(--table-head-px);
+  --spacing-table-head-y: var(--table-head-py);
   --font-sans: var(--clicky-font-sans);
   --font-mono: var(--clicky-font-mono);
 }
@@ -106,6 +119,11 @@
     --accent-foreground: var(--clicky-fg-1);
     --destructive: var(--clicky-error);
     --destructive-foreground: var(--clicky-fg-on-brand);
+    /* A negative amount is data, not an error or a dangerous action, so it has
+       its own token instead of borrowing --destructive. It sits a step darker
+       than the error base in light and a step lighter in dark, which keeps a
+       column of figures legible at body size. */
+    --negative: var(--clicky-error-700);
     --border: var(--clicky-border-subtle);
     --input: var(--clicky-border-default);
     --ring: var(--clicky-primary-blue);
@@ -121,6 +139,12 @@
     --sidebar-primary: #7cb0ff;
     --sidebar-primary-foreground: #ffffff;
     --sidebar-ring: var(--clicky-primary-blue);
+
+    /* Surfaces a host may retheme. Defaults are the tokens each surface used
+     * before it was themeable, so adopting them changes nothing. */
+    --table-header-bg: var(--muted);
+    --filter-bar-bg: var(--background);
+    --shell-content-bg: var(--background);
   }
 
   :root,
@@ -129,6 +153,10 @@
     --control-height: 2.25rem;
     --control-padding-x: 0.75rem;
     --font-size-base: 0.875rem;
+    --table-cell-px: 0.625rem;
+    --table-cell-py: 0.375rem;
+    --table-head-px: 0.625rem;
+    --table-head-py: 0.375rem;
   }
 
   [data-density="compact"] {
@@ -136,6 +164,10 @@
     --control-height: 1.875rem;
     --control-padding-x: 0.5rem;
     --font-size-base: 0.8125rem;
+    --table-cell-px: 0.5rem;
+    --table-cell-py: 0.125rem;
+    --table-head-px: 0.5rem;
+    --table-head-py: 0.25rem;
   }
 
   [data-density="spacious"] {
@@ -143,6 +175,10 @@
     --control-height: 2.75rem;
     --control-padding-x: 1rem;
     --font-size-base: 1rem;
+    --table-cell-px: 1rem;
+    --table-cell-py: 0.75rem;
+    --table-head-px: 1rem;
+    --table-head-py: 0.75rem;
   }
 
   body {

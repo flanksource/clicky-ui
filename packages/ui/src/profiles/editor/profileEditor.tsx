@@ -1,4 +1,5 @@
 import { Button } from "../../components/button";
+import { useUnsavedChangesGuard } from "../../hooks/use-unsaved-changes-guard";
 import { Workspace } from "../../layout/Workspace";
 import type { WorkspacePaneSpec } from "../../layout/Workspace";
 import { Modal } from "../../overlay/Modal";
@@ -211,12 +212,7 @@ export function ProfileEditor({
 
   // A route can be refreshed or navigated away from; the dialog used to guard
   // unsaved edits with confirmClose, so the route has to guard them too.
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  useUnsavedChangesGuard(dirty);
 
   const save = async (replaceExisting = false) => {
     if (validationError) {

@@ -22,10 +22,11 @@ function prefersDark(): boolean {
   return mediaMatches(PREFERS_DARK_QUERY);
 }
 
-export function readStoredTheme(): Theme {
-  if (typeof window === "undefined") return "system";
-  const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
-  return raw === "light" || raw === "dark" || raw === "system" ? raw : "system";
+/** The persisted theme, or `null` when nothing (valid) is stored under `storageKey`. */
+export function readStoredTheme(storageKey: string = THEME_STORAGE_KEY): Theme | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem(storageKey);
+  return raw === "light" || raw === "dark" || raw === "system" ? raw : null;
 }
 
 export function resolveTheme(theme: Theme): ResolvedTheme {
