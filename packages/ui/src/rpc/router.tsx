@@ -18,6 +18,13 @@ import type { RenderLink } from "./EndpointList";
 export interface RouterAdapter {
   /** Current path, used to compute active nav state. */
   pathname: string;
+  /** Current query string including the leading `?` (or ""). Required by the
+   *  URL-state hooks (`useUrlState`, `useUrlTableState`), which throw when an
+   *  adapter does not supply it — a react-router host passes `location.search`. */
+  search?: string;
+  /** Current fragment including the leading `#` (or ""). Preserved by the
+   *  URL-state hooks when they rewrite the query string. */
+  hash?: string;
   /** Render a navigation link (host's <Link>, a plain <a>, etc.). */
   renderLink: RenderLink;
   /** Navigate imperatively. `replace` swaps the current entry instead of pushing. */
@@ -57,7 +64,7 @@ export function useBrowserRouter(): RouterAdapter {
     () => `${window.location.pathname}${window.location.search}${window.location.hash}`,
     () => "/",
   );
-  const pathname = location.split(/[?#]/, 1)[0] || "/";
+  const { pathname, search, hash } = splitLocation(location);
   const navigate = useCallback((to: string, opts?: { replace?: boolean }) => {
     if (typeof window === "undefined") return;
     if (opts?.replace)
@@ -86,17 +93,28 @@ export function useBrowserRouter(): RouterAdapter {
     [navigate],
   );
   return useMemo(
-    () => ({ pathname, renderLink, navigate }),
-    [pathname, renderLink, navigate],
+    () => ({ pathname, search, hash, renderLink, navigate }),
+    [pathname, search, hash, renderLink, navigate],
   );
+}
+
+function splitLocation(location: string): { pathname: string; search: string; hash: string } {
+  const hashAt = location.indexOf("#");
+  const hash = hashAt === -1 ? "" : location.slice(hashAt);
+  const beforeHash = hashAt === -1 ? location : location.slice(0, hashAt);
+  const searchAt = beforeHash.indexOf("?");
+  const search = searchAt === -1 ? "" : beforeHash.slice(searchAt);
+  const path = searchAt === -1 ? beforeHash : beforeHash.slice(0, searchAt);
+  return { pathname: path || "/", search: search === "?" ? "" : search, hash: hash === "#" ? "" : hash };
 }
 
 /** In-memory adapter for demos and tests: location lives in React state, links
  *  intercept clicks to update it, and navigation never touches the browser URL —
  *  so a router-less demo can switch routes without hijacking the host page. */
 export function useMemoryRouter(initialPath: string): RouterAdapter {
-  const [pathname, setPathname] = useState(initialPath);
-  const navigate = useCallback((to: string) => setPathname(to), []);
+  const [location, setLocation] = useState(initialPath);
+  const { pathname, search, hash } = splitLocation(location);
+  const navigate = useCallback((to: string) => setLocation(to), []);
   const renderLink = useCallback<RenderLink>(
     ({ to, className, children, title, key, draggable, onDragStart }) => (
       <a
@@ -108,7 +126,7 @@ export function useMemoryRouter(initialPath: string): RouterAdapter {
         onDragStart={onDragStart}
         onClick={(event) => {
           event.preventDefault();
-          setPathname(to);
+          setLocation(to);
         }}
       >
         {children}
@@ -117,8 +135,8 @@ export function useMemoryRouter(initialPath: string): RouterAdapter {
     [],
   );
   return useMemo(
-    () => ({ pathname, renderLink, navigate }),
-    [pathname, renderLink, navigate],
+    () => ({ pathname, search, hash, renderLink, navigate }),
+    [pathname, search, hash, renderLink, navigate],
   );
 }
 

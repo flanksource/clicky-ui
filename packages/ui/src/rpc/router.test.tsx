@@ -73,6 +73,46 @@ describe("useMemoryRouter", () => {
   });
 });
 
+describe("RouterAdapter search and hash", () => {
+  function LocationHarness({ initial }: { initial: string }) {
+    const router = useMemoryRouter(initial);
+    return (
+      <div>
+        <span data-testid="path">{router.pathname}</span>
+        <span data-testid="search">{router.search}</span>
+        <span data-testid="hash">{router.hash}</span>
+        <button onClick={() => router.navigate("/next?tab=b#top")}>go</button>
+      </div>
+    );
+  }
+
+  it("splits the memory router location into pathname, search and hash", () => {
+    render(<LocationHarness initial="/a?x=1#frag" />);
+    expect({
+      path: screen.getByTestId("path").textContent,
+      search: screen.getByTestId("search").textContent,
+      hash: screen.getByTestId("hash").textContent,
+    }).toEqual({ path: "/a", search: "?x=1", hash: "#frag" });
+    fireEvent.click(screen.getByRole("button", { name: "go" }));
+    expect({
+      path: screen.getByTestId("path").textContent,
+      search: screen.getByTestId("search").textContent,
+      hash: screen.getByTestId("hash").textContent,
+    }).toEqual({ path: "/next", search: "?tab=b", hash: "#top" });
+  });
+
+  it("exposes the browser location search and hash", () => {
+    window.history.replaceState(window.history.state, "", "/browse?q=abc#h");
+    function BrowserHarness() {
+      const router = useBrowserRouter();
+      return <span data-testid="loc">{`${router.pathname}|${router.search}|${router.hash}`}</span>;
+    }
+    render(<BrowserHarness />);
+    expect(screen.getByTestId("loc").textContent).toBe("/browse|?q=abc|#h");
+    window.history.replaceState(window.history.state, "", "/");
+  });
+});
+
 describe("useRouter", () => {
   it("falls back to a browser adapter whose <a href> navigates client-side", () => {
     render(<RouterConsumer />);

@@ -5,6 +5,7 @@ import { ContextMenu } from "../overlay/ContextMenu";
 import type { AppShellNavGroup, AppShellNavItem, AppShellNavSection } from "./AppShell";
 import type { GroupState } from "./AppShell.nav";
 import { NAV_DRAG_ROW_CLASS, type NavDragState } from "./AppShell.nav.drag";
+import { isNavItemActive, resolveNavOrder, useNavPathname } from "./AppShell.nav.match";
 import { cn } from "../lib/utils";
 
 type NavNode = { key: string; label: string; group?: AppShellNavGroup; item?: AppShellNavItem; children: NavNode[] };
@@ -17,26 +18,17 @@ function itemNode(item: AppShellNavItem): NavNode {
 type NavChildren = { groups?: AppShellNavGroup[]; items?: AppShellNavItem[]; order?: string[] };
 
 function childNodes({ groups = [], items = [], order }: NavChildren): NavNode[] {
-  const defaults = [...groups.map(groupNode), ...items.map(itemNode)];
-  if (!order) return defaults;
-  const byKey = new Map(defaults.map((node) => [node.key, node]));
-  const ordered = order.map((key) => {
-    const node = byKey.get(key);
-    if (!node) throw new Error(`Navigation order key "${key}" matches no item or group, or is repeated; expected each of: ${defaults.map((n) => n.key).join(", ")}`);
-    byKey.delete(key);
-    return node;
-  });
-  return [...ordered, ...defaults.filter((node) => byKey.has(node.key))];
+  return resolveNavOrder([...groups.map(groupNode), ...items.map(itemNode)], order);
 }
 
 function groupNode(group: AppShellNavGroup): NavNode {
   return { key: group.key, label: group.label, group, ...(group.item ? { item: group.item } : {}), children: childNodes(group) };
 }
 
-function activePath(nodes: NavNode[]): NavNode[] | null {
+function activePath(nodes: NavNode[], pathname: string): NavNode[] | null {
   for (const node of nodes) {
-    if (node.item?.active) return [node];
-    const child = activePath(node.children);
+    if (node.item && isNavItemActive(node.item, pathname)) return [node];
+    const child = activePath(node.children, pathname);
     if (child) return [node, ...child];
   }
   return null;
@@ -73,7 +65,8 @@ export function NavTree({ section, groupState, dragState, renderItem }: {
   renderItem: RenderItem;
 }) {
   const roots = useMemo(() => childNodes(section), [section.groups, section.items, section.order]);
-  const path = useMemo(() => activePath(roots), [roots]);
+  const pathname = useNavPathname();
+  const path = useMemo(() => activePath(roots, pathname), [roots, pathname]);
   const selected = path?.at(-1) ?? null;
   const { expanded, setExpanded } = useGroupExpansion(path, selected?.key, groupState);
   return <Tree roots={roots} getKey={(node) => node.key} getChildren={(node) => node.children}
