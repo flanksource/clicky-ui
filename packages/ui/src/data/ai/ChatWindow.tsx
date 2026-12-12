@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { Props as RndProps } from "react-rnd";
 import { cn } from "../../lib/utils";
+import { useLatest } from "../../hooks/use-latest";
 import { useMediaQuery } from "../../hooks/use-media-query";
 import { Chat } from "../chat/Chat";
 import { forkChatSession, type CaptainChatSession } from "../chat/approval";
@@ -162,8 +163,7 @@ export function ChatWindow({
   const [forking, setForking] = useState(false);
   const runtimeLocked = runtimeBound || messageCount > 0;
   const preferredRuntimeRef = useRef(runtime);
-  const threadIdRef = useRef(panel.threadId);
-  threadIdRef.current = panel.threadId;
+  const threadIdRef = useLatest(panel.threadId);
 
   useEffect(() => {
     if (!runtimeLocked) preferredRuntimeRef.current = runtime;
