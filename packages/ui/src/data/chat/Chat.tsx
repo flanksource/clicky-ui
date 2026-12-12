@@ -26,6 +26,7 @@ import {
 import { toToolRenderRegistry } from "./tool-render/registry";
 import { ToolRenderRegistryProvider } from "./tool-render/context";
 import { ChatRuntimeToolbar } from "./ChatRuntimeToolbar";
+import type { AdvancedTab } from "../ai/ToolPreferences";
 import type { SpecRuntimeFamily } from "../runtime/runtime-mode";
 import type {
   ToolRenderAdapter,
@@ -96,6 +97,10 @@ export type ChatProps = {
   onReasoningEffortChange?: (effort: string) => void;
   /** Notified when the user changes Claude permission mode. */
   onPermissionModeChange?: (mode: ClaudePermissionMode) => void;
+  /** Notified when the user edits the cost or max-token cap in the runtime bar. */
+  onBudgetChange?: (budget: ChatBudgetConfig) => void;
+  /** Opens the host's tool preferences on a tab; adds the matching entries to the runtime bar's ⋮ menu. */
+  onOpenToolPreferences?: (tab: AdvancedTab) => void;
   /** Notified after each assistant turn with a usage snapshot (tokens used out
    *  of the model's context window + cumulative cost), for a usage gauge. */
   onUsage?: (usage: ChatUsageSummary) => void;
@@ -178,6 +183,9 @@ export function Chat({
   onModelChange,
   onRuntimeChange,
   onReasoningEffortChange,
+  onPermissionModeChange,
+  onBudgetChange,
+  onOpenToolPreferences,
   onUsage,
   suggestions,
   proposedPrompts,
@@ -519,6 +527,11 @@ export function Chat({
       threadId={threadId}
       locked={runtimeLocked}
       onRuntimeChange={handleRuntimeChange}
+      permissionMode={permissionMode}
+      onPermissionModeChange={onPermissionModeChange}
+      budget={budget}
+      onBudgetChange={onBudgetChange}
+      onOpenToolPreferences={onOpenToolPreferences}
     />
   );
 

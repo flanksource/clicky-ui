@@ -70,7 +70,7 @@ export function budgetField({
   });
 }
 
-function limitField<V extends string | number>({
+export function limitField<V extends string | number>({
   id,
   label,
   inputLabel,

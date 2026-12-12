@@ -19,7 +19,7 @@ export function InspectorTabs({
     <div
       role="tablist"
       aria-label="Session detail view"
-      className="flex shrink-0 overflow-x-auto border-b border-border px-density-2"
+      className="flex shrink-0 overflow-x-auto overflow-y-hidden border-b border-border px-density-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {tabs.map((item) => (
         <TabButton

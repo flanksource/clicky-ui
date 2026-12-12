@@ -19,7 +19,11 @@ import type {
 import { useChatWindowManager } from "./chat-window-context";
 import { ChatWindowHeader } from "./ChatWindow.header";
 import { ContextBadges } from "./ContextBadges";
-import type { ToolMeta } from "./ToolPreferences";
+import type {
+  AdvancedDialogState,
+  AdvancedTab,
+  ToolMeta,
+} from "./ToolPreferences";
 import type { ChatContextItem } from "./context";
 import { chatWindowRequestBody } from "./ChatWindowRequestBody";
 import {
@@ -100,6 +104,19 @@ export function ChatWindow({
     chat?.permissionMode ?? storedPrefs.permissionMode ?? "default",
   );
   const [titleRefresh, setTitleRefresh] = useState(0);
+  // Owned here, not by the header's popover, so the chat's runtime bar can open
+  // the Advanced dialog on a specific tab.
+  const [advancedDialog, setAdvancedDialog] = useState<AdvancedDialogState>({
+    open: false,
+    tab: "config",
+  });
+  const handleOpenToolPreferences = useCallback(
+    (tab: AdvancedTab) => {
+      setAdvancedDialog({ open: true, tab });
+      chat?.onOpenToolPreferences?.(tab);
+    },
+    [chat],
+  );
   // Only the rules the user actually toggled are stored. Everything else is
   // derived, so a surface's rules still reach tools the user never touched, and
   // a group toggle keeps applying as the catalog grows.
@@ -289,6 +306,13 @@ export function ChatWindow({
     },
     [chat],
   );
+  const handleBudgetChange = useCallback(
+    (next: ChatBudgetConfig) => {
+      setBudget(next);
+      chat?.onBudgetChange?.(next);
+    },
+    [chat],
+  );
   const handlePermissionModeChange = useCallback(
     (next: ClaudePermissionMode) => {
       setPermissionMode(next);
@@ -358,7 +382,8 @@ export function ChatWindow({
         permissionMode,
         onPermissionModeChange: handlePermissionModeChange,
         budget,
-        onBudgetChange: setBudget,
+        onBudgetChange: handleBudgetChange,
+        advancedDialog: { value: advancedDialog, onChange: setAdvancedDialog },
         runtimeLocked,
         ...(sessionsApi ? { costsApi: sessionsApi } : {}),
         ...(panel.threadId ? { threadId: panel.threadId } : {}),
@@ -419,6 +444,9 @@ export function ChatWindow({
             onModelChange={handleModelChange}
             onReasoningEffortChange={handleReasoningEffortChange}
             budget={budget}
+            onBudgetChange={handleBudgetChange}
+            onPermissionModeChange={handlePermissionModeChange}
+            onOpenToolPreferences={handleOpenToolPreferences}
             onUsage={handleUsage}
             runtimeLocked={runtimeLocked}
             onMessageCountChange={handleMessageCountChange}

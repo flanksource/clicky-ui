@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatWindowLayer } from "./ChatWindow";
 import { ChatWindowManagerProvider } from "./ChatWindowManager";
 import { ToolPreferences, type ToolMeta } from "./ToolPreferences";
-import { mockChatTransport } from "../chat/Chat.fixtures";
+import { MOCK_MODELS, mockChatTransport } from "../chat/Chat.fixtures";
 import {
   CHAT_WINDOW_TEST_TOOLS,
   OpenChatWindowOnMount,
@@ -448,4 +448,43 @@ describe("ChatWindow tool approval default", () => {
     ).toBeGreaterThan(0);
     expect(within(dialog).getAllByText("Strict").length).toBeGreaterThan(0);
   });
+
+  it.each(["Tools & approvals…", "Costs…"])(
+    "opens the Advanced dialog from the runtime bar's %s entry on its tab, not on config",
+    async (entry) => {
+      const configLabel = "Advanced runtime";
+      render(
+        <ChatWindowManagerProvider storageId="bar-open-tab">
+          <OpenChatWindowOnMount>
+            <ChatWindowLayer
+              sessionsApi={null}
+              tools={CHAT_WINDOW_TEST_TOOLS}
+              chat={{
+                models: MOCK_MODELS,
+                modelsApi: null,
+                transport: mockChatTransport(),
+              }}
+            />
+          </OpenChatWindowOnMount>
+        </ChatWindowManagerProvider>,
+      );
+
+      await waitFor(() =>
+        expect(document.querySelector(".react-draggable")).not.toBeNull(),
+      );
+      fireEvent.click(await screen.findByTitle("Runtime options"));
+      fireEvent.click(screen.getByRole("menuitem", { name: entry }));
+      const dialog = await screen.findByRole("dialog", {
+        name: "Advanced Chat Settings",
+      });
+      expect(
+        within(dialog).queryByRole("group", { name: configLabel }),
+      ).toBeNull();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: /config/i }));
+      expect(
+        within(dialog).getByRole("group", { name: configLabel }),
+      ).toBeInTheDocument();
+    },
+  );
 });
