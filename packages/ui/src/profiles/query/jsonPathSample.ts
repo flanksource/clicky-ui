@@ -1,4 +1,4 @@
-import type { JSONPathEvalResult as JsonPathEvalResult } from "../../components/JSONPathPlayground";
+import type { JSONPathEvalResult as JsonPathEvalResult } from "../../components/jsonPathPlaygroundContext";
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useMemo } from "react";
 import { fetchJSON } from "../connections/connectionBrowserModel";

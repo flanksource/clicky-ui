@@ -2,7 +2,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { MonacoProvider } from "../monaco/MonacoProvider";
 import { JSONPathField } from "./JSONPathField";
-import type { JSONPathEvalRequest, JSONPathEvalResult } from "./JSONPathPlayground";
+import { JSONPathPlaygroundProvider, type JSONPathEvalRequest, type JSONPathEvalResult } from "./jsonPathPlaygroundContext";
+import { JSONPathPlayground } from "../expressions/playground/JSONPathPlayground";
 import { literalSegments } from "./jsonPathTree";
 
 const SAMPLE = {
@@ -89,6 +90,7 @@ function JSONPathPlaygroundExample() {
   const [source, setSource] = useState<string | undefined>(undefined);
   return (
     <MonacoProvider getWorker={getEditorWorker}>
+    <JSONPathPlaygroundProvider playground={JSONPathPlayground}>
     <div className="w-96 space-y-density-2">
       <label className="text-sm font-medium" htmlFor="json-path-playground-story">Column value</label>
       <JSONPathField
@@ -120,6 +122,7 @@ function JSONPathPlaygroundExample() {
         source: <code className="font-mono">{source ?? "—"}</code>
       </p>
     </div>
+    </JSONPathPlaygroundProvider>
     </MonacoProvider>
   );
 }
@@ -132,7 +135,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "An editable JSONPath input with a tree dropdown generated from a caller-provided JSON sample. Consumers can constrain selectable nodes and project generated paths. The dropdown caps its walk so it opens instantly; its footer opens the full expression playground (Monaco editors, object graph, all samples), which browses the document with no limit and previews what the expression selects. The host provides Monaco's workers through MonacoProvider.",
+          "An editable JSONPath input with a tree dropdown generated from a caller-provided JSON sample. Consumers can constrain selectable nodes and project generated paths. The dropdown caps its walk so it opens instantly; its footer opens the full expression playground (Monaco editors, object graph, all samples), which browses the document with no limit and previews what the expression selects. The playground is opt-in so this entry stays Monaco-free: wrap the field in JSONPathPlaygroundProvider with JSONPathPlayground from @flanksource/clicky-ui/expressions/playground, and provide Monaco's workers through MonacoProvider. Without the provider the field has no Open playground action (see the Default story).",
       },
     },
   },

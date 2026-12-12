@@ -11,6 +11,8 @@ export type {
   PlaygroundState,
 } from "./playground/ExpressionPlayground.tsx";
 
+export { JSONPathPlayground } from "./playground/JSONPathPlayground.tsx";
+
 export { LANGUAGES, SECTIONS, languageById } from "./playground/languages.ts";
 export type {
   EvalLanguage,

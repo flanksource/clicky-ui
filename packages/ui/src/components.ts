@@ -45,11 +45,12 @@ export {
   type JSONPathNode,
 } from "./components/JSONPathField";
 export {
-  JSONPathPlayground,
+  JSONPathPlaygroundProvider,
   type JSONPathPlaygroundProps,
+  type JSONPathPlaygroundProviderProps,
   type JSONPathEvalRequest,
   type JSONPathEvalResult,
-} from "./components/JSONPathPlayground";
+} from "./components/jsonPathPlaygroundContext";
 export {
   buildJSONPathNode,
   createLazyJSONPathTree,
@@ -343,7 +344,10 @@ export {
   SectionHeading,
   type FieldsGridProps,
 } from "./components/json-schema-form-layout";
-export { useConnectionApiBase } from "./components/form-connection-context";
+export {
+  ConnectionCreateDialogProvider,
+  useConnectionApiBase,
+} from "./components/form-connection-context";
 export { DEFAULT_FORM_SIZE } from "./components/json-schema-form-size";
 export type { FormSize } from "./components/json-schema-form-size";
 export {

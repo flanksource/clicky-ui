@@ -1,6 +1,12 @@
-import { useState } from "react";
-import { JSONPathField, literalSegments } from "@flanksource/clicky-ui";
+import { lazy, Suspense, useState } from "react";
+import { JSONPathField, JSONPathPlaygroundProvider, literalSegments } from "@flanksource/clicky-ui";
 import type { JSONPathEvalRequest, JSONPathEvalResult } from "@flanksource/clicky-ui";
+
+// The playground is Monaco-backed and opt-in. Lazy because the demo catalog is
+// imported eagerly and Monaco should load only when the playground is opened.
+const JSONPathPlayground = lazy(() =>
+  import("@flanksource/clicky-ui/expressions/playground").then((module) => ({ default: module.JSONPathPlayground })),
+);
 
 function nest(depth: number, leaf: unknown): unknown {
   let value = leaf;
@@ -59,22 +65,26 @@ export function JSONPathFieldDemo() {
           dropdown stops short of.
         </p>
       </div>
-      <JSONPathField
-        aria-label="Message body"
-        json={SAMPLE}
-        rows={[SAMPLE, SECOND_ROW]}
-        value={value}
-        onChange={(next) => {
-          setValue(next);
-          setSource(undefined);
-        }}
-        onSelectPath={(next, { root }) => {
-          setValue(next);
-          setSource(root);
-        }}
-        evaluate={demoEvaluate}
-        inputClassName="font-mono"
-      />
+      <JSONPathPlaygroundProvider playground={JSONPathPlayground}>
+        <Suspense fallback={null}>
+          <JSONPathField
+            aria-label="Message body"
+            json={SAMPLE}
+            rows={[SAMPLE, SECOND_ROW]}
+            value={value}
+            onChange={(next) => {
+              setValue(next);
+              setSource(undefined);
+            }}
+            onSelectPath={(next, { root }) => {
+              setValue(next);
+              setSource(root);
+            }}
+            evaluate={demoEvaluate}
+            inputClassName="font-mono"
+          />
+        </Suspense>
+      </JSONPathPlaygroundProvider>
       <p className="text-xs text-muted-foreground">
         In the playground: <code className="font-mono">$.trace</code> goes 18 levels deep,{" "}
         <code className="font-mono">$.messages</code> lists both elements, and{" "}

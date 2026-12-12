@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { JSONPathField, type JSONPathNode } from "./JSONPathField";
+import { JSONPathPlaygroundProvider, type JSONPathPlaygroundProps } from "./jsonPathPlaygroundContext";
 
 function ControlledField({ onChange = vi.fn() }: { onChange?: (path: string) => void }) {
   const [value, setValue] = useState("$");
@@ -58,5 +59,37 @@ describe("JSONPathField", () => {
 
     expect(screen.getByRole("textbox", { name: "Body" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Browse Body JSON paths" })).toBeDisabled();
+  });
+
+  describe("playground opt-in", () => {
+    function openDropdown() {
+      fireEvent.click(screen.getByRole("button", { name: "Browse Records JSON paths" }));
+    }
+
+    it("offers no Open playground action without a JSONPathPlaygroundProvider", () => {
+      render(<ControlledField />);
+
+      openDropdown();
+
+      expect(screen.queryByRole("button", { name: "Open playground…" })).toBeNull();
+    });
+
+    it("opens the provided dialog on the field's value and sampled row", () => {
+      const sample = { messages: [{ payload: "hello" }], "tenant-id": 7 };
+      const Dialog = vi.fn(({ open, value }: JSONPathPlaygroundProps) =>
+        open ? <div role="dialog">playground for {value}</div> : null,
+      );
+      render(
+        <JSONPathPlaygroundProvider playground={Dialog}>
+          <ControlledField />
+        </JSONPathPlaygroundProvider>,
+      );
+
+      openDropdown();
+      fireEvent.click(screen.getByRole("button", { name: "Open playground…" }));
+
+      expect(screen.getByRole("dialog")).toHaveTextContent("playground for $");
+      expect(Dialog.mock.calls.at(-1)![0]).toMatchObject({ open: true, rows: [sample], value: "$" });
+    });
   });
 });

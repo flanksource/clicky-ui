@@ -2,7 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CreateConnectionDialog } from "../connections/CreateConnectionDialog";
 import { JsonSchemaForm } from "./JsonSchemaForm";
+import { ConnectionCreateDialogProvider } from "./form-connection-context";
 import type { FieldOption, JsonSchemaObject, LookupFetcher } from "./json-schema-form-types";
 
 const API_BASE = "/api/v1";
@@ -54,17 +56,19 @@ function Harness({
 }) {
   const [value, setValue] = useState<Record<string, unknown>>({});
   const form = (
-    <JsonSchemaForm
-      schema={schema}
-      value={value}
-      onChange={(next) => {
-        setValue(next);
-        onChange(next);
-      }}
-      lookupFetcher={lookupFetcher}
-      showPreferencesMenu={false}
-      {...(connectionApiBase ? { connectionApiBase } : {})}
-    />
+    <ConnectionCreateDialogProvider dialog={CreateConnectionDialog}>
+      <JsonSchemaForm
+        schema={schema}
+        value={value}
+        onChange={(next) => {
+          setValue(next);
+          onChange(next);
+        }}
+        lookupFetcher={lookupFetcher}
+        showPreferencesMenu={false}
+        {...(connectionApiBase ? { connectionApiBase } : {})}
+      />
+    </ConnectionCreateDialogProvider>
   );
   if (!hostQueryClient) return form;
   return (
@@ -104,7 +108,10 @@ async function createReports(onChange: ReturnType<typeof vi.fn>) {
   await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ db: "connection://analytics/reports" }));
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("a format: connection lookup field", () => {
   it("renders the connection picker: rows grouped by the server's type, committing the connection:// ref", async () => {
@@ -124,6 +131,23 @@ describe("a format: connection lookup field", () => {
 
   it("offers no create footer unless the form was given a connectionApiBase", async () => {
     render(<Harness schema={schemaFor(["postgres"])} onChange={vi.fn()} />);
+    fireEvent.focus(screen.getByRole("combobox"));
+    await screen.findByRole("option", { name: /main/ });
+
+    expect(screen.queryByRole("button", { name: /New .*connection/ })).toBeNull();
+  });
+
+  it("hides the create footer when the form has a connectionApiBase but the host supplied no create dialog", async () => {
+    render(
+      <JsonSchemaForm
+        schema={schemaFor(["postgres"])}
+        value={{}}
+        onChange={vi.fn()}
+        lookupFetcher={lookupFetcher}
+        showPreferencesMenu={false}
+        connectionApiBase={API_BASE}
+      />,
+    );
     fireEvent.focus(screen.getByRole("combobox"));
     await screen.findByRole("option", { name: /main/ });
 

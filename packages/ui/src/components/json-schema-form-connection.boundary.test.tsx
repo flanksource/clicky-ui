@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CreateConnectionDialog } from "../connections/CreateConnectionDialog";
 import { JsonSchemaForm } from "./JsonSchemaForm";
+import { ConnectionCreateDialogProvider } from "./form-connection-context";
 import type { JsonSchemaObject, LookupFetcher } from "./json-schema-form-types";
 
 const DIALOG_FAILURE = "connection schema exploded";
@@ -31,7 +33,11 @@ afterEach(() => vi.restoreAllMocks());
 describe("the new-connection dialog of a format: connection field", () => {
   it("shows a dialog that fails to render as an error the user can close, keeping the form usable", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    render(<JsonSchemaForm schema={schema} value={{}} onChange={vi.fn()} lookupFetcher={lookupFetcher} showPreferencesMenu={false} connectionApiBase="/api/v1" />);
+    render(
+      <ConnectionCreateDialogProvider dialog={CreateConnectionDialog}>
+        <JsonSchemaForm schema={schema} value={{}} onChange={vi.fn()} lookupFetcher={lookupFetcher} showPreferencesMenu={false} connectionApiBase="/api/v1" />
+      </ConnectionCreateDialogProvider>,
+    );
     fireEvent.focus(screen.getByRole("combobox"));
     await screen.findByRole("option", { name: /main/ });
 

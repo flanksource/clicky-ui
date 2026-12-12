@@ -3,11 +3,13 @@ import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect, useRef, useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
 import { JsonSchemaForm } from "../components/JsonSchemaForm";
+import { ConnectionCreateDialogProvider } from "../components/form-connection-context";
 import type { FieldOption, JsonSchemaObject, LookupFetcher } from "../components/json-schema-form-types";
 import { Icon } from "../data/Icon";
 import { UiHardDrive, UiNetwork } from "../icons";
 import { connectionSchemaFixture } from "../test/connections.test-utils";
 import { ConnectionPicker } from "./ConnectionPicker";
+import { CreateConnectionDialog } from "./CreateConnectionDialog";
 
 const API_BASE = "/api/v1";
 const disk = <Icon icon={UiHardDrive} />;
@@ -122,14 +124,16 @@ function FormField({ connectionApiBase }: { connectionApiBase?: string }) {
   const [value, setValue] = useState<Record<string, unknown>>({});
   return (
     <div className="max-w-xl space-y-2">
-      <JsonSchemaForm
-        schema={formSchema}
-        value={value}
-        onChange={setValue}
-        lookupFetcher={formLookup}
-        showPreferencesMenu={false}
-        {...(connectionApiBase ? { connectionApiBase } : {})}
-      />
+      <ConnectionCreateDialogProvider dialog={CreateConnectionDialog}>
+        <JsonSchemaForm
+          schema={formSchema}
+          value={value}
+          onChange={setValue}
+          lookupFetcher={formLookup}
+          showPreferencesMenu={false}
+          {...(connectionApiBase ? { connectionApiBase } : {})}
+        />
+      </ConnectionCreateDialogProvider>
       <p className="text-xs text-muted-foreground">{typeof value.db === "string" ? <code>{value.db}</code> : "Nothing selected."}</p>
     </div>
   );

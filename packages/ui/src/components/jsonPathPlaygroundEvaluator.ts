@@ -1,6 +1,6 @@
 import type { EvalRequest, EvalResponse } from "../expressions/playground/api.ts";
 import { evalFailure, parseInputDocument, resultText } from "../expressions/playground/hostEvaluation.ts";
-import type { JSONPathEvalRequest, JSONPathEvalResult } from "./JSONPathPlayground";
+import type { JSONPathEvalRequest, JSONPathEvalResult } from "./jsonPathPlaygroundContext";
 
 export interface JSONPathPlaygroundEvaluatorOptions {
   /** The field's evaluator; absent where the field can only browse. */
