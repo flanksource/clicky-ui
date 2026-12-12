@@ -23,6 +23,8 @@ Legend: ✅ present · ❌ missing · ➖ covered by a family/combined demo or n
 | Button | ✅ | ✅ | — |
 | Loading / LoadingDots | ✅ | ✅ | done |
 | IconButton | ✅ | ✅ | done |
+| FileDropzone | ✅ | ❌ | P3 (demo) |
+| KeyValueField | ✅ | ❌ | P3 (demo) |
 | CopyButton | ✅ | ➖ | — |
 | SplitButton | ✅ | ➖ | — |
 | SegmentedControl | ✅ | ✅ | — |
@@ -56,6 +58,7 @@ Legend: ✅ present · ❌ missing · ➖ covered by a family/combined demo or n
 | AppShell | ✅ | ✅ | — |
 | Panel | ✅ | ✅ | — |
 | Tabs | ✅ | ✅ | — |
+| TabPanel | ✅ | ➖ | — |
 | Section / DetailEmptyState | ✅ | ✅ | — |
 
 \* `AppSidebarDemo.tsx` exists (untracked / in progress).
@@ -85,6 +88,7 @@ Legend: ✅ present · ❌ missing · ➖ covered by a family/combined demo or n
 | Icon / LabelIcon | ✅ | ✅ | — |
 | JsonView | ✅ | ✅ | — |
 | KeyValueList | ✅ | ✅ | done |
+| FieldDiff | ✅ | ❌ | P3 (demo) |
 | Properties | ✅ | ✅ | — |
 | LogViewer | ✅ | ✅ | — |
 | LogsTable | ✅ | ✅ | — |

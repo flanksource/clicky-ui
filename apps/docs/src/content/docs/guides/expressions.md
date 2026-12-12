@@ -145,3 +145,84 @@ The API prefix must expose these routes:
 | `POST /eval` | Receives `language`, `source`, optional `input`, and optional template delimiters. Returns `result`, `durationMs`, and optional `value`, `type`, or an error with `message`, `line`, and `column`. |
 
 Mount the gomplate playground handler behind the host application's authentication and authorization. Access control belongs to the host; the handler does not provide it.
+
+## Add your own language to the playground
+
+The packaged languages are a default. List a `PlaygroundLanguage` to offer a host language beside them:
+
+```tsx
+import { UiFunction } from "@flanksource/clicky-ui/icons";
+import { ExpressionPlayground, LANGUAGES, type PlaygroundLanguage } from "@flanksource/clicky-ui/expressions/playground";
+
+const formula: PlaygroundLanguage = {
+  id: "formula",
+  label: "Formula",
+  icon: UiFunction,
+  section: "Formulas",
+  editorLanguage: "formula",
+  evalLanguage: "formula",
+  description: "Company formulas",
+  editorRows: 3,
+  evaluate: (request, signal) => evaluateFormula(request, signal),
+  registerEditorLanguage: (monaco) => registerFormulaLanguage(monaco),
+};
+
+<ExpressionPlayground languages={[formula, ...LANGUAGES]} evaluate={evaluatePackaged} />;
+```
+
+| Field | Purpose |
+| --- | --- |
+| `editorLanguage` | Any Monaco language id. Register it in `registerEditorLanguage`. |
+| `evalLanguage` | Any string. The packaged names (`cel`, `gotemplate`, `jsonpath`, `javascript`) stay as suggestions. |
+| `evaluate` | Runs this language in the host. It takes precedence over the playground-wide `evaluate` prop, which takes precedence over `POST /eval`. |
+| `registerEditorLanguage` | Receives the Monaco instance before the editors mount, and again when the language joins `languages` later. It runs at most once per language object and Monaco instance. |
+| `themes` | `{ light, dark }` Monaco theme names. Defaults to the gomplate themes, selected from `ThemeProvider`. |
+| `section` | Any string. |
+
+Two props shape the output pane:
+
+| Prop | Purpose |
+| --- | --- |
+| `renderResult` | `({ evaluator, language, state, samples, expectation, update, defaultResult }) => ReactNode` replaces the Result tab body for the current input. Put rich data in `response.value`. Render or wrap `defaultResult` to keep the built-in view. The **All samples** table is unchanged. |
+| `tabs` | `{ id, label, count?, visible?(language), render(context) }[]` adds tabs after the built-in ones. Ids must be unique and not `result`, `graph`, `tokens` or `spec`. `render` receives the same context as `renderResult`, so a tab can call `update({ source })`. |
+
+### Evaluate your own payloads
+
+`useEvaluator` runs the packaged request and response. For another payload or result type, use `useEvaluation`, which it is built on:
+
+```ts
+import { useEvaluation } from "@flanksource/clicky-ui/expressions/playground";
+
+const evaluation = useEvaluation<Query, Rows>(query, {
+  evaluate: (payload, signal) => runQuery(payload, signal),
+  debounceMs: 400,
+  isEmpty: (payload) => !payload.text.trim(),
+  sessionKey: (payload) => payload.connection,
+  payloadKey: (payload) => payload.text,
+  autoRunStorageKey: "my-host:auto-run",
+});
+```
+
+| Option | Behavior |
+| --- | --- |
+| `evaluate` | Receives the payload and an `AbortSignal`. Reject on abort. |
+| `mode` | `"automatic"` (default) re-runs, debounced, while auto-run is on. `"explicit"` runs only on `run()`. |
+| `debounceMs` | Quiet period before an automatic run. Defaults to 250. |
+| `isEmpty` | An empty payload is never sent, clears the result, and is never stale. |
+| `sessionKey` | Results and in-flight requests belong to a session. A change drops the previous session's, even if the key later returns. |
+| `payloadKey` | Staleness identity. Defaults to `JSON.stringify`. |
+| `autoRunStorageKey` | localStorage key for the auto-run toggle. Not persisted when omitted. |
+
+The hook returns `result`, `failure` (`{ cause }` when `evaluate` rejected for a reason other than abort), `evaluatedPayload`, `pending`, `stale`, `autoRun`, `setAutoRun` and `run`. A newer run aborts the request in flight and discards its late result.
+
+## Use `MonacoEditor` directly
+
+The playground's editors, `MonacoSchemaEditor` and `DocumentEditor` are all `MonacoEditor` from `@flanksource/clicky-ui/monaco`, mounted inside `MonacoProvider`.
+
+| Prop | Purpose |
+| --- | --- |
+| `theme` | A built-in (`vs`, `vs-dark`, `hc-black`) or host-defined Monaco theme. Without it the theme follows `ThemeProvider`. Monaco's theme is page-wide, so an editor without a `theme` keeps the one another mounted editor requested instead of resetting it. When requests conflict, the most recently mounted wins. |
+| `options` | Monaco construction options merged over the defaults. `readOnly` and `overflowWidgetsDomNode` have their own props and are rejected here. Memoise the object. |
+| `minLines`, `maxLines` | Auto-height. The editor grows with its content, wrapped lines included, from `minLines` (default 1) to `maxLines` (default unbounded), then scrolls. Cannot be combined with `height`. |
+| `overflowWidgets="floating"` | Renders suggest and hover widgets in a fixed layer on `document.body`, stacked with the overlay system so they clear an open modal and are not clipped by the editor frame or a scrolling parent. Read once at mount. |
+| `completions`, `completionTriggerCharacters` | `({ model, position, context, token }) => CompletionList`. All editors of a language share one Monaco provider that dispatches by model, so editors do not offer each other's items. The source is released on unmount. Register the language itself in `beforeMount`. |

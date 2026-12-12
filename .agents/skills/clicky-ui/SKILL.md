@@ -93,6 +93,97 @@ measuring.
   Column widths are pinned on first measure so they do not shift as you scroll.
 - Bound height either by a flex parent (`min-h-0 flex-1`) or `scrollContainerClassName="max-h-…"`.
 - Consumer adapters stay thin: empty states and column inference belong consumer-side.
+- **Theme follows `<ThemeProvider>`.** Omit `theme` and the table re-themes when the app toggles
+  (no `ThemedDataTable` wrapper needed). A `theme` prop is read on every render, never copied once.
+- **Money is `kind: "amount"`**, not a local renderer: `amount: { format, sign?, currency?, placeholder? }`.
+  `format(magnitude, currency)` is the app's (Intl, symbols); the column owns right-alignment,
+  `tabular-nums`, no wrapping, the sign convention (`minus` | `parentheses` | `drcr`) and the
+  `text-negative` token (not `destructive`). Also exported standalone as `Money`.
+  Any `align: "right"` column gets `tabular-nums` automatically.
+- **`summaryRow` vs `footer`.** `summaryRow={{ label, cells: { [columnKey]: node | ({ rows }) => node } }}`
+  is a totals row aligned to the columns (a `<tfoot>`, pinned at the bottom, filtered rows only);
+  `footer` is the free-form strip beneath the table.
+- **One bulk bar for many tables:** `selectionBar={false}` drops the table's own cluster (and rejects
+  `selectionActions`); mount a single `SelectionActionBar` (exported from `/data`) in the host.
+- **Header/cell padding and the sticky header colour are tokens** (`px-table-head-x py-table-head-y`,
+  `px-table-cell-x py-table-cell-y`, `bg-table-header`), themed per density in `tokens.css`; override the
+  tokens, not component selectors.
+- **Server-side groups: `LazyGroupTree`** (`/data`), not `grouping`. `grouping`/`groupingModes` bucket rows
+  the table already holds and never pull rows from another page; when the host's API groups and counts,
+  use `<LazyGroupTree loadGroup refreshKey columns getRowId …/>`:
+  - `loadGroup(path, { cursor, page, pageSize, signal })` returns `{ kind: "groups", groups: {key,label,count,meta?}[], total }`
+    or `{ kind: "rows", rows, total, nextCursor? }`. `path` is the keys from the root (`[]` = top level), so depth
+    comes from the host, not a prop. Each group pages on its own with "Load more"; an empty page while
+    `total` says more exists is an error, not a loop.
+  - Expansion is controlled with `expanded` / `onExpandedChange` (record keyed by `lazyGroupPathKey(path)`, URL-safe).
+    `defaultExpanded(group, { path, depth, siblings })` can open a lone group.
+  - A changed `refreshKey` (filters, group-by, sort) refetches **open** groups' first page and keeps their old rows
+    on screen; collapsed groups refetch when next opened. Expansion never resets: remount or clear `expanded` to start over.
+  - Leaves are one `DataTable` each with `selectionBar={false}`: mount a single `SelectionActionBar` in the host.
+    `selection={{ selectedRowIds, onSelectionChange, matchedTotal, selectedScopeId, onSelectScope }}` gives each
+    leaf scopes narrowest-first (its group, its ancestors, everything matched) with ids from `lazyGroupScopeId(path)`
+    (`"all"` = everything matched); `onSelectScope({ id, path, total })` lets the host resolve ids or record the scope.
+  - `renderGroupMeta(group, { path, depth })` + `metaAlign` is the running-totals slot; `renderLeaf(leaf)` wraps the
+    prepared `leaf.tableProps` (per-leaf queries, `getRowHref`).
+- **Multi-level group-by picker: `DataTableGroupByPicker`** (`/data`): controlled `value: string[]` (outermost first),
+  `options`, `onChange`, optional `minLevels`/`maxLevels`. Up/down/remove are buttons named after the field
+  ("Move Ledger up"). An unknown or duplicate level throws; sanitize URL input before passing it. It is separate from
+  the single-mode `groupingModes` select inside `DataTable`.
+- **Bulk confirms can collect a reason:** `confirm: { message, reason: { label, required?, placeholder? } }` on a
+  selection action renders the shared `ConfirmDialog`; the trimmed text arrives as `onSelect(context, { reason })`
+  (a required reason keeps confirm disabled while blank; a confirm without `reason` still calls `onSelect(context)`).
+- **`Badge` does not copy on click** unless you pass `clickToCopy`.
+
+---
+
+## Shell, URL state, editors and forms
+
+Props-only, React 18/19. Detail: `packages/ui/docs/shell-navigation-and-url-state.md` and
+`packages/ui/docs/editors-comments-and-forms.md` (mirrored in `apps/docs/.../guides/`); playground and
+Monaco in `packages/ui/docs/expressions.md`.
+
+- **`RouterAdapter` carries `search`/`hash`.** `useBrowserRouter`/`useMemoryRouter` supply them; a host
+  adapter must pass `location.search`/`location.hash` or `useUrlState`, `useUrlTableState` and
+  `Tabs urlParam` throw.
+- **AppShell nav:** `match: "exact" | "prefix" | string[]` on an item derives the highlight from the pathname
+  (explicit `active` wins). `order` on a section/group applies to list and tree variants and the collapsed
+  rail; an unknown or repeated key throws. `sidebarFooter` may be `(collapsed) => ReactNode`; a plain node is
+  **hidden when the rail is collapsed**, so pass the function form for anything that must stay usable.
+  `contentErrorBoundary` wraps the content in an inline `ErrorWrapper` keyed on the pathname.
+- **`ErrorWrapper`:** `resetKeys` retries children when an entry changes after a crash (`onReset({ previous, next })`);
+  `variant="inline"` fills its region instead of the viewport.
+- **`Tabs`** is a real WAI-ARIA tablist (roving tabindex, arrows/Home/End, disabled tabs truly `disabled`, horizontal
+  scroll). `idPrefix` + `<TabPanel idPrefix id active>` pair tabs and panels; `urlParam="tab"` (instead of
+  `value`/`onChange`) binds the selection to the query string, and an unknown id in the URL throws.
+- **`useUrlState(key, { defaultValue, parse?, serialize? })`** returns `[value, set(value, { replace? })]`; the
+  default removes the key; `parse` throwing surfaces. **`useUrlTableState({ prefix?, defaultPageSize? })`** owns
+  `q`/`sort`/`page`/`size`/`f.<filter>` (page is zero-based in state, one-based in the URL) for `DataTable` props.
+- **`useUnsavedChangesGuard(dirty, { message?, confirm? })`** installs `beforeunload` while dirty and returns
+  `{ confirmNavigation }`; in-app navigation is not interceptable, so route cancel/navigate through it. Never
+  hand-roll a `beforeunload` listener.
+- **Theme tokens:** `bg-table-header`, `bg-filter-bar`, `bg-shell-content`, `px/py-table-cell-*`, `px/py-table-head-*`
+  (tokens.css + tailwind-preset). `ThemeProvider` honours `defaultTheme` (and `storageKey`) until the user stores a choice.
+  `ContextTypeConfig.tone` (`info|success|warning|danger|neutral`) replaces hand-written palette classes on context badges.
+- **`MdxEditorField`** (`/mdx-editor`): `ref` handle (`getMarkdown`/`setMarkdown`/`focus`/`insertMarkdown`, also on the
+  source fallback), `fullHeight`, `wrapEditor`, line-aware parse errors, and `onError({ kind: "parse" | "load", … })`;
+  a failed chunk import shows Retry and keeps the source editable.
+- **`CommentProvider`** takes `loading`, `error`, `onRetry`; `CommentSidePanel` shows them instead of "No open comments".
+- **`FileDropzone`** (`accept`, `maxSize`, `upload(file, { onProgress, signal })`, `onUploaded`, `multiple`): per-file
+  progress, cancel, Retry; rejected files never reach `upload`.
+- **`KeyValueField`** (`value`/`onChange`, `output: "record" | "entries"`, `onValidityChange`, `renderValue`): `onChange`
+  is not called while a row is invalid (duplicate key, value without key).
+- **`KeyValueList`:** `layout="grid"` for record-detail sections, `hideEmpty` drops null/""/"—" values (keeps 0/false).
+- **`JsonSchemaForm` custom controls:** an extension's `formats` renderer also matches a field's `x-clicky-component`;
+  it receives `fieldId`, `readOnly`, `ctx.instancePath`; a registered `format` wins when both match.
+- **`ConfirmDialog`/`useConfirm`:** `reason={{ label?, placeholder?, required? }}` adds a text field; `onConfirm(reason)`
+  gets the trimmed text; `confirmWithReason()` resolves `{ reason } | null`.
+- **`FieldDiff`** (`/data`): before/after table for structured records (`rows`, `columnLabels`, `renderValue`); use
+  `CodeDiff` for text.
+- **Monaco** (`MonacoEditor`): `theme` (otherwise follows `ThemeProvider`), `options`, `minLines`/`maxLines`
+  auto-height, `overflowWidgets="floating"`, `completions` + `completionTriggerCharacters` (one shared provider
+  per language). **`ExpressionPlayground`** takes host `languages` (`PlaygroundLanguage.evaluate`,
+  `registerEditorLanguage`, `themes`), `renderResult` and `tabs`; `useEvaluation` is the generic debounce/abort/stale
+  hook under `useEvaluator`.
 
 ---
 

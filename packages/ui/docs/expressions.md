@@ -68,6 +68,71 @@ clicky-ui's profile editor does exactly this for its CEL and JSONPath testers (`
 
 It talks to the Go handler in [`gomplate/playground`](https://github.com/flanksource/gomplate/tree/main/playground), which a host mounts with its own CEL options, template functions and sample documents. **That handler carries no authorization**: mount it behind the same authorization as any other query endpoint.
 
+## Extending the playground
+
+The packaged languages are a default, not a closed set. A host adds its own by listing a `PlaygroundLanguage`:
+
+```tsx
+import { UiFunction } from "@flanksource/clicky-ui/icons";
+import { ExpressionPlayground, LANGUAGES, type PlaygroundLanguage } from "@flanksource/clicky-ui/expressions/playground";
+
+const formula: PlaygroundLanguage = {
+  id: "formula",
+  label: "Formula",
+  icon: UiFunction,
+  section: "Formulas",
+  editorLanguage: "formula",   // any Monaco language id, registered below
+  evalLanguage: "formula",     // any string; the packaged names stay as suggestions
+  description: "Company formulas",
+  editorRows: 3,
+  evaluate: (request, signal) => evaluateFormula(request, signal), // runs this language in the host
+  registerEditorLanguage: (monaco) => registerFormulaLanguage(monaco), // tokenizer, config, completion, themes
+};
+
+<ExpressionPlayground languages={[formula, ...LANGUAGES]} evaluate={evaluatePackaged} />;
+```
+
+- `PlaygroundLanguage.evaluate` beats the playground-wide `evaluate` for that language, which beats `POST /eval`. The packaged languages keep working unchanged beside it.
+- `registerEditorLanguage(monaco)` runs before the editors mount, and again for a language that joins `languages` later; at most once per language object and Monaco instance.
+- `themes: { light, dark }` names the Monaco themes for the editors; by default the playground uses its gomplate themes, picked from the `ThemeProvider` and passed to `MonacoEditor`'s `theme` prop (no `.dark` class or `data-theme` observer is involved).
+- `section` is any string. `SECTIONS` still lists the built-in order for a host drawing a language rail.
+
+Two slots shape the output pane:
+
+- `renderResult({ evaluator, language, state, samples, expectation, update, defaultResult })` replaces the Result tab's body for the current input. Put rich data in `response.value` and render it here; render or wrap `defaultResult` to keep the built-in view. The **All samples** table is not affected.
+- `tabs: [{ id, label, count?, visible?(language), render(context) }]` appends tabs after the built-in ones. Ids must be unique and not one of `result`, `graph`, `tokens`, `spec`; `visible` hides a tab for languages it does not apply to. `context` is the same object `renderResult` receives, so a tab can read the evaluation and call `update({ source })` to edit.
+
+### Evaluating your own payloads
+
+`useEvaluator` runs the packaged request and response. For any other payload or result, use the generic hook it is built on:
+
+```ts
+const evaluation = useEvaluation<Query, Rows>(query, {
+  evaluate: (payload, signal) => runQuery(payload, signal), // reject on abort
+  mode: "automatic",            // or "explicit": only run() evaluates
+  debounceMs: 400,              // default 250
+  isEmpty: (payload) => !payload.text.trim(), // never sent, never stale
+  sessionKey: (payload) => payload.connection, // results and requests belong to a session
+  payloadKey: (payload) => payload.text,       // staleness identity; default JSON.stringify
+  autoRunStorageKey: "my-host:auto-run",       // persist the toggle; omit to keep it in memory
+});
+// evaluation.result, .failure ({ cause }), .evaluatedPayload, .pending, .stale, .autoRun, .setAutoRun, .run()
+```
+
+A newer run aborts the request in flight (its `AbortSignal`) and discards its late result; changing `sessionKey` drops the previous session's result and request, even if the key later returns. A thrown error (other than by abort) is `failure`, never silently a result.
+
+## `MonacoEditor`
+
+The editors in the playground, `MonacoSchemaEditor` and `DocumentEditor` are all `MonacoEditor` from `@flanksource/clicky-ui/monaco`, which a host can use directly (inside `MonacoProvider`):
+
+| Prop | Purpose |
+| --- | --- |
+| `theme` | A built-in (`vs`, `vs-dark`, `hc-black`) or host-defined Monaco theme. Without it the theme follows the `ThemeProvider`. Monaco's theme is page-wide, so an editor without a `theme` keeps whatever another mounted editor asked for instead of resetting it; the most recently mounted request wins a conflict. |
+| `options` | Monaco construction options merged over clicky-ui's defaults. `readOnly` and `overflowWidgetsDomNode` have their own props and are rejected here. Memoise the object. |
+| `minLines`, `maxLines` | Auto-height: grow with the content (wrapped lines count) from `minLines` (default 1) to `maxLines` (default unbounded), then scroll. Cannot be combined with `height`. |
+| `overflowWidgets="floating"` | Render suggest/hover widgets in a fixed layer on `document.body`, stacked with the overlay system so they clear an open modal and are not clipped by the editor frame or a scrolling parent. Read once at mount. |
+| `completions`, `completionTriggerCharacters` | `({ model, position, context, token }) => CompletionList`. All editors of a language share one Monaco provider that dispatches by model, so N editors do not each offer every other editor's items; the source is released on unmount. Register the language itself in `beforeMount`. |
+
 ## `src/expressions/lang` is generated — do not edit it
 
 The tokenizers come from cel-go's ANTLR grammar, `text/template`'s lexer and gomplate's live function registries, none of which is readable outside a Go toolchain. `scripts/vendor-expressions.ts` clones gomplate, runs its generator, and commits the result:
