@@ -543,6 +543,7 @@ export type {
 } from "./overlay/tour-types";
 export {
   CommandPalette,
+  type CommandPaletteInputProps,
   type CommandPaletteProps,
   type CommandFilter,
   type CommandGroup,

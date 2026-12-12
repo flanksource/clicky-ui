@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../lib/utils";
 import { Icon } from "../data/Icon";
@@ -14,6 +24,7 @@ import {
   flattenCommands,
   lastEnabledIndex,
   nextEnabledIndex,
+  retainedActiveIndex,
   type CommandFilter,
   type CommandGroup,
   type CommandItem,
@@ -31,6 +42,22 @@ const SIZE_CLASS = {
   lg: "max-w-[48rem]",
 } as const;
 
+/**
+ * What a custom search field needs to act as the palette's combobox: attach
+ * `inputRef` (the palette focuses it on open), spread the ARIA props, and call
+ * `onKeyDown` for keys the field does not handle itself. A key whose event the
+ * field already `preventDefault`-ed is ignored by the palette.
+ */
+export type CommandPaletteInputProps = {
+  inputRef: RefObject<HTMLInputElement | null>;
+  role: "combobox";
+  "aria-expanded": true;
+  "aria-controls": string;
+  "aria-autocomplete": "list";
+  "aria-activedescendant": string | undefined;
+  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+};
+
 export type CommandPaletteProps = {
   /**
    * Controls visibility. Omit to run uncontrolled — the palette then owns its
@@ -45,8 +72,12 @@ export type CommandPaletteProps = {
   query?: string;
   /** Called with the next query on every keystroke. Required for server-side search. */
   onQueryChange?: (query: string) => void;
-  /** Replaces the built-in search field while preserving the palette and result list. */
-  customInput?: ReactNode;
+  /**
+   * Replaces the built-in search field while preserving the palette and result
+   * list. A function receives the combobox wiring (focus, ARIA, keyboard
+   * navigation) so the replacement drives the list like the built-in field.
+   */
+  customInput?: ReactNode | ((input: CommandPaletteInputProps) => ReactNode);
   /** Changing this value focuses the result list for keyboard selection. */
   focusListKey?: number;
   /**
@@ -163,11 +194,26 @@ export function CommandPalette({
 
   const { depth } = useModalStack(isOpen);
 
-  // Enter-runs-the-top-result is the point of a palette, so the active row
-  // resets to the first selectable one whenever the result set changes.
+  // Enter-runs-the-top-result is the point of a palette, so a new query resets
+  // the active row to the first selectable one. Rows changing under the same
+  // query (results streaming in, a row disabled once used) keep the highlight
+  // where it was.
+  const activeIdRef = useRef<string | undefined>(undefined);
+  const activeQueryRef = useRef(currentQuery);
   useEffect(() => {
-    setActiveIndex(firstEnabledIndex(items));
+    const previousId = activeQueryRef.current === currentQuery ? activeIdRef.current : undefined;
+    const next = retainedActiveIndex(items, previousId);
+    activeQueryRef.current = currentQuery;
+    activeIdRef.current = items[next]?.id;
+    setActiveIndex(next);
+    // currentQuery is read, not tracked: `items` already changes with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
+  useEffect(() => {
+    activeIdRef.current = activeIndex >= 0 ? items[activeIndex]?.id : undefined;
+    // items is read, not tracked: the effect above owns item changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIndex]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -209,7 +255,8 @@ export function CommandPalette({
     [currentQuery, onSelect, closeOnSelect, setOpen],
   );
 
-  const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented) return;
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
@@ -289,7 +336,19 @@ export function CommandPalette({
             onKeyDown={onKeyDown}
             className="h-12 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
           />
-        </div> : <div className="border-b border-border p-density-3">{customInput}</div>}
+        </div> : <div className="border-b border-border p-density-3">
+          {typeof customInput === "function"
+            ? customInput({
+                inputRef,
+                role: "combobox",
+                "aria-expanded": true,
+                "aria-controls": listId,
+                "aria-autocomplete": "list",
+                "aria-activedescendant": activeItem ? optionId(activeItem) : undefined,
+                onKeyDown,
+              })
+            : customInput}
+        </div>}
 
         <CommandPaletteList
           groups={visibleGroups}

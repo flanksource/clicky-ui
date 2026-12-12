@@ -141,6 +141,22 @@ export function nextEnabledIndex(
   return -1;
 }
 
+/**
+ * Where the highlight goes when the result set changes. A new query starts over
+ * at the first selectable row, since Enter runs the top result. When only the
+ * rows changed (results streamed in, a row was disabled), the highlight stays
+ * on the row it was on, or moves to the next selectable row if that one became
+ * disabled.
+ */
+export function retainedActiveIndex(
+  items: CommandItem[],
+  previousId: string | undefined,
+): number {
+  const index = previousId === undefined ? -1 : items.findIndex((item) => item.id === previousId);
+  if (index < 0) return firstEnabledIndex(items);
+  return items[index]?.disabled ? nextEnabledIndex(items, index, 1) : index;
+}
+
 /** First selectable index, or `-1` when every row is disabled. */
 export function firstEnabledIndex(items: CommandItem[]): number {
   const index = items.findIndex((item) => !item.disabled);

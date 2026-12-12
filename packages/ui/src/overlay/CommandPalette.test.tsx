@@ -55,6 +55,22 @@ describe("CommandPalette", () => {
     expect(screen.getAllByRole("option")).toHaveLength(4);
   });
 
+  it("keeps the label in the primary slot and the description, trailing and shortcut in the wrapping secondary slot", () => {
+    renderPalette({
+      groups: [{ id: "prs", items: [{ id: "pr", label: "Fix service URLs", description: "acme/widgets #235", trailing: <span>open</span>, shortcut: "⌘O" }] }],
+    });
+
+    const option = screen.getByRole("option");
+    const slots = [...option.querySelectorAll("[data-slot]")].map((slot) => [slot.getAttribute("data-slot"), slot.textContent]);
+    expect(slots).toEqual([["primary", "Fix service URLs"], ["secondary", "acme/widgets #235open⌘O"]]);
+  });
+
+  it("renders no secondary slot for a label-only command", () => {
+    renderPalette();
+
+    expect(screen.getAllByRole("option")[0]!.querySelector('[data-slot="secondary"]')).toBeNull();
+  });
+
   it("focuses the search input on open", () => {
     renderPalette();
 

@@ -20,6 +20,10 @@ export type CommandPaletteListProps = {
   listMaxHeight: string | number;
 };
 
+function hasSecondary(item: CommandItem): boolean {
+  return Boolean(item.description || item.trailing || item.shortcut);
+}
+
 /**
  * The palette's grouped listbox. Headings are `role="presentation"` so the
  * option index space stays contiguous — the same trick Combobox uses to scroll
@@ -98,33 +102,51 @@ export function CommandPaletteList({
                         if (!item.disabled) onActivate(item);
                       }}
                       className={cn(
-                        "mx-density-1 flex cursor-pointer items-center gap-density-2 rounded-md px-density-2 py-1.5 text-sm",
+                        "mx-density-1 flex cursor-pointer flex-wrap items-center gap-x-density-2 gap-y-0.5 rounded-md px-density-2 py-1.5 text-sm",
                         active && "bg-accent text-accent-foreground",
                         item.disabled && "cursor-not-allowed opacity-50",
                       )}
                     >
-                      {item.icon !== undefined && (
-                        <span className="flex h-4 w-4 shrink-0 items-center justify-center text-muted-foreground">
-                          <Icon
-                            {...(typeof item.icon === "string"
-                              ? { name: item.icon }
-                              : { icon: item.icon })}
-                          />
-                        </span>
-                      )}
-                      <span className="min-w-0 flex-1 truncate">
-                        {item.label}
-                        {item.description && (
-                          <span className="ml-density-2 text-xs text-muted-foreground">
-                            {item.description}
+                      {/* The label grows up to the full row and then truncates;
+                          the secondaries sit beside it when both fit, else wrap
+                          onto one second line of their own, truncating there. */}
+                      <span
+                        data-slot="primary"
+                        className="flex min-w-0 max-w-full flex-[1_1_auto] items-center gap-density-2"
+                      >
+                        {item.icon !== undefined && (
+                          <span className="flex h-4 w-4 shrink-0 items-center justify-center text-muted-foreground">
+                            <Icon
+                              {...(typeof item.icon === "string"
+                                ? { name: item.icon }
+                                : { icon: item.icon })}
+                            />
                           </span>
                         )}
+                        <span className="min-w-0 truncate" title={item.label}>
+                          {item.label}
+                        </span>
                       </span>
-                      {item.trailing}
-                      {item.shortcut && (
-                        <kbd className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                          {item.shortcut}
-                        </kbd>
+                      {hasSecondary(item) && (
+                        <span
+                          data-slot="secondary"
+                          className="ml-auto flex min-w-0 max-w-full items-center gap-density-2"
+                        >
+                          {item.description && (
+                            <span
+                              className="min-w-0 truncate text-xs text-muted-foreground"
+                              title={item.description}
+                            >
+                              {item.description}
+                            </span>
+                          )}
+                          {item.trailing}
+                          {item.shortcut && (
+                            <kbd className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                              {item.shortcut}
+                            </kbd>
+                          )}
+                        </span>
                       )}
                     </div>
                   );
