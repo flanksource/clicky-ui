@@ -143,7 +143,7 @@ export type BadgeProps = {
   maxWidth?: string | number;
   /** Truncation strategy for long values. */
   truncate?: BadgeTruncate;
-  /** Copies the plain-text badge value when clicked. */
+  /** Opt-in: copies the plain-text badge value when clicked. Defaults to `false`; never applies to linked badges. */
   clickToCopy?: boolean;
   /** Classes applied to the label segment. */
   labelClassName?: string;
@@ -627,7 +627,7 @@ export function Badge({
   wrap = false,
   maxWidth,
   truncate,
-  clickToCopy,
+  clickToCopy = false,
   labelClassName,
   valueClassName,
 }: BadgeProps) {
@@ -661,7 +661,7 @@ export function Badge({
     const legacyChildren = resolveDisplayNode(children, truncate, maxWidth, showFullTextTitle);
     const legacyCopyText =
       legacyChildren.fullText ?? (count !== undefined ? String(count) : undefined);
-    const canCopy = href == null && (clickToCopy ?? true) && legacyCopyText != null;
+    const canCopy = href == null && clickToCopy && legacyCopyText != null;
 
     return renderRoot({
       href,
@@ -721,7 +721,7 @@ export function Badge({
     resolvedValue.fullText ??
     resolvedLabel.fullText ??
     (count !== undefined ? String(count) : undefined);
-  const canCopy = href == null && (clickToCopy ?? true) && copyText != null;
+  const canCopy = href == null && clickToCopy && copyText != null;
   const shapeClass = getShapeClasses(shape ?? "pill");
   const wrapperStyle: CSSProperties = {};
   const wrapperClasses: string[] = [

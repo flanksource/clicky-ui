@@ -233,7 +233,7 @@ describe("Badge", () => {
     ).toContain("mission-control-worker");
   });
 
-  it("copies the full value by default for non-link badges", () => {
+  it("copies the full value for non-link badges that opt in with clickToCopy", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -247,11 +247,31 @@ describe("Badge", () => {
         value="/configs/production/platform/mission-control.yaml"
         maxWidth={20}
         truncate="path"
+        clickToCopy
       />,
     );
 
     fireEvent.click(screen.getByRole("button"));
     expect(writeText).toHaveBeenCalledWith("/configs/production/platform/mission-control.yaml");
+  });
+
+  it.each([
+    ["legacy variant", <Badge key="legacy">draft</Badge>],
+    [
+      "rich variant",
+      <Badge key="rich" variant="label" label="path" value="/configs/prod.yaml" />,
+    ],
+  ])("is not a copy button by default (%s)", (_name, badge) => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(badge);
+
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(writeText).not.toHaveBeenCalled();
   });
 
   it("does not auto-copy linked badges by default", () => {

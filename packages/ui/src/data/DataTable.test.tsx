@@ -2280,13 +2280,15 @@ describe("DataTable", () => {
     expect(
       screen.getByRole("table").closest('[data-density="compact"]'),
     ).not.toBeNull();
+    // Density now lives in the --table-*-p{x,y} tokens (tokens.css), one
+    // set of values per `data-density`, so the cells only name the tokens.
     expect(screen.getByRole("columnheader", { name: /service/i })).toHaveClass(
-      "density-compact:py-1",
-      "density-spacious:py-3",
+      "px-table-head-x",
+      "py-table-head-y",
     );
     expect(screen.getAllByText("api")[0]?.closest("td")).toHaveClass(
-      "density-compact:py-0.5",
-      "density-spacious:py-3",
+      "px-table-cell-x",
+      "py-table-cell-y",
     );
   });
 

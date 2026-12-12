@@ -326,6 +326,63 @@ describe("SelectionActionBar", () => {
   });
 });
 
+describe("SelectionActionBar confirm reason", () => {
+  function rejectAction(reason: { required?: boolean }) {
+    const onSelect = vi.fn();
+    render(
+      <SelectionActionBar
+        actions={[
+          button("Reject", {
+            variant: "destructive",
+            confirm: { message: "Reject 2 requests?", reason: { label: "Rejection reason", ...reason } },
+            onSelect,
+          }),
+        ]}
+        context={context()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    const dialog = within(screen.getByRole("dialog"));
+    return { onSelect, dialog, confirm: () => dialog.getByRole("button", { name: "Reject" }) };
+  }
+
+  it("keeps confirm disabled until a required reason has text, then hands the trimmed reason to onSelect", () => {
+    const { onSelect, dialog, confirm } = rejectAction({ required: true });
+    expect(confirm()).toBeDisabled();
+    fireEvent.click(confirm());
+    expect(onSelect).not.toHaveBeenCalled();
+
+    const field = dialog.getByLabelText("Rejection reason");
+    fireEvent.change(field, { target: { value: "   " } });
+    expect(confirm()).toBeDisabled();
+
+    fireEvent.change(field, { target: { value: "  duplicate invoice  " } });
+    expect(confirm()).toBeEnabled();
+    fireEvent.click(confirm());
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ selectedRowIds: ["api", "worker"] }), { reason: "duplicate invoice" });
+  });
+
+  it("lets an optional reason stay blank and passes it as an empty string", () => {
+    const { onSelect, confirm } = rejectAction({});
+    expect(confirm()).toBeEnabled();
+    fireEvent.click(confirm());
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.anything(), { reason: "" });
+  });
+
+  it("passes no options when the confirm collects no reason", () => {
+    const onSelect = vi.fn();
+    render(<SelectionActionBar actions={[button("Reject", { confirm: true, onSelect })]} context={context()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reject" }));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.anything());
+  });
+
+  it("renders the destructive confirm through the shared ConfirmDialog", () => {
+    const { confirm } = rejectAction({});
+    expect(confirm().className).toMatch(/destructive/);
+  });
+});
+
 describe("SelectionActionBar on a phone", () => {
   it("keeps the count on one line and shrinks Clear to an icon that still names itself", () => {
     const ctx = context();

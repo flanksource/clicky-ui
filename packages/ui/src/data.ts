@@ -61,6 +61,7 @@ export {
 } from "./data/data-table-server-filters";
 export {
   DataTable,
+  type AmountOptions,
   type DataTableColumn,
   type DataTableColumnInput,
   type DataTableColumnKind,
@@ -77,13 +78,22 @@ export {
   type DataTableSelectAllScope,
   type DataTableSelectionAction,
   type DataTableSelectionConfirm,
+  type DataTableSelectionRunOptions,
   type DataTableSelectionContext,
   type DataTableSelectionMenuContext,
+  type DataTableSummaryContext,
+  type DataTableSummaryRow,
   type SelectionActionDisplay,
   type StatusOptions,
   type TagsOptions,
   type TimestampOptions,
 } from "./data/DataTable";
+export {
+  Money,
+  type MoneyFormatter,
+  type MoneyProps,
+  type MoneySign,
+} from "./data/cells/Money";
 export {
   SelectionActionBar,
   type SelectionActionBarProps,
@@ -94,6 +104,30 @@ export {
   splitSelectionActions,
   type SelectionActionSplit,
 } from "./data/selectionActionSplit";
+export {
+  LAZY_GROUP_ALL_SCOPE_ID,
+  lazyGroupPathKey,
+  lazyGroupScopeId,
+  parseLazyGroupScopeId,
+  type LazyGroupNode,
+  type LazyGroupPage,
+  type LazyGroupPath,
+  type LazyGroupRequest,
+} from "./data/DataTable.grouping";
+export {
+  LazyGroupTree,
+  type LazyGroupContext,
+  type LazyGroupExpandContext,
+  type LazyGroupLeaf,
+  type LazyGroupScope,
+  type LazyGroupSelection,
+  type LazyGroupTreeProps,
+} from "./data/LazyGroupTree";
+export {
+  DataTableGroupByPicker,
+  type DataTableGroupByOption,
+  type DataTableGroupByPickerProps,
+} from "./data/DataTableGroupingControls";
 export {
   groupRecords,
   isGroupCollapsedByDefault,
@@ -177,6 +211,14 @@ export {
 export * from "./icons";
 export { JsonView, type JsonViewProps } from "./data/JsonView";
 export { KeyValueList, type KeyValueListItem, type KeyValueListProps } from "./data/KeyValueList";
+export {
+  FieldDiff,
+  FieldDiffValue,
+  type FieldDiffProps,
+  type FieldDiffRow,
+  type FieldDiffSide,
+} from "./data/FieldDiff";
+export { valuesEqual as fieldValuesEqual } from "./data/field-diff-model";
 export { SchemaReference, type SchemaReferenceProps } from "./data/SchemaReference";
 export {
   SchemaViewer,
@@ -236,6 +278,7 @@ export { TreeDataTable, type TreeDataTableProps } from "./data/TreeDataTable";
 export {
   collectTreeKeys,
   expandAllTree,
+  useTreeExpansion,
   visibleTreeRows,
   type TreeExpansion,
   type TreeExpansionProps,
