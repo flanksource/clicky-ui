@@ -577,3 +577,52 @@ describe("CommentSidePanel anchor navigation", () => {
     );
   });
 });
+
+describe("CommentSidePanel loading and error", () => {
+  function renderPanel(extra: Partial<CommentProviderProps> = {}, list: Comment[] = []) {
+    return render(
+      <CommentProvider comments={list} config={config} initialRailMode="all" {...extra}>
+        <CommentSidePanel />
+      </CommentProvider>,
+    );
+  }
+
+  it("shows a loading status instead of the empty message while comments load", () => {
+    renderPanel({ loading: true });
+    expect(screen.getByRole("status")).toHaveTextContent("Loading comments");
+    expect(screen.queryByText("No open comments.")).toBeNull();
+  });
+
+  it("renders the panel for a loading document even though the rail is closed and empty", () => {
+    renderPanel({ loading: true, initialRailMode: "closed" });
+    expect(screen.getByTestId("comment-side-panel")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading comments");
+  });
+
+  it("announces a failed fetch with its message and offers retry when onRetry is given", () => {
+    const onRetry = vi.fn();
+    renderPanel({ error: new Error("GET /comments failed with 503"), onRetry });
+    expect(screen.getByRole("alert")).toHaveTextContent("GET /comments failed with 503");
+    expect(screen.queryByText("No open comments.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("accepts the error as text and omits Retry without onRetry", () => {
+    renderPanel({ error: "Comments are unavailable", initialRailMode: "closed" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Comments are unavailable");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("keeps showing loaded comments next to an error from a failed refresh", () => {
+    renderPanel({ error: "Refresh failed" }, comments);
+    expect(screen.getByRole("alert")).toHaveTextContent("Refresh failed");
+    expect(screen.getByTestId("comment-all-rail")).toBeInTheDocument();
+  });
+
+  it("shows neither status nor alert when nothing is loading or failed", () => {
+    renderPanel({}, comments);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

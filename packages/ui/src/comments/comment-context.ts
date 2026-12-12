@@ -34,6 +34,12 @@ export type CommentContextValue = {
   commentMeta: Record<CommentAnchor, CommentAnchorMeta>;
   railMode: CommentRailMode;
   railHeaderActions?: ReactNode;
+  /** The comments are being fetched; the rail shows a loading status instead of "No comments". */
+  loading?: boolean;
+  /** Why fetching the comments failed; the rail announces it. */
+  error?: Error | string | null;
+  /** Re-runs the failed fetch; the rail offers Retry when this is set. */
+  onRetry?: () => void;
   focusedAnchor: CommentAnchor | null;
   focusAnchor: (anchor: CommentAnchor) => void;
   openCommentList: () => void;

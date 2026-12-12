@@ -84,6 +84,69 @@ export const PendingAndError: Story = {
   },
 };
 
+export const RequiredReason: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "`reason` adds a text field. While it is `required` and blank the confirm button stays disabled; `onConfirm` receives the trimmed text.",
+      },
+    },
+  },
+  render: () => {
+    const [submitted, setSubmitted] = useState<string | null>(null);
+    return (
+      <div className="space-y-3">
+        <ConfirmDialog
+          open
+          title="Reject 3 approval requests?"
+          message="The requesters are notified with your reason."
+          confirmLabel="Reject"
+          variant="destructive"
+          reason={{ label: "Rejection reason", placeholder: "Why is this being rejected?", required: true }}
+          onConfirm={(reason) => setSubmitted(reason ?? "")}
+          onCancel={() => setSubmitted(null)}
+        />
+        <p className="text-sm text-muted-foreground">Submitted reason: {submitted ?? "none"}</p>
+      </div>
+    );
+  },
+};
+
+export const PromiseHookWithReason: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "`confirmWithReason` resolves `{ reason }` when confirmed and `null` when cancelled, so `if (answer)` is the confirmed branch.",
+      },
+    },
+  },
+  render: () => {
+    const { confirmWithReason, dialog } = useConfirm();
+    const [reason, setReason] = useState<string | null>(null);
+    return (
+      <div className="space-y-3">
+        <Button
+          onClick={async () => {
+            const answer = await confirmWithReason({
+              title: "Reject this request?",
+              confirmLabel: "Reject",
+              variant: "destructive",
+              reason: { label: "Reason", required: true },
+            });
+            if (answer) setReason(answer.reason);
+          }}
+        >
+          Reject
+        </Button>
+        <p className="text-sm text-muted-foreground">Last reason: {reason ?? "none"}</p>
+        {dialog}
+      </div>
+    );
+  },
+};
+
 export const PromiseHook: Story = {
   parameters: {
     docs: {
