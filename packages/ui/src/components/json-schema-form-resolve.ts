@@ -289,9 +289,16 @@ export function resolveControl(args: ResolveControlArgs): FieldControl {
   };
 
   // A format a form extension registered renders through that extension, ahead
-  // of every structural inference below (the extension owns the control).
+  // of every structural inference below (the extension owns the control). The
+  // `x-clicky-component` tag selects the same registry, for schemas that must
+  // keep a standard `format` (or none) and name the control separately. The
+  // format wins when both match.
   if (typeof prop.format === "string" && args.extensions?.formats.has(prop.format)) {
     return { ...base, kind: "custom", format: prop.format };
+  }
+  const component = prop["x-clicky-component"];
+  if (typeof component === "string" && args.extensions?.formats.has(component)) {
+    return { ...base, kind: "custom", format: component };
   }
 
   // An `x-clicky-lookup` field is an async entity-reference picker: options load

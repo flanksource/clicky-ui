@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createContext, createRef, useContext } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { MdxEditorField } from "./MdxEditorField";
+import { MdxEditorField, type MdxEditorHandle } from "./MdxEditorField";
 
 describe("MdxEditorField parsing errors", () => {
   const invalid = "  <proposed_plan>\n# Plan\n</proposed_plan>\n";
@@ -57,6 +58,96 @@ describe("MdxEditorField parsing errors", () => {
     expect(source).toHaveValue(invalid);
     expect(source).toBeDisabled();
   });
+});
+
+describe("MdxEditorField line-aware errors", () => {
+  const broken = "# Plan\n\n<Journal date=>\n\ntext\n";
+
+  it("shows the failing line and column with a source snippet, and reports it through onError", async () => {
+    const onError = vi.fn();
+    render(<MdxEditorField mdxSyntax value={broken} onError={onError} />);
+
+    const alert = await screen.findByRole("alert", {}, { timeout: 10_000 });
+    expect(alert).toHaveTextContent(/line 3/);
+    expect(alert).toHaveTextContent("<Journal date=>");
+    expect(alert.querySelector("pre")).toHaveTextContent("3 | <Journal date=>");
+    expect(onError).toHaveBeenCalledOnce();
+    expect(onError.mock.calls[0]![0]).toMatchObject({ kind: "parse", source: broken.trim(), line: 3, column: 15 });
+  }, 15_000);
+
+  it("reports a parse error without a position as the message alone", async () => {
+    const onError = vi.fn();
+    render(<MdxEditorField value={"  <proposed_plan>\n# Plan\n</proposed_plan>\n"} onError={onError} />);
+    await screen.findByRole("alert", {}, { timeout: 10_000 });
+    expect(onError.mock.calls[0]![0]).toMatchObject({ kind: "parse" });
+    expect(screen.getByRole("alert").querySelector("pre")).toBeNull();
+  }, 15_000);
+});
+
+describe("MdxEditorField imperative handle", () => {
+  it("reads and replaces the document through the ref once the editor has loaded", async () => {
+    const ref = createRef<MdxEditorHandle>();
+    const onChange = vi.fn();
+    render(<MdxEditorField ref={ref} value="# Plan" onChange={onChange} />);
+    await screen.findByRole("heading", { name: "Plan" }, { timeout: 10_000 });
+    expect(ref.current?.getMarkdown().trim()).toBe("# Plan");
+
+    act(() => ref.current?.setMarkdown("# Revised"));
+    expect(await screen.findByRole("heading", { name: "Revised" })).toBeInTheDocument();
+    expect(ref.current?.getMarkdown().trim()).toBe("# Revised");
+    expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining("# Revised"));
+  }, 15_000);
+
+  it("works on the source textarea while the rich editor is unavailable", async () => {
+    const ref = createRef<MdxEditorHandle>();
+    const onChange = vi.fn();
+    const invalid = "  <proposed_plan>\n# Plan\n</proposed_plan>\n";
+    render(<MdxEditorField ref={ref} value={invalid} onChange={onChange} />);
+    const source = (await screen.findByRole("textbox", { name: "Markdown source" }, { timeout: 10_000 })) as HTMLTextAreaElement;
+
+    expect(ref.current?.getMarkdown()).toBe(invalid);
+    act(() => ref.current?.setMarkdown("fixed"));
+    expect(onChange).toHaveBeenLastCalledWith("fixed");
+
+    source.setSelectionRange(0, 0);
+    act(() => ref.current?.insertMarkdown("> note\n"));
+    expect(onChange).toHaveBeenLastCalledWith(`> note\n${invalid}`);
+
+    act(() => ref.current?.focus());
+    expect(document.activeElement).toBe(source);
+  }, 15_000);
+});
+
+describe("MdxEditorField layout and wrapping", () => {
+  it("fills its container and scrolls internally in full-height mode", async () => {
+    const { container } = render(<MdxEditorField fullHeight value="# Plan" />);
+    await screen.findByRole("heading", { name: "Plan" }, { timeout: 10_000 });
+    const root = container.querySelector("[data-full-height]");
+    expect(root).toHaveAttribute("data-full-height", "true");
+    expect(root).toHaveClass("h-full", "min-h-0", "flex");
+    expect(container.querySelector(".clicky-mdx-editor-field")?.className).toContain("[&_.mdxeditor-root-contenteditable]:overflow-y-auto");
+  }, 15_000);
+
+  it("does not claim the full height by default", async () => {
+    const { container } = render(<MdxEditorField value="# Plan" />);
+    await screen.findByRole("heading", { name: "Plan" }, { timeout: 10_000 });
+    expect(container.querySelector("[data-full-height]")).toBeNull();
+  }, 15_000);
+
+  it("mounts the editor inside the host's context wrapper so plugin UI can read it", async () => {
+    const Host = createContext("missing");
+    function Reader() {
+      return <span data-testid="plugin-context">{useContext(Host)}</span>;
+    }
+    render(
+      <MdxEditorField
+        value="# Plan"
+        toolbar={{ extra: <Reader /> }}
+        wrapEditor={(editor) => <Host.Provider value="from-host">{editor}</Host.Provider>}
+      />,
+    );
+    expect(await screen.findByTestId("plugin-context", {}, { timeout: 10_000 })).toHaveTextContent("from-host");
+  }, 15_000);
 });
 
 describe("MdxEditorField mdxSyntax", () => {

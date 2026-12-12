@@ -19,6 +19,17 @@ export {
 } from "./components/loading";
 export { buttonVariants } from "./components/button-variants";
 export { IconButton, type IconButtonProps } from "./components/IconButton";
+export {
+  FileDropzone,
+  type FileDropzoneProps,
+  type FileUploadContext,
+} from "./components/FileDropzone";
+export {
+  KeyValueField,
+  type KeyValueEntry,
+  type KeyValueFieldProps,
+  type KeyValueFieldValueProps,
+} from "./components/KeyValueField";
 export { CopyButton, type CopyButtonProps } from "./components/CopyButton";
 export {
   copyPendingText,
@@ -32,8 +43,14 @@ export {
 } from "./components/clipboard";
 export { SplitButton, type SplitButtonProps } from "./components/SplitButton";
 export { InputField, type InputFieldProps } from "./components/InputField";
-export { TailwindColorPickerField, type TailwindColorPickerFieldProps } from "./components/TailwindColorPickerField";
-export { TailwindNumberPickerField, type TailwindNumberPickerFieldProps } from "./components/TailwindNumberPickerField";
+export {
+  TailwindColorPickerField,
+  type TailwindColorPickerFieldProps,
+} from "./components/TailwindColorPickerField";
+export {
+  TailwindNumberPickerField,
+  type TailwindNumberPickerFieldProps,
+} from "./components/TailwindNumberPickerField";
 export type { TailwindPickerValue } from "./components/tailwind-picker-types";
 export {
   DimensionField,
@@ -297,7 +314,10 @@ export {
   type ListMenuProps,
   type ListMenuSectionProps,
 } from "./components/ListMenu";
-export { ListMenuItems, type ListMenuItemsProps } from "./components/ListMenuItems";
+export {
+  ListMenuItems,
+  type ListMenuItemsProps,
+} from "./components/ListMenuItems";
 export type { ListMenuVirtualOptions } from "./components/list-menu-virtual";
 export {
   useListMenuSelection,
@@ -369,7 +389,10 @@ export {
 } from "./components/json-schema-form-conditionals";
 export { rehydrateRefs } from "./components/json-schema-form-refs";
 export { templateValuePre } from "./components/json-schema-form-template";
-export { siblingPrefixPre, type SiblingPrefixOptions } from "./components/json-schema-form-sibling-prefix";
+export {
+  siblingPrefixPre,
+  type SiblingPrefixOptions,
+} from "./components/json-schema-form-sibling-prefix";
 export {
   applyPostExtensions,
   type FieldNodes,
@@ -447,7 +470,10 @@ export {
   type AppShellNavGroup,
   type AppShellNavSection,
 } from "./layout/AppShell";
-export { NavigationTree, type NavigationTreeProps } from "./layout/NavigationTree";
+export {
+  NavigationTree,
+  type NavigationTreeProps,
+} from "./layout/NavigationTree";
 export {
   type AppShellNavDrag,
   type AppShellNavDropKind,
@@ -463,7 +489,15 @@ export {
   type AppNavSection,
 } from "./layout/AppSidebar";
 export { Panel, type PanelProps, type PanelTone } from "./layout/Panel";
-export { Tabs, type TabsProps, type TabItem } from "./layout/Tabs";
+export {
+  Tabs,
+  TabPanel,
+  type TabsProps,
+  type ControlledTabsProps,
+  type UrlBoundTabsProps,
+  type TabPanelProps,
+  type TabItem,
+} from "./layout/Tabs";
 export {
   Section,
   DetailEmptyState,
@@ -490,7 +524,10 @@ export {
 } from "./overlay/HoverCard";
 export { HelpTip, type HelpTipProps } from "./overlay/HelpTip";
 export { Modal, type ModalProps, type ModalSize } from "./overlay/Modal";
-export { ModalProvider, type ModalProviderProps } from "./overlay/ModalProvider";
+export {
+  ModalProvider,
+  type ModalProviderProps,
+} from "./overlay/ModalProvider";
 export {
   useModal,
   type HostedModalProps,
@@ -500,12 +537,20 @@ export {
   type ModalSubmission,
   type ModalSubmissionResult,
 } from "./overlay/modal-context";
-export { LocalPathPicker, type LocalPathPickerProps } from "./components/LocalPathPicker";
-export { isLocalHostname, type LocalPathLoader, type LocalPathListing } from "./components/local-path";
+export {
+  LocalPathPicker,
+  type LocalPathPickerProps,
+} from "./components/LocalPathPicker";
+export {
+  isLocalHostname,
+  type LocalPathLoader,
+  type LocalPathListing,
+} from "./components/local-path";
 export {
   ConfirmDialog,
   type ConfirmDialogProps,
   type ConfirmOptions,
+  type ConfirmReasonOptions,
 } from "./overlay/ConfirmDialog";
 export { useConfirm } from "./overlay/useConfirm";
 export {
@@ -567,4 +612,7 @@ export {
 export { WorkspaceAccessDialog } from "./components/WorkspaceAccessDialog";
 export type { WorkspaceAccessDialogProps } from "./components/WorkspaceAccessDialog";
 export { workspaceAccessClient } from "./components/workspace-access-client";
-export type { WorkspaceAccessClient, WorkspaceAccessRoot } from "./components/workspace-access-client";
+export type {
+  WorkspaceAccessClient,
+  WorkspaceAccessRoot,
+} from "./components/workspace-access-client";

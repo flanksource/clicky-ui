@@ -1,5 +1,6 @@
 import {
   Component,
+  useId,
   useMemo,
   useState,
   type ErrorInfo,
@@ -20,6 +21,22 @@ import { Button } from "./button";
 export type ErrorWrapperProps = {
   children: ReactNode;
   onError?: (error: Error, errorInfo: ErrorInfo) => void;
+  /**
+   * Resets the boundary when any entry changes (compared with `Object.is`)
+   * after it has caught an error, like react-error-boundary's `resetKeys`.
+   * Pass the route's pathname so navigating away from a crashed page recovers
+   * it. A change that arrives together with the crash does not reset.
+   */
+  resetKeys?: readonly unknown[];
+  /** Called when `resetKeys` changed and the boundary is about to retry its children. */
+  onReset?: (change: { previous: readonly unknown[]; next: readonly unknown[] }) => void;
+  /**
+   * `"page"` (default) takes the whole viewport in a `<main>` landmark — for a
+   * root boundary. `"inline"` fills the region it sits in with a `<section>`,
+   * so a boundary inside an app's content area keeps the surrounding chrome
+   * usable and does not nest a second `<main>`.
+   */
+  variant?: "page" | "inline";
   /** Render host-specific recovery actions without replacing ancestors of this boundary. */
   renderFallback?: (failure: {
     error: Error;
@@ -54,6 +71,15 @@ export class ErrorWrapper extends Component<
     this.props.onError?.(error, errorInfo);
   }
 
+  override componentDidUpdate(prevProps: ErrorWrapperProps, prevState: ErrorWrapperState) {
+    if (this.state.error === null || prevState.error === null) return;
+    const previous = prevProps.resetKeys ?? [];
+    const next = this.props.resetKeys ?? [];
+    if (previous.length === next.length && previous.every((key, index) => Object.is(key, next[index]))) return;
+    this.props.onReset?.({ previous, next });
+    this.setState({ error: null, componentStack: null });
+  }
+
   override render(): ReactElement {
     if (this.state.error) {
       if (this.props.renderFallback)
@@ -72,6 +98,7 @@ export class ErrorWrapper extends Component<
         <ErrorFallback
           error={this.state.error}
           componentStack={this.state.componentStack}
+          variant={this.props.variant ?? "page"}
         />
       );
     }
@@ -92,10 +119,14 @@ function copyStatusMessage(copyState: CopyState): string {
 function ErrorFallback({
   error,
   componentStack,
+  variant,
 }: {
   error: Error;
   componentStack: string | null;
+  variant: "page" | "inline";
 }) {
+  const titleId = useId();
+  const Root = variant === "page" ? "main" : "section";
   const [copyState, setCopyState] = useState<CopyState>("idle");
   const diagnostics = useMemo(
     () => errorDiagnostics(error, componentStack),
@@ -116,11 +147,14 @@ function ErrorFallback({
   };
 
   return (
-    <main
+    <Root
       data-slot="error-wrapper"
       role="alert"
-      aria-labelledby="error-wrapper-title"
-      className="flex min-h-dvh w-full items-center justify-center bg-background p-density-6 text-foreground"
+      aria-labelledby={titleId}
+      className={cn(
+        "flex w-full items-center justify-center bg-background p-density-6 text-foreground",
+        variant === "page" ? "min-h-dvh" : "min-h-48",
+      )}
     >
       <div className="w-full max-w-3xl">
         <div className="mb-density-4 flex items-start gap-density-3">
@@ -132,7 +166,7 @@ function ErrorFallback({
               Unexpected application error
             </p>
             <h1
-              id="error-wrapper-title"
+              id={titleId}
               className="mt-density-1 text-2xl font-semibold tracking-tight"
             >
               Something went wrong
@@ -171,7 +205,7 @@ function ErrorFallback({
 
         <ErrorDetails diagnostics={diagnostics} />
       </div>
-    </main>
+    </Root>
   );
 }
 
