@@ -40,11 +40,15 @@ const preset: Partial<Config> = {
           DEFAULT: "var(--destructive)",
           foreground: "var(--destructive-foreground)",
         },
+        negative: "var(--negative)",
         muted: {
           DEFAULT: "var(--muted)",
           foreground: "var(--muted-foreground)",
         },
         placeholder: "var(--placeholder)",
+        "table-header": "var(--table-header-bg)",
+        "filter-bar": "var(--filter-bar-bg)",
+        "shell-content": "var(--shell-content-bg)",
         accent: {
           DEFAULT: "var(--accent)",
           foreground: "var(--accent-foreground)",
@@ -84,6 +88,10 @@ const preset: Partial<Config> = {
         "density-2": "calc(var(--spacing-unit) * 2)",
         "density-3": "calc(var(--spacing-unit) * 3)",
         "density-4": "calc(var(--spacing-unit) * 4)",
+        "table-cell-x": "var(--table-cell-px)",
+        "table-cell-y": "var(--table-cell-py)",
+        "table-head-x": "var(--table-head-px)",
+        "table-head-y": "var(--table-head-py)",
       },
       fontSize: {
         "density-base": "var(--font-size-base)",
