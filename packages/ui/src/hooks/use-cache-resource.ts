@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useEventSourceFactory } from "./event-source";
 import { useLatest } from "./use-latest";
 
@@ -116,7 +116,6 @@ function useCacheResourceChanges(base: string, resource: string, page: CacheReso
   // After a reset or a closed feed, only rows fetched later carry a cursor to resume from.
   const [ended, setEnded] = useState<CacheResourcePage<unknown> | undefined>(undefined);
   const current = useLatest(page);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     if (from === null && page !== undefined && page !== ended && typeof page.cursor === "string") setFrom({ cursor: page.cursor });
@@ -125,9 +124,10 @@ function useCacheResourceChanges(base: string, resource: string, page: CacheReso
   useEffect(() => {
     if (from === null) return;
     const invalidate = () => client.invalidateQueries({ queryKey: cacheResourceKey(base, resource) });
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const refetch = () => {
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => void invalidate(), invalidateDelayMs);
+      clearTimeout(timer);
+      timer = setTimeout(() => void invalidate(), invalidateDelayMs);
     };
     // Unsubscribing clears the pending refetch, so a resubscription refetches now.
     const resubscribe = () => {
@@ -143,7 +143,7 @@ function useCacheResourceChanges(base: string, resource: string, page: CacheReso
       if (source.readyState === EVENT_SOURCE_CLOSED) resubscribe();
     });
     return () => {
-      clearTimeout(timer.current);
+      clearTimeout(timer);
       source.close();
     };
   }, [factory, client, base, resource, from, current]);

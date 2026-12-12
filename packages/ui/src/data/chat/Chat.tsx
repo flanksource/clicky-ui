@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type ChatTransport, type UIMessage } from "ai";
+import { useLatest } from "../../hooks/use-latest";
 import { cn } from "../../lib/utils";
 import { Conversation } from "./Conversation";
 import { PromptInput } from "./PromptInput";
@@ -236,14 +237,11 @@ export function Chat({
   const lastDefaultModel = useRef(defaultModel);
   const [draft, setDraft] = useState<{ id: number; text: string } | null>(null);
   const seededInitialPromptId = useRef<number | null>(null);
-  const hadProposals = useRef(false);
-  if (proposedPrompts?.length) hadProposals.current = true;
-  const activeThreadRef = useRef(threadId);
-  const onMessageCountChangeRef = useRef(onMessageCountChange);
-  const onSessionHydratedRef = useRef(onSessionHydrated);
-  activeThreadRef.current = threadId;
-  onMessageCountChangeRef.current = onMessageCountChange;
-  onSessionHydratedRef.current = onSessionHydrated;
+  const [hadProposals, setHadProposals] = useState(false);
+  if (proposedPrompts?.length && !hadProposals) setHadProposals(true);
+  const activeThreadRef = useLatest(threadId);
+  const onMessageCountChangeRef = useLatest(onMessageCountChange);
+  const onSessionHydratedRef = useLatest(onSessionHydrated);
   const runtime = controlledRuntime ?? internalRuntime;
 
   // Provided once here; <ToolCall> reads it from context, so no tool-render
@@ -320,8 +318,7 @@ export function Chat({
 
   // A function body keeps the transport stable while always sending the latest
   // model/effort/runtime selections.
-  const bodyRef = useRef<Record<string, unknown>>({});
-  bodyRef.current = {
+  const bodyRef = useLatest<Record<string, unknown>>({
     ...body,
     ...(structuredRuntime
       ? { runtime }
@@ -337,7 +334,7 @@ export function Chat({
       : {}),
     ...(permissionMode ? { permissionMode } : {}),
     ...(threadId ? { threadId } : {}),
-  };
+  });
 
   const resolvedTransport = useMemo<ChatTransport<UIMessage>>(
     () =>
@@ -362,8 +359,7 @@ export function Chat({
       ? { messages: initialMessages as ChatUIMessage[] }
       : {}),
   });
-  const setMessagesRef = useRef(setMessages);
-  setMessagesRef.current = setMessages;
+  const setMessagesRef = useLatest(setMessages);
   const hydratedUsageRef = useRef<ChatUsageSummary | null>(null);
   const hydratedAssistantRef = useRef<ChatUIMessage | undefined>(undefined);
 
@@ -427,8 +423,7 @@ export function Chat({
   // Surface a usage snapshot after each settled assistant turn. The backend
   // rides usage/cost on the finish part's messageMetadata; we read it off the
   // last assistant message, preserving provider context independently of billing.
-  const onUsageRef = useRef(onUsage);
-  onUsageRef.current = onUsage;
+  const onUsageRef = useLatest(onUsage);
   useEffect(() => {
     if (status !== "ready") return;
     const last = [...messages].reverse().find((m) => m.role === "assistant");
@@ -548,7 +543,7 @@ export function Chat({
   // reads as an unrelated non-sequitur.
   const chips = proposedPrompts?.length
     ? proposedPrompts
-    : messages.length === 0 && !hadProposals.current
+    : messages.length === 0 && !hadProposals
       ? suggestions
       : undefined;
 
