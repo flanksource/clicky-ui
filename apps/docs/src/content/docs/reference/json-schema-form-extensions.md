@@ -136,6 +136,7 @@ String maps declared with `additionalProperties: { type: "string" }` use a prope
 | `x-md-editor` | MDX editor options | Configures a field with `format: "md"`. Options control the toolbar and enabled MDXEditor plugins. Import `@flanksource/clicky-ui/mdx-editor.css` in the host. |
 | `x-help` | `{ source?, section?, body? }` | Adds generated inline help. `body` is appended to a distinct standard `description`; `source` and `section` remain metadata. |
 | `x-clicky-lookup` | lookup descriptor | Replaces a string field with a lazy, searchable entity-reference picker. Requires a form-level `lookupFetcher`. |
+| `x-clicky-component` | name registered in a form extension's `formats` | Renders the field with that extension's renderer, the same as a matching `format` does, so a schema can keep a standard `format` and name the control separately. A registered `format` wins when both match; a name no extension registers is ignored. The renderer receives `fieldId`, `readOnly` and `ctx.instancePath`. See [editors, comments and forms](/guides/editors-comments-and-forms/). |
 
 For decimal coordinates with one-unit steppers, use `{ type: "number", "x-number-display": "stepper" }`. Do not add `multipleOf: 1` unless the value must be an integer. For example, entering `80.125` and clicking **Increase** produces `81.125`.
 

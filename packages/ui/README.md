@@ -259,6 +259,24 @@ Without this import the field renders, but its toolbar and content are unstyled.
 
 If Markdown cannot be imported, the field displays the parsing error and preserves the document in a source editor. Correct the source and choose **Retry rich text** to reopen the rich-text editor. Source edits use the same `onChange` callback; read-only and disabled fields remain protected. Loading another document through `value` retries its import automatically.
 
+`MdxEditorField` also exposes an imperative handle (`getMarkdown`, `setMarkdown`, `focus`, `insertMarkdown`), `fullHeight`, `wrapEditor`, line-aware parse errors and an `onError` callback for parse and load failures. See [editors, comments and forms](./docs/editors-comments-and-forms.md).
+
+## Shell, URL state, editors and forms
+
+Props-only primitives that work on React 18 and 19. Navigation and URL state go through the `RouterAdapter`, which now carries optional `search` and `hash`; see [shell navigation and URL state](./docs/shell-navigation-and-url-state.md).
+
+- **AppShell**: `match` on a nav item derives the active highlight from the pathname, `order` applies to list and tree variants, `sidebarFooter` accepts `(collapsed) => ReactNode` (a plain node is hidden while collapsed), `contentErrorBoundary` keeps the rail usable when a page crashes.
+- **`Tabs` / `TabPanel`**: WAI-ARIA tablist with roving tabindex, arrow/Home/End keys, truly disabled tabs, horizontal scroll, `idPrefix` pairing and `urlParam` to keep the selection in the query string.
+- **`ErrorWrapper`**: `resetKeys` retries after a crash when a key changes; `variant="inline"` fills its region.
+- **`useUrlState`, `useUrlTableState`**: typed query-string state and DataTable search/sort/page/filter state.
+- **`useUnsavedChangesGuard`**: `beforeunload` while dirty plus `confirmNavigation()` for in-app navigation.
+- **Tokens**: `bg-table-header`, `bg-filter-bar`, `bg-shell-content`, `px/py-table-cell-*`, `px/py-table-head-*`; `text-negative` for negative amounts.
+- **`DataTable`**: follows `ThemeProvider` when `theme` is omitted, `kind: "amount"` columns (and `Money`), `summaryRow`, `selectionBar={false}` with a host-mounted `SelectionActionBar`, and bulk-action confirms that collect a `reason`. `LazyGroupTree` renders server-grouped, lazily paged rows and `DataTableGroupByPicker` edits a multi-level group-by.
+- **Forms**: `FileDropzone` (validated, per-file progress, cancel, retry), `KeyValueField` (record or entries, duplicate-key validation), `KeyValueList` (`layout="grid"`, `hideEmpty`), `FieldDiff` (before/after table), `ConfirmDialog` / `useConfirm().confirmWithReason` (`reason` field), and `JsonSchemaForm` extension `formats` matched by `x-clicky-component`.
+- **Comments**: `CommentProvider` takes `loading`, `error` and `onRetry`.
+- **Monaco and the expression playground**: `MonacoEditor` takes `theme`, `options`, `minLines`/`maxLines`, `overflowWidgets="floating"` and `completions`; `ExpressionPlayground` accepts host `languages`, `renderResult` and `tabs`, and `useEvaluation` is the generic evaluation hook. See [the expressions guide](./docs/expressions.md).
+- **`ThemeProvider`** applies `defaultTheme` (and honours `storageKey`) until a theme is stored.
+
 ## Bundle size guidance
 
 Prefer subpath imports in production apps:
@@ -321,6 +339,7 @@ The preset wires up:
 - Theme tokens via `[data-theme="light" | "dark"]` attributes on `<html>`.
 - Density variants via `[data-density="compact" | "comfortable" | "spacious"]`.
 - Spacing utilities (`gap-density-2`, `p-density-4`, etc.) scaled by the active density.
+- Semantic colour tokens, including `text-negative` for negative money amounts (distinct from `destructive`).
 
 ## Theming
 

@@ -27,7 +27,10 @@ export default defineConfig({
         {
           label: "Guides",
           items: [
-            { label: "Making components editable", slug: "guides/editable-components" },
+            {
+              label: "Making components editable",
+              slug: "guides/editable-components",
+            },
             { label: "JSON Schema form", slug: "guides/json-schema-form" },
             {
               label: "JSON Schema examples",
@@ -36,6 +39,14 @@ export default defineConfig({
             { label: "Expressions", slug: "guides/expressions" },
             { label: "Timeseries widgets", slug: "guides/timeseries" },
             { label: "Gavel comments", slug: "guides/gavel-comments" },
+            {
+              label: "Shell navigation and URL state",
+              slug: "guides/shell-navigation-and-url-state",
+            },
+            {
+              label: "Editors, comments and forms",
+              slug: "guides/editors-comments-and-forms",
+            },
           ],
         },
         {
