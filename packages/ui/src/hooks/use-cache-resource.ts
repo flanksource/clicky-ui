@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useEventSourceFactory } from "./event-source";
+import { useEventSourceFactory, type EventSourceLike } from "./event-source";
 import { useLatest } from "./use-latest";
 
 /** PostgREST parameters of a clicky cache registry query; a list repeats its key. */
@@ -133,16 +133,36 @@ function useCacheResourceChanges(base: string, resource: string, page: CacheReso
     };
     const url = `${base}/${encodeURIComponent(resource)}/changes${from.cursor ? `?after=${encodeURIComponent(from.cursor)}` : ""}`;
     const source = factory(url);
-    for (const kind of changeKinds) source.addEventListener(kind, refetch.call);
-    source.addEventListener("reset", resubscribe);
-    source.addEventListener("error", () => {
-      if (source.readyState === EVENT_SOURCE_CLOSED) resubscribe();
-    });
+    const unlisten = listen(source, [
+      ...changeKinds.map((kind): Listener => [kind, refetch.call]),
+      ["reset", resubscribe],
+      [
+        "error",
+        () => {
+          if (source.readyState === EVENT_SOURCE_CLOSED) resubscribe();
+        },
+      ],
+    ]);
     return () => {
+      unlisten();
       refetch.cancel();
       source.close();
     };
   }, [factory, client, base, resource, from, current]);
+}
+
+type Listener = [type: string, listener: () => void];
+
+/**
+ * Adds each listener to source and returns the function that removes them all.
+ * A host's factory may hand back a shared connection, so closing it is not
+ * enough to drop what one subscriber added.
+ */
+function listen(source: EventSourceLike, listeners: Listener[]): () => void {
+  for (const [type, listener] of listeners) source.addEventListener(type, listener);
+  return () => {
+    for (const [type, listener] of listeners) source.removeEventListener(type, listener);
+  };
 }
 
 /** Calls fn once delayMs after the last call; cancel drops a pending call. */

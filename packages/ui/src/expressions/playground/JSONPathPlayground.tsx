@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "../../components/button";
+import { useLatest } from "../../hooks/use-latest";
 import { jsonPathPlaygroundEvaluator } from "../../components/jsonPathPlaygroundEvaluator";
 import type {
   JSONPathEvalResult,
@@ -56,8 +57,7 @@ function OpenPlayground({
 
   // Read when each evaluation starts, not when the evaluator is built: the pick
   // that changes it lands between two runs.
-  const rootRef = useRef(root);
-  rootRef.current = root;
+  const rootRef = useLatest(root);
 
   const samples = useMemo(() => rowSamples(rows), [rows]);
   const input = initialInput(samples);
