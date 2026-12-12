@@ -571,6 +571,16 @@ export const Clickable: Story = {
   ),
 };
 
+/** Click-to-copy is opt-in: only the badge that sets `clickToCopy` becomes a copy button. */
+export const ClickToCopy: Story = {
+  render: () => (
+    <div className="flex flex-wrap gap-density-2">
+      <Badge variant="label" label="commit" value="9f2c1ab" size="xs" clickToCopy />
+      <Badge variant="label" label="commit" value="9f2c1ab" size="xs" />
+    </div>
+  ),
+};
+
 export const BestPractices: Story = {
   render: () => (
     <StoryStack>

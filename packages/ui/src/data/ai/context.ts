@@ -19,11 +19,19 @@ export interface ChatContextItem {
   payload?: unknown;
 }
 
+/** A semantic colour for a context badge, resolved from the theme's tokens so
+ *  it follows light/dark and host re-theming. */
+export type ContextTone = "info" | "success" | "warning" | "danger" | "neutral";
+
 /** Per-type display style for context badges, keyed by `ChatContextItem.type`. */
 export interface ContextTypeStyle {
   /** Iconify name or an imported icon component. */
   icon?: string | StaticIconComponent;
-  /** Tailwind classes for the badge (text + background colour). */
+  /** Semantic colour from the theme tokens — the alternative to hand-written
+   *  palette classes in `className`. */
+  tone?: ContextTone;
+  /** Tailwind classes for the badge (text + background colour). Appended after
+   *  `tone`, so it can refine or override it. */
   className?: string;
 }
 

@@ -150,6 +150,14 @@ describe("ErrorDetails", () => {
 });
 
 describe("PrettyStackTrace", () => {
+  it("colours the error badge and headline with the destructive token, not fixed red shades", () => {
+    const { container } = render(
+      <PrettyStackTrace stacktrace={["Error: boom", "--- at worker.go:15 run"].join("\n")} />,
+    );
+    expect(screen.getByText("error")).toHaveClass("bg-destructive/10", "text-destructive");
+    expect(container.innerHTML).not.toMatch(/\b(?:bg|text)-red-\d+\b/);
+  });
+
   it("keeps recursive frame rows when a different frame is inserted", () => {
     const recursiveFrame = "--- at worker.go:15 recurse";
     const entryFrame = "--- at run.go:27 run";

@@ -25,6 +25,34 @@ describe("ContextBadges", () => {
     expect(screen.getByTestId("context-badge-record").className).toContain("bg-blue-50");
   });
 
+  it.each([
+    ["info", "--clicky-info-"],
+    ["success", "--clicky-success-"],
+    ["warning", "--clicky-warning-"],
+    ["danger", "--clicky-error-"],
+  ] as const)("styles a %s tone from the %s* theme tokens, not Tailwind palette classes", (tone, tokenPrefix) => {
+    render(<ContextBadges items={items} typeConfig={{ record: { tone } }} />);
+    const className = screen.getByTestId("context-badge-record").className;
+    expect(className).toContain(`var(${tokenPrefix}`);
+    expect(className).not.toMatch(/\b(?:bg|text|border)-(?:blue|green|emerald|amber|red|rose|sky)-\d+/);
+  });
+
+  it("styles a neutral tone with the muted tokens and leaves unconfigured types on the same neutral default", () => {
+    render(<ContextBadges items={items} typeConfig={{ record: { tone: "neutral" } }} />);
+    const toned = screen.getByTestId("context-badge-record").className;
+    const fallback = screen.getByTestId("context-badge-doc").className;
+    expect(toned).toContain("bg-muted");
+    expect(toned).toContain("text-muted-foreground");
+    expect(fallback).toContain("bg-muted");
+  });
+
+  it("appends an explicit className after the tone so it can still override", () => {
+    render(<ContextBadges items={items} typeConfig={{ record: { tone: "info", className: "font-bold" } }} />);
+    const className = screen.getByTestId("context-badge-record").className;
+    expect(className).toContain("font-bold");
+    expect(className).toContain("var(--clicky-info-");
+  });
+
   it("renders nothing for an empty list", () => {
     const { container } = render(<ContextBadges items={[]} />);
     expect(container.firstChild).toBeNull();

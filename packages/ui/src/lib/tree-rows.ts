@@ -62,24 +62,36 @@ export function expandAllTree<T>(roots: T[], accessors: TreeRowsAccessors<T>, op
   return Object.fromEntries(collectTreeKeys(roots, accessors).map((key) => [key, open]));
 }
 
-/** Visible rows plus a toggle, over controlled or internal expansion state. */
-export function useTreeRows<T>(
-  roots: T[],
-  accessors: TreeRowsAccessors<T>,
-  { expanded, onExpandedChange, defaultExpanded = false }: TreeExpansionProps<T>,
-) {
+/**
+ * Expansion overrides over controlled or internal state, shared by every tree
+ * that is not backed by a `roots` array (a lazily loaded tree has no children to
+ * walk until they open). Controlled state is never copied: a host that ignores
+ * `onExpandedChange` keeps the node closed.
+ */
+export function useTreeExpansion<T>({ expanded, onExpandedChange, defaultExpanded = false }: TreeExpansionProps<T>) {
   if (expanded !== undefined && !onExpandedChange) {
     throw new Error("Controlled tree expansion requires onExpandedChange");
   }
   const [local, setLocal] = useState<TreeExpansion>({});
   const state = expanded ?? local;
-  const rows = visibleTreeRows(roots, accessors, (node, key, depth) =>
-    state[key] ?? (typeof defaultExpanded === "function" ? defaultExpanded(node, depth) : defaultExpanded),
-  );
-  const toggle = (row: TreeRow<T>) => {
-    const next = { ...state, [row.key]: !row.open };
+  const isOpen = (node: T, key: string, depth: number) =>
+    state[key] ?? (typeof defaultExpanded === "function" ? defaultExpanded(node, depth) : defaultExpanded);
+  const set = (key: string, open: boolean) => {
+    const next = { ...state, [key]: open };
     if (expanded === undefined) setLocal(next);
     onExpandedChange?.(next);
   };
+  return { state, isOpen, set };
+}
+
+/** Visible rows plus a toggle, over controlled or internal expansion state. */
+export function useTreeRows<T>(
+  roots: T[],
+  accessors: TreeRowsAccessors<T>,
+  expansion: TreeExpansionProps<T>,
+) {
+  const { isOpen, set } = useTreeExpansion(expansion);
+  const rows = visibleTreeRows(roots, accessors, isOpen);
+  const toggle = (row: TreeRow<T>) => set(row.key, !row.open);
   return { rows, toggle };
 }

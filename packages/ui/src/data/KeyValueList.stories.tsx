@@ -39,6 +39,34 @@ export const Default: Story = {
   ),
 };
 
+export const GridHidingEmptyValues: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "`layout=\"grid\"` puts the pairs in two columns with each label above its value, and `hideEmpty` drops items whose value is null, undefined, an empty string or an em dash, so a sparse record collapses instead of showing a wall of dashes.",
+      },
+    },
+  },
+  args: {
+    layout: "grid",
+    hideEmpty: true,
+    items: [
+      { key: "name", label: "Name", value: "Acme Holdings Ltd" },
+      { key: "tax", label: "Tax number", value: "—" },
+      { key: "currency", label: "Currency", value: "NZD" },
+      { key: "phone", label: "Phone", value: "" },
+      { key: "web", label: "Website", value: "https://acme.example" },
+      { key: "open", label: "Open invoices", value: 0 },
+    ],
+  },
+  render: (args) => (
+    <div className="max-w-2xl">
+      <KeyValueList {...args} />
+    </div>
+  ),
+};
+
 export const Empty: Story = {
   args: { items: [], emptyMessage: "No metadata available" },
 };

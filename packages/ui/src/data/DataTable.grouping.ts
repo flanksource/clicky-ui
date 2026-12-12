@@ -103,6 +103,99 @@ export function dataTableGroupKey(value: unknown): string {
 }
 
 /**
+ * Keys of the groups from the root down to one node. The empty path is the root
+ * level itself, so a host's `loadGroup([])` returns the top-level groups.
+ */
+export type LazyGroupPath = readonly string[];
+
+/** One group the host has counted but whose children are not loaded yet. */
+export type LazyGroupNode<M = unknown> = {
+  /** Identity among siblings; the path of keys addresses the node. */
+  key: string;
+  label: ReactNode;
+  /** Rows in the whole group, descendants included, however few are loaded. */
+  count: number;
+  /** Host data handed back to `renderGroupMeta` (running totals, a cursor). */
+  meta?: M;
+};
+
+/** What the tree passes to `loadGroup` besides the path. */
+export type LazyGroupRequest = {
+  /** The `nextCursor` of the previous page; undefined for a group's first page. */
+  cursor: string | undefined;
+  /** Zero-based index of the page being asked for, for offset-paged hosts. */
+  page: number;
+  pageSize: number;
+  /** Aborted when the group unmounts or a refresh supersedes this request. */
+  signal: AbortSignal;
+};
+
+/**
+ * One page of a group's children: sub-groups or leaf rows. `total` counts every
+ * child at this level (not descendants), which is how the tree knows whether
+ * "load more" is still owed.
+ */
+export type LazyGroupPage<T, M = unknown> =
+  | { kind: "groups"; groups: LazyGroupNode<M>[]; total: number; nextCursor?: string }
+  | { kind: "rows"; rows: T[]; total: number; nextCursor?: string };
+
+/** The scope id of "every row the filters match", the widest selection scope. */
+export const LAZY_GROUP_ALL_SCOPE_ID = "all";
+
+/** Stable string for a group path, used for expansion and load state. */
+export function lazyGroupPathKey(path: LazyGroupPath): string {
+  return JSON.stringify(path);
+}
+
+/**
+ * The `DataTableSelectAllScope.id` for selecting one whole group, or every row
+ * when `path` is empty. Round-trips through `parseLazyGroupScopeId`, so a host
+ * can keep the selected scope as a plain string in state or the URL.
+ */
+export function lazyGroupScopeId(path: LazyGroupPath): string {
+  return path.length === 0 ? LAZY_GROUP_ALL_SCOPE_ID : `group:${lazyGroupPathKey(path)}`;
+}
+
+/** Inverse of `lazyGroupScopeId`; throws on an id this module did not produce. */
+export function parseLazyGroupScopeId(id: string): LazyGroupPath {
+  if (id === LAZY_GROUP_ALL_SCOPE_ID) return [];
+  const encoded = id.startsWith("group:") ? id.slice("group:".length) : undefined;
+  const parsed: unknown = encoded === undefined ? undefined : JSON.parse(encoded);
+  if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every((key) => typeof key === "string")) {
+    throw new Error(`"${id}" is not a lazy group scope id`);
+  }
+  return parsed as string[];
+}
+
+export function lazyGroupLoadedCount<T, M>(page: LazyGroupPage<T, M>): number {
+  return page.kind === "groups" ? page.groups.length : page.rows.length;
+}
+
+/** Whether the host still owes children beyond what has been loaded. */
+export function lazyGroupHasMore<T, M>(page: LazyGroupPage<T, M>): boolean {
+  return lazyGroupLoadedCount(page) < page.total;
+}
+
+/**
+ * Appends a follow-up page to what is loaded. Total and cursor come from the
+ * newest page; the kind may not change, since a group's children are either all
+ * sub-groups or all rows.
+ */
+export function appendLazyGroupPage<T, M>(
+  current: LazyGroupPage<T, M>,
+  next: LazyGroupPage<T, M>,
+): LazyGroupPage<T, M> {
+  const nextCursor = next.nextCursor === undefined ? {} : { nextCursor: next.nextCursor };
+  if (current.kind === "groups" && next.kind === "groups") {
+    return { kind: "groups", groups: [...current.groups, ...next.groups], total: next.total, ...nextCursor };
+  }
+  if (current.kind === "rows" && next.kind === "rows") {
+    return { kind: "rows", rows: [...current.rows, ...next.rows], total: next.total, ...nextCursor };
+  }
+  throw new Error(`loadGroup returned ${next.kind} for a group that already loaded ${current.kind}`);
+}
+
+/**
  * Buckets `records` by `getGroupKey`, preserving first-appearance order so
  * grouping never fights the active sort. Pure — no React, no DOM.
  */

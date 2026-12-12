@@ -13,7 +13,7 @@ import { clickyOperationsToTools } from "../chat/clickyOperationsToTools";
 import type { ResolvedOperation } from "../../rpc/types";
 
 const TYPE_CONFIG: ContextTypeConfig = {
-  record: { icon: UiDatabase, className: "text-blue-600 bg-blue-50" },
+  record: { icon: UiDatabase, tone: "info" },
   doc: { icon: UiFileText, className: "text-violet-600 bg-violet-50" },
 };
 

@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { Button } from "../components/button";
 import { DropdownMenu, type DropdownMenuItem } from "../overlay/DropdownMenu";
-import { Modal } from "../overlay/Modal";
+import { ConfirmDialog } from "../overlay/ConfirmDialog";
 import { UiChevronDown, UiClose, UiEllipsis } from "../icons";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { belowBreakpoint } from "../lib/breakpoints";
@@ -11,6 +11,7 @@ import type {
   DataTableSelectionAction,
   DataTableSelectionConfirm,
   DataTableSelectionContext,
+  DataTableSelectionRunOptions,
 } from "./DataTable";
 // The placement rules live beside this file rather than in it: they are pure
 // functions over descriptors, and a module that exports both components and
@@ -64,12 +65,10 @@ function SelectionCountNotice({
   );
 }
 
-const DEFAULT_CANCEL_LABEL = "Cancel";
-
 /**
- * Confirmation goes through Modal rather than a popover of its own: Modal owns
- * focus trapping, the escape layer and the overlay z-index stack, and this
- * library should have one answer to "are you sure".
+ * Confirmation goes through the shared ConfirmDialog rather than a modal of its
+ * own: this library has one answer to "are you sure", including the optional
+ * reason a rejection collects.
  */
 function SelectionConfirmModal<T extends Record<string, unknown>>({
   action,
@@ -80,7 +79,7 @@ function SelectionConfirmModal<T extends Record<string, unknown>>({
   action: DataTableSelectionAction<T>;
   context: DataTableSelectionContext<T>;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (reason?: string) => void;
 }) {
   // `confirm: true` and `confirm: false` both mean "no copy supplied"; only an
   // object customises the prompt.
@@ -99,32 +98,17 @@ function SelectionConfirmModal<T extends Record<string, unknown>>({
     (typeof action.label === "string" ? action.label : "Confirm");
 
   return (
-    <Modal
+    <ConfirmDialog
       open
-      size="sm"
-      expandable={false}
-      onClose={onCancel}
       title={options.title ?? action.label}
-      footer={
-        <div className="flex justify-end gap-density-2">
-          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-            {options.cancelLabel ?? DEFAULT_CANCEL_LABEL}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={
-              action.variant === "destructive" ? "destructive" : "default"
-            }
-            onClick={onConfirm}
-          >
-            {confirmLabel}
-          </Button>
-        </div>
-      }
-    >
-      <p className="text-sm text-muted-foreground">{message}</p>
-    </Modal>
+      message={message}
+      confirmLabel={confirmLabel}
+      {...(options.cancelLabel ? { cancelLabel: options.cancelLabel } : {})}
+      variant={action.variant === "destructive" ? "destructive" : "default"}
+      {...(options.reason ? { reason: options.reason } : {})}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
   );
 }
 
@@ -177,7 +161,7 @@ export function SelectionActionBar<T extends Record<string, unknown>>({
   // sent twice. Failure is the caller's to report — this component's only
   // obligation is to stop claiming the action is still running.
   const run = useCallback(
-    (action: DataTableSelectionAction<T>) => {
+    (action: DataTableSelectionAction<T>, options?: DataTableSelectionRunOptions) => {
       if (running.current || action.disabled) return;
       running.current = true;
       setPendingActionId(action.id);
@@ -187,7 +171,8 @@ export function SelectionActionBar<T extends Record<string, unknown>>({
       };
       let result: void | Promise<void>;
       try {
-        result = action.onSelect(context);
+        // Without a collected reason the action sees exactly the one argument it always has.
+        result = options ? action.onSelect(context, options) : action.onSelect(context);
       } catch (error) {
         settle();
         throw error;
@@ -370,10 +355,11 @@ export function SelectionActionBar<T extends Record<string, unknown>>({
           action={confirming}
           context={context}
           onCancel={() => setConfirming(null)}
-          onConfirm={() => {
+          onConfirm={(reason) => {
             const action = confirming;
             setConfirming(null);
-            run(action);
+            if (reason === undefined) run(action);
+            else run(action, { reason });
           }}
         />
       ) : null}

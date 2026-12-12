@@ -14,10 +14,15 @@ import {
 import { useSort, type SortDir, type SortState } from "../hooks/use-sort";
 import { type Density } from "../hooks/use-density";
 import { DensityValueProvider } from "../hooks/density-provider";
-import { useResolvedTheme, type Theme } from "../hooks/use-theme";
+import {
+  useOptionalTheme,
+  useResolvedTheme,
+  type Theme,
+} from "../hooks/use-theme";
 import { cn } from "../lib/utils";
 import { LoadingBar } from "../components/loading";
 import { useRouter } from "../rpc/router";
+import type { ConfirmReasonOptions } from "../overlay/ConfirmDialog";
 import { Modal, type ModalSize } from "../overlay/Modal";
 import { useEscapeLayer } from "../overlay/modalStack";
 import {
@@ -110,6 +115,7 @@ import {
   type TagsValue,
 } from "./cells/tag-utils";
 import { StatusDot } from "./cells/StatusDot";
+import { Money, type MoneyFormatter, type MoneySign } from "./cells/Money";
 import { normalizeStatus } from "./cells/status-mapping";
 import type { BadgeStatus } from "./Badge";
 import {
@@ -135,7 +141,24 @@ export type { DataTableLayout, DataTableListRole };
 
 export type { TimestampOptions, TagsOptions };
 
-export type DataTableColumnKind = "timestamp" | "tags" | "status";
+export type DataTableColumnKind = "timestamp" | "tags" | "status" | "amount";
+
+/** Options for a `kind: "amount"` column. */
+export type AmountOptions<
+  T extends Record<string, unknown> = Record<string, unknown>,
+> = {
+  /**
+   * Formats the magnitude (never negative) as text. The app owns grouping,
+   * decimals and the currency symbol; the column owns the sign convention.
+   */
+  format: MoneyFormatter;
+  /** How a negative amount is written. Defaults to `"minus"`. */
+  sign?: MoneySign;
+  /** Currency handed to `format`: one for the column, or read from the row. */
+  currency?: string | ((row: T) => string | undefined);
+  /** Shown for null / undefined values. Defaults to an em dash. */
+  placeholder?: ReactNode;
+};
 
 export type StatusOptions<
   T extends Record<string, unknown> = Record<string, unknown>,
@@ -215,10 +238,8 @@ const COLUMN_VISIBILITY_STORAGE_PREFIX =
   "clicky-ui-data-table-column-visibility";
 const DENSITY_STORAGE_PREFIX = "clicky-ui-data-table-density";
 
-const DATA_TABLE_HEADER_DENSITY_CLASS =
-  "px-2.5 py-1.5 density-compact:px-2 density-compact:py-1 density-comfortable:px-2.5 density-comfortable:py-1.5 density-spacious:px-4 density-spacious:py-3";
-const DATA_TABLE_CELL_DENSITY_CLASS =
-  "px-2.5 py-1.5 density-compact:px-2 density-compact:py-0.5 density-comfortable:px-2.5 density-comfortable:py-1.5 density-spacious:px-4 density-spacious:py-3";
+const DATA_TABLE_HEADER_DENSITY_CLASS = "px-table-head-x py-table-head-y";
+const DATA_TABLE_CELL_DENSITY_CLASS = "px-table-cell-x py-table-cell-y";
 
 export type DataTableRowDetailContext<
   T extends Record<string, unknown> = Record<string, unknown>,
@@ -310,11 +331,16 @@ export type DataTableColumn<
    * - "tags": chip list with `+N` overflow; auto-multi-filter on tag tokens.
    * - "status": colored dot with the standard error/warning/success palette
    *   (token-mapped — "ERROR", "failed", "fatal" all collapse to "error").
+   * - "amount": a money figure — right-aligned, tabular-nums, never wrapped
+   *   or truncated, negatives in the `negative` colour token, null shown as an
+   *   explicit placeholder. Requires `amount.format`; sorts and bounds-filters
+   *   numerically (decimal strings included).
    */
   kind?: DataTableColumnKind;
   timestamp?: TimestampOptions;
   tags?: TagsOptions;
   status?: StatusOptions<T>;
+  amount?: AmountOptions<T>;
 };
 
 export type DataTableColumnInput<
@@ -548,6 +574,17 @@ export type DataTableSelectionConfirm<
   confirmLabel?: string;
   /** Label of the button that backs out. Defaults to "Cancel". */
   cancelLabel?: string;
+  /**
+   * Collects a reason with the confirmation (why a request is being rejected).
+   * The trimmed text reaches the action's `onSelect` as `options.reason`, and
+   * with `required` the confirm button stays disabled while it is blank.
+   */
+  reason?: ConfirmReasonOptions;
+};
+
+/** What the confirmation collected, passed to an action's `onSelect` as its second argument. */
+export type DataTableSelectionRunOptions = {
+  reason?: string;
 };
 
 /**
@@ -585,7 +622,10 @@ export type DataTableSelectionMenuContext<
   run: (task: {
     pendingLabel?: ReactNode;
     confirm?: boolean | DataTableSelectionConfirm<T>;
-    onSelect: (context: DataTableSelectionContext<T>) => void | Promise<void>;
+    onSelect: (
+      context: DataTableSelectionContext<T>,
+      options?: DataTableSelectionRunOptions,
+    ) => void | Promise<void>;
   }) => void;
 };
 
@@ -598,7 +638,10 @@ export type DataTableSelectionAction<
    * settles: the slow half of a bulk call is also the half that can be fired
    * twice, and the rows it is rewriting are already under the reader's cursor.
    */
-  onSelect: (context: DataTableSelectionContext<T>) => void | Promise<void>;
+  onSelect: (
+    context: DataTableSelectionContext<T>,
+    options?: DataTableSelectionRunOptions,
+  ) => void | Promise<void>;
   /**
    * Nested actions. As in the preferences menu, a parent that has them is a
    * submenu trigger and its own `onSelect` never runs. Inline, the parent is a
@@ -653,6 +696,36 @@ export type DataTableFooterContext = {
   /** Rows handed to the table before filtering. */
   totalRowCount: number;
   loading: boolean;
+};
+
+/** Passed to a `summaryRow` cell function. */
+export type DataTableSummaryContext<
+  T extends Record<string, unknown> = Record<string, unknown>,
+> = {
+  /** Rows left after filtering, in display order — what the table is showing. */
+  rows: T[];
+  column: DataTableColumn<T>;
+};
+
+/**
+ * A totals row whose cells line up with the columns. Unlike `footer`, which is
+ * one free-form strip below the table, each cell sits under its own column and
+ * shares its alignment, so a column of figures and its total read as one.
+ */
+export type DataTableSummaryRow<
+  T extends Record<string, unknown> = Record<string, unknown>,
+> = {
+  /** Shown in the first visible column when `cells` has nothing for it. */
+  label?: ReactNode;
+  /**
+   * Cell content by column key: a node, or a function of the filtered rows.
+   * A column with no entry (or a hidden one) renders an empty cell. A key that
+   * names no column at all is an error.
+   */
+  cells: Record<
+    string,
+    ReactNode | ((context: DataTableSummaryContext<T>) => ReactNode)
+  >;
 };
 
 type DataTableInnerProps<
@@ -818,8 +891,13 @@ type DataTableInnerProps<
    *      and the table cannot claim the row on its behalf.
    *   "toolbar" (the default) — the cluster rides in the filter bar's trailing
    *      slot beside the table menu, sharing the row with the filters.
+   *   false — the table renders no bulk cluster at all, so a host can mount a
+   *      single `SelectionActionBar` across several tables and act on their
+   *      combined selection. Selection itself (checkboxes, `rowSelection`,
+   *      the select-all-pages notice) is unaffected. Combining it with
+   *      `selectionActions` is an error: there would be nowhere to render them.
    */
-  selectionBar?: "takeover" | "toolbar";
+  selectionBar?: "takeover" | "toolbar" | false;
   /**
    * Extra classes for a row's `<tr>`, applied last so tailwind-merge lets the
    * caller override the built-in hover / selected backgrounds.
@@ -830,6 +908,12 @@ type DataTableInnerProps<
    * `pagination` is also set, this renders directly above the pager instead.
    */
   footer?: ReactNode | ((context: DataTableFooterContext) => ReactNode);
+  /**
+   * A column-aligned totals row, pinned to the bottom of the table's scroll
+   * area. Not rendered while there are no rows to total, nor in the card and
+   * list layouts (they have no columns to align to).
+   */
+  summaryRow?: DataTableSummaryRow<T>;
   /**
    * Splits the rendered rows into collapsible groups, each introduced by a
    * full-width header row. Grouping presents what is already on screen: it
@@ -942,10 +1026,12 @@ export type DataTableProps<
   T extends Record<string, unknown> = Record<string, unknown>,
 > = Omit<DataTableInnerProps<T>, "themeMenuValue"> & {
   /**
-   * Initial / controlled theme value for the column-menu Theme section.
-   * When `onThemeChange` is omitted, the DataTable manages this internally
-   * (seeded from `theme`) and applies `data-theme` to its root so the table
-   * reflects the choice without requiring an enclosing `<ThemeProvider>`.
+   * Theme painted on the table root and shown in the column-menu Theme
+   * section. Omit it to follow the enclosing `<ThemeProvider>` (the table
+   * re-themes when the app toggles; with no provider it follows the OS).
+   * When given, the prop is the source of truth and is read on every render,
+   * so a changed value re-themes the table. With `onThemeChange` omitted, a
+   * pick from the table's own theme menu applies until the prop changes.
    */
   theme?: Theme;
   /**
@@ -1047,6 +1133,7 @@ function DataTableInner<T extends Record<string, unknown>>({
   selectionBar: selectionBarPlacement = "toolbar",
   getRowClassName,
   footer,
+  summaryRow,
   grouping,
   groupingModes,
   groupingMode,
@@ -1323,6 +1410,13 @@ function DataTableInner<T extends Record<string, unknown>>({
       ),
     [columns, timestampFormats],
   );
+  for (const key of Object.keys(summaryRow?.cells ?? {})) {
+    if (!effectiveColumns.some((column) => column.key === key)) {
+      throw new Error(
+        `DataTable summaryRow has a cell for "${key}" but no column has that key`,
+      );
+    }
+  }
   const activeGroupingModeValue =
     groupingMode ??
     localGroupingMode ??
@@ -2103,8 +2197,14 @@ function DataTableInner<T extends Record<string, unknown>>({
     !!selectionContext &&
     !!descriptorSelectionActions;
 
+  if (selectionBarPlacement === false && selectionActions !== undefined) {
+    throw new Error(
+      "DataTable: selectionBar={false} renders no bulk cluster, so it cannot be combined with selectionActions; mount a SelectionActionBar in the host instead",
+    );
+  }
+
   const selectionCluster =
-    selectionContext && descriptorSelectionActions ? (
+    selectionBarPlacement === false ? null : selectionContext && descriptorSelectionActions ? (
       <SelectionActionBar
         actions={descriptorSelectionActions}
         context={selectionContext}
@@ -2862,7 +2962,7 @@ function DataTableInner<T extends Record<string, unknown>>({
                   </tr>
                 </thead>
               ) : (
-              <thead className="sticky top-0 z-10 bg-muted shadow-[0_1px_0_0_var(--tw-shadow-color)] shadow-border">
+              <thead className="sticky top-0 z-10 bg-table-header shadow-[0_1px_0_0_var(--tw-shadow-color)] shadow-border">
                 <tr
                   ref={headRowRef}
                   className="border-b border-border text-xs text-muted-foreground"
@@ -3332,6 +3432,15 @@ function DataTableInner<T extends Record<string, unknown>>({
                   </tr>
                 )}
               </tbody>
+              {summaryRow && error == null && !renderCard && !listMode && sorted.length > 0 && (
+                <DataTableSummaryFooter
+                  summaryRow={summaryRow}
+                  columns={visibleColumns}
+                  rows={sorted.map((record) => record.row)}
+                  selection={!!rowSelection}
+                  columnWidths={columnWidths}
+                />
+              )}
             </table>
           </div>
           {!renderCard && !listMode && <DataTableOverflowCue scroll={scrollElement} />}
@@ -4173,6 +4282,54 @@ function ColumnVisibilityMenu<T extends Record<string, unknown>>({
   );
 }
 
+function DataTableSummaryFooter<T extends Record<string, unknown>>({
+  summaryRow,
+  columns,
+  rows,
+  selection,
+  columnWidths,
+}: {
+  summaryRow: DataTableSummaryRow<T>;
+  columns: DataTableColumn<T>[];
+  rows: T[];
+  selection: boolean;
+  columnWidths: Record<string, number>;
+}) {
+  return (
+    <tfoot
+      data-testid="data-table-summary-row"
+      className="sticky bottom-0 z-10 border-t border-border bg-muted font-medium shadow-[0_-1px_0_0_var(--tw-shadow-color)] shadow-border"
+    >
+      <tr>
+        {selection ? <td className={DATA_TABLE_CELL_DENSITY_CLASS} /> : null}
+        {columns.map((column, index) => {
+          const cell =
+            column.key in summaryRow.cells
+              ? summaryRow.cells[column.key]
+              : index === 0
+                ? summaryRow.label
+                : undefined;
+          return (
+            <td
+              key={column.key}
+              className={cn(
+                DATA_TABLE_CELL_DENSITY_CLASS,
+                alignmentClass(column.align),
+                column.cellClassName,
+              )}
+              style={cellSizingStyle(column, columnWidths[column.key])}
+            >
+              <CellContent column={column}>
+                {typeof cell === "function" ? cell({ rows, column }) : cell}
+              </CellContent>
+            </td>
+          );
+        })}
+      </tr>
+    </tfoot>
+  );
+}
+
 function CellContent<T extends Record<string, unknown>>({
   column,
   children,
@@ -4461,6 +4618,46 @@ function applyKindDefaults<T extends Record<string, unknown>>(
           return status ?? "";
         }),
       sortValue: column.sortValue ?? ((value, row) => map(value, row) ?? ""),
+    };
+  }
+
+  if (column.kind === "amount") {
+    const opts = column.amount;
+    if (!opts) {
+      throw new Error(
+        `DataTable column "${column.key}" has kind "amount" but no \`amount\` options; \`amount.format\` is required`,
+      );
+    }
+    return {
+      ...column,
+      align: column.align ?? "right",
+      render:
+        column.render ??
+        ((value, row) => {
+          if (value != null && typeof value !== "number" && typeof value !== "string") {
+            throw new Error(
+              `DataTable column "${column.key}" has kind "amount" but a row holds ${typeof value}; expected a number, a decimal string, null or undefined`,
+            );
+          }
+          const currency =
+            typeof opts.currency === "function"
+              ? opts.currency(row)
+              : opts.currency;
+          return (
+            <Money
+              value={value}
+              format={opts.format}
+              {...(opts.sign ? { sign: opts.sign } : {})}
+              {...(currency !== undefined ? { currency } : {})}
+              {...(opts.placeholder !== undefined
+                ? { placeholder: opts.placeholder }
+                : {})}
+            />
+          );
+        }),
+      sortValue:
+        column.sortValue ??
+        ((value) => (value == null ? null : Number(value))),
     };
   }
 
@@ -4818,7 +5015,9 @@ function inferNumericStep(values: number[]) {
 }
 
 function alignmentClass(align?: DataTableColumn["align"]) {
-  if (align === "right") return "text-right";
+  // Right-aligned columns hold figures, and figures only line up in
+  // tabular-nums.
+  if (align === "right") return "text-right tabular-nums";
   if (align === "center") return "text-center";
   return "text-left";
 }
@@ -4934,11 +5133,14 @@ function charWidthFor<T extends Record<string, unknown>>(
 function cellContentClassName<T extends Record<string, unknown>>(
   column: DataTableColumn<T>,
 ): TdHTMLAttributes<HTMLTableCellElement>["className"] {
+  // An amount is never clipped to an ellipsis: a truncated figure reads as a
+  // different, smaller number.
+  if (column.kind === "amount") return "w-full min-w-0 whitespace-nowrap";
   return cn("w-full min-w-0 truncate", column.shrink && "whitespace-nowrap");
 }
 
 export function DataTable<T extends Record<string, unknown>>({
-  theme: themeProp = "system",
+  theme: themeProp,
   onThemeChange,
   showThemeControl = false,
   showFullscreenControl = false,
@@ -4949,12 +5151,23 @@ export function DataTable<T extends Record<string, unknown>>({
   scrollContainerRef,
   ...inner
 }: DataTableProps<T>) {
+  const providerTheme = useOptionalTheme();
   const themeControlled = onThemeChange !== undefined;
-  const [internalTheme, setInternalTheme] = useState<Theme>(themeProp);
-  const themeValue = themeControlled ? themeProp : internalTheme;
+  // A pick from the table's own theme menu while uncontrolled. It is remembered
+  // against the `theme` prop it was made under, so a changed prop (or a
+  // provider toggle when there is no prop) is never shadowed by a stale pick.
+  const [menuPick, setMenuPick] = useState<{
+    base: Theme | undefined;
+    value: Theme;
+  } | null>(null);
+  const themeValue: Theme | undefined =
+    !themeControlled && menuPick && menuPick.base === themeProp
+      ? menuPick.value
+      : themeProp;
   const resolvedTheme = useResolvedTheme(themeValue);
+  const themeMenuValue: Theme = themeValue ?? providerTheme?.theme ?? "system";
   const handleThemeChange = (next: Theme) => {
-    if (!themeControlled) setInternalTheme(next);
+    if (!themeControlled) setMenuPick({ base: themeProp, value: next });
     onThemeChange?.(next);
   };
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
@@ -4989,7 +5202,7 @@ export function DataTable<T extends Record<string, unknown>>({
         {...(mergedFilterBarProps
           ? { filterBarProps: mergedFilterBarProps }
           : {})}
-        themeMenuValue={themeValue}
+        themeMenuValue={themeMenuValue}
         showThemeControl={showThemeControl}
         onThemeChange={handleThemeChange}
       />

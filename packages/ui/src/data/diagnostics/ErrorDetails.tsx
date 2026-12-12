@@ -259,7 +259,7 @@ export function PrettyStackTrace({ stacktrace }: { stacktrace: string }) {
   const parsed = parseDiagnosticsStackTrace(stacktrace);
   if (parsed.frames.length === 0) {
     return (
-      <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-slate-950 p-3 font-mono text-xs leading-5 text-slate-200">
+      <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs leading-5 text-foreground">
         {stacktrace}
       </pre>
     );
@@ -269,12 +269,12 @@ export function PrettyStackTrace({ stacktrace }: { stacktrace: string }) {
     <div className="max-h-96 min-h-40 overflow-auto rounded-md border border-border bg-background p-2">
       <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
         <div className="flex items-center gap-1.5">
-          <span className="rounded-full bg-red-100 px-2 py-0.5 text-red-700">error</span>
+          <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-destructive">error</span>
           <span>{parsed.frames.length} frames</span>
         </div>
       </div>
       {parsed.headline && (
-        <div className="mb-2 rounded-md bg-red-50 px-2 py-1.5 font-mono text-[11px] leading-4 text-red-700">
+        <div className="mb-2 rounded-md bg-destructive/5 px-2 py-1.5 font-mono text-[11px] leading-4 text-destructive">
           {parsed.headline}
         </div>
       )}

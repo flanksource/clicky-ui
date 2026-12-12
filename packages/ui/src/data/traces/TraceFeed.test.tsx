@@ -71,7 +71,7 @@ describe("TraceFeed", () => {
       { runId: "example", kind: "tocks", stream: "clock", seq: 2, timestamp: null, summary: "tock", record: { label: "clock tock" } },
     ];
     render(<TraceFeed kinds={["ticks", "tocks", "idle"]} loadPage={async () => ({ rows, nextCursor: "" })} />);
-    expect((await screen.findAllByRole("tab")).map(tab => tab.textContent)).toEqual(["Event stream", "ticks1", "tocks1", "idle", "Raw stream"]);
+    await vi.waitFor(() => expect(screen.getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Event stream", "ticks1", "tocks1", "idle", "Raw stream"]));
     fireEvent.click(screen.getByRole("tab", { name: "tocks 1" }));
     expect(await screen.findByText("clock tock")).toBeInTheDocument();
     expect(screen.queryByText("clock tick")).not.toBeInTheDocument();

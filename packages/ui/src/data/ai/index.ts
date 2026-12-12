@@ -405,6 +405,7 @@ export {
   parseContextPrefix,
   makeContextId,
   type ChatContextItem,
+  type ContextTone,
   type ContextTypeConfig,
   type ContextTypeStyle,
 } from "./context";

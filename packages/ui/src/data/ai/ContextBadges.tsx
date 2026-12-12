@@ -4,11 +4,19 @@ import { Icon } from "../Icon";
 import { Markdown } from "../Markdown";
 import { Modal } from "../../overlay/Modal";
 import { UiClose, UiEye } from "../../icons";
-import type { ChatContextItem, ContextTypeConfig, ContextTypeStyle } from "./context";
+import type { ChatContextItem, ContextTone, ContextTypeConfig, ContextTypeStyle } from "./context";
 
-const DEFAULT_STYLE: ContextTypeStyle = {
-  className: "text-muted-foreground bg-muted",
+// Tones read the --clicky-* semantic ramps, which flip in dark mode, so a toned
+// badge needs no `dark:` variants and follows a host that re-themes the ramps.
+const TONE_CLASS: Record<ContextTone, string> = {
+  info: "border-[var(--clicky-info-200)] bg-[var(--clicky-info-50)] text-[var(--clicky-info-700)]",
+  success: "border-[var(--clicky-success-200)] bg-[var(--clicky-success-50)] text-[var(--clicky-success-700)]",
+  warning: "border-[var(--clicky-warning-200)] bg-[var(--clicky-warning-50)] text-[var(--clicky-warning-700)]",
+  danger: "border-[var(--clicky-error-200)] bg-[var(--clicky-error-50)] text-[var(--clicky-error-700)]",
+  neutral: "text-muted-foreground bg-muted",
 };
+
+const DEFAULT_STYLE: ContextTypeStyle = { tone: "neutral" };
 
 function styleFor(type: string, config?: ContextTypeConfig): ContextTypeStyle {
   return config?.[type] ?? DEFAULT_STYLE;
@@ -58,6 +66,7 @@ export function ContextBadges({ items, onRemove, typeConfig, className }: Contex
             className={cn(
               "inline-flex items-center gap-1.5 rounded-lg border",
               readonly ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-1 text-xs",
+              style.tone && TONE_CLASS[style.tone],
               style.className,
             )}
           >

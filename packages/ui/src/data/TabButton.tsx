@@ -22,6 +22,14 @@ export type TabButtonProps = {
   variant?: TabButtonVariant;
   /** Classes applied to the button. */
   className?: string;
+  /** Really disables the button: unfocusable, unclickable and announced as disabled. */
+  disabled?: boolean;
+  /** DOM id, so a tabpanel can name it through `aria-labelledby`. */
+  id?: string;
+  /** Id of the tabpanel this tab controls. */
+  controls?: string;
+  /** Roving tabindex: 0 for the one tab in the tab order, -1 for the rest. Left to the browser when omitted. */
+  tabIndex?: number;
 };
 
 const variantClasses: Record<TabButtonVariant, { base: string; active: string; inactive: string }> =
@@ -47,6 +55,10 @@ export function TabButton({
   countColor = "bg-muted-foreground",
   variant = "pill",
   className,
+  disabled,
+  id,
+  controls,
+  tabIndex,
 }: TabButtonProps) {
   const v = variantClasses[variant];
   return (
@@ -55,8 +67,12 @@ export function TabButton({
       role="tab"
       aria-selected={active}
       onClick={onClick}
+      {...(disabled ? { disabled: true } : {})}
+      {...(id !== undefined ? { id } : {})}
+      {...(controls !== undefined ? { "aria-controls": controls } : {})}
+      {...(tabIndex !== undefined ? { tabIndex } : {})}
       className={cn(
-        "inline-flex items-center gap-1.5 px-density-3 py-density-1.5 text-sm transition-colors",
+        "inline-flex items-center gap-1.5 px-density-3 py-density-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50",
         v.base,
         active ? v.active : v.inactive,
         className,

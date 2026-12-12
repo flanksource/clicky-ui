@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../../components/button";
 import { UiDiff, UiEye, UiFileCode, UiLock } from "../../../icons";
+import { useUnsavedChangesGuard } from "../../../hooks/use-unsaved-changes-guard";
 import { cn } from "../../../lib/utils";
 import { Tabs, type TabItem } from "../../../layout/Tabs";
 import { Modal } from "../../../overlay/Modal";
@@ -169,14 +170,7 @@ export function PromptPage({
     };
   }, [layerKey, reloadToken]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const guard = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    window.addEventListener("beforeunload", guard);
-    return () => window.removeEventListener("beforeunload", guard);
-  }, [dirty]);
+  useUnsavedChangesGuard(dirty);
 
   const reload = () => setReloadToken((token) => token + 1);
 
