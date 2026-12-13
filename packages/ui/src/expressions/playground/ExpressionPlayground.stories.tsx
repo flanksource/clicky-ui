@@ -73,7 +73,7 @@ const breakdownTab: PlaygroundTab = {
 const meta = {
   title: "Expressions/ExpressionPlayground extension",
   component: ExpressionPlayground,
-  tags: ["autodocs"],
+  tags: ["autodocs", "browser"],
   parameters: {
     layout: "fullscreen",
     docs: {

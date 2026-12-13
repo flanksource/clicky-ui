@@ -66,6 +66,7 @@ const manyTabs = [
 ].map((label) => ({ id: label.toLowerCase(), label }));
 
 export const OverflowScrolls: Story = {
+  tags: ["browser"],
   parameters: {
     docs: { description: { story: "Nine tabs in a narrow column scroll horizontally; the selected tab is scrolled into view." } },
   },

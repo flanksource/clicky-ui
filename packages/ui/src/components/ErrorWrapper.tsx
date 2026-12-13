@@ -28,8 +28,8 @@ export type ErrorWrapperProps = {
    * it. A change that arrives together with the crash does not reset.
    */
   resetKeys?: readonly unknown[];
-  /** Called when `resetKeys` changed and the boundary is about to retry its children. */
-  onReset?: (change: { previous: readonly unknown[]; next: readonly unknown[] }) => void;
+  /** Called after `resetKeys` changed and the boundary retried its children. */
+  onReset?: (change: ResetChange) => void;
   /**
    * `"page"` (default) takes the whole viewport in a `<main>` landmark — for a
    * root boundary. `"inline"` fills the region it sits in with a `<section>`,
@@ -48,22 +48,41 @@ export type ErrorWrapperProps = {
   }) => ReactNode;
 };
 
+type ResetChange = { previous: readonly unknown[]; next: readonly unknown[] };
+
 type ErrorWrapperState = {
   error: Error | null;
   componentStack: string | null;
+  /** `resetKeys` as of the render that caught `error`. */
+  errorResetKeys: readonly unknown[] | null;
+  lastReset: ResetChange | null;
 };
+
+const CLEARED = { error: null, componentStack: null, errorResetKeys: null } as const;
+
+function sameKeys(previous: readonly unknown[], next: readonly unknown[]): boolean {
+  return previous.length === next.length && previous.every((key, index) => Object.is(key, next[index]));
+}
 
 export class ErrorWrapper extends Component<
   ErrorWrapperProps,
   ErrorWrapperState
 > {
-  override state: ErrorWrapperState = {
-    error: null,
-    componentStack: null,
-  };
+  override state: ErrorWrapperState = { ...CLEARED, lastReset: null };
 
   static getDerivedStateFromError(error: Error) {
     return { error };
+  }
+
+  static getDerivedStateFromProps(
+    props: ErrorWrapperProps,
+    state: ErrorWrapperState,
+  ): Partial<ErrorWrapperState> | null {
+    if (state.error === null) return null;
+    const next = props.resetKeys ?? [];
+    if (state.errorResetKeys === null) return { errorResetKeys: next };
+    if (sameKeys(state.errorResetKeys, next)) return null;
+    return { ...CLEARED, lastReset: { previous: state.errorResetKeys, next } };
   }
 
   override componentDidCatch(error: Error, errorInfo: ErrorInfo) {
@@ -71,13 +90,10 @@ export class ErrorWrapper extends Component<
     this.props.onError?.(error, errorInfo);
   }
 
-  override componentDidUpdate(prevProps: ErrorWrapperProps, prevState: ErrorWrapperState) {
-    if (this.state.error === null || prevState.error === null) return;
-    const previous = prevProps.resetKeys ?? [];
-    const next = this.props.resetKeys ?? [];
-    if (previous.length === next.length && previous.every((key, index) => Object.is(key, next[index]))) return;
-    this.props.onReset?.({ previous, next });
-    this.setState({ error: null, componentStack: null });
+  override componentDidUpdate(_prevProps: ErrorWrapperProps, prevState: ErrorWrapperState) {
+    if (this.state.lastReset !== null && this.state.lastReset !== prevState.lastReset) {
+      this.props.onReset?.(this.state.lastReset);
+    }
   }
 
   override render(): ReactElement {
@@ -90,7 +106,7 @@ export class ErrorWrapper extends Component<
               componentStack: this.state.componentStack,
               diagnostics: errorDiagnostics(this.state.error, this.state.componentStack),
               report: errorReport(this.state.error, this.state.componentStack),
-              reset: () => this.setState({ error: null, componentStack: null }),
+              reset: () => this.setState(CLEARED),
             })}
           </>
         );

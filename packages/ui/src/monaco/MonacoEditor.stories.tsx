@@ -133,7 +133,7 @@ function FloatingSuggestionsExample() {
 const meta = {
   title: "Monaco/MonacoEditor",
   component: MonacoEditor,
-  tags: ["autodocs"],
+  tags: ["autodocs", "browser"],
   parameters: {
     docs: {
       description: {

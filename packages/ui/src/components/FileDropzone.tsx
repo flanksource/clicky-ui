@@ -4,7 +4,6 @@ import {
   useState,
   type ChangeEvent,
   type DragEvent,
-  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { UiCheck, UiClose, UiUpload, UiWarningCircle } from "../icons";
@@ -147,27 +146,19 @@ export function FileDropzone<TResult = unknown>({
     event.target.value = "";
   }
 
-  function onDrop(event: DragEvent<HTMLDivElement>) {
+  function onDrop(event: DragEvent<HTMLButtonElement>) {
     event.preventDefault();
     setDragging(false);
     addFiles(Array.from(event.dataTransfer.files));
   }
 
-  function onZoneKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    inputRef.current?.click();
-  }
-
   return (
     <div data-slot="file-dropzone" className={cn("space-y-density-3", className)}>
-      <div
-        role="button"
-        tabIndex={disabled ? -1 : 0}
-        aria-disabled={disabled}
+      <button
+        type="button"
+        disabled={disabled}
         data-dragging={dragging}
-        onClick={() => !disabled && inputRef.current?.click()}
-        onKeyDown={onZoneKeyDown}
+        onClick={() => inputRef.current?.click()}
         onDragEnter={(event) => {
           event.preventDefault();
           if (!disabled) setDragging(true);
@@ -181,16 +172,16 @@ export function FileDropzone<TResult = unknown>({
         }}
         onDrop={onDrop}
         className={cn(
-          "flex cursor-pointer flex-col items-center gap-density-1 rounded-md border border-dashed border-input px-density-4 py-density-6 text-center text-sm text-muted-foreground transition-colors",
+          "flex w-full cursor-pointer flex-col items-center gap-density-1 rounded-md border border-dashed border-input px-density-4 py-density-6 text-center text-sm text-muted-foreground transition-colors",
           "hover:border-primary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           "data-[dragging=true]:border-primary data-[dragging=true]:bg-primary/5 data-[dragging=true]:text-foreground",
-          "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
+          "disabled:cursor-not-allowed disabled:opacity-50",
         )}
       >
         <UiUpload className="text-lg" aria-hidden />
         <span>{label}</span>
         {hint && <span className="text-xs">{hint}</span>}
-      </div>
+      </button>
       <input
         ref={inputRef}
         type="file"

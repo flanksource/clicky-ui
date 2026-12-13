@@ -6,7 +6,9 @@ import {
   useMemo,
   useRef,
   useState,
+  type RefObject,
 } from "react";
+import { useLatest } from "../hooks/use-latest";
 import { cn } from "../lib/utils";
 import type { FormSize } from "./json-schema-form-size";
 import { inputClass } from "./json-schema-form-utils";
@@ -101,6 +103,77 @@ function loadMdxEditorModule(): Promise<MdxEditorModule> {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+function MdxEditorFailureAlert({ failure }: { failure: MdxEditorFieldError }) {
+  return (
+    <div role="alert" className="mb-2 space-y-1 text-sm text-destructive">
+      <p>
+        {failure.kind === "load" ? "Rich text editor could not be loaded" : "Markdown could not be loaded"}:{" "}
+        {failure.message}
+        {failure.kind === "parse" && failure.line !== undefined && (
+          <span className="font-medium">
+            {" "}
+            (line {failure.line}
+            {failure.column !== undefined ? `, column ${failure.column}` : ""})
+          </span>
+        )}
+      </p>
+      {failure.kind === "parse" && failure.snippet && (
+        <pre className="overflow-x-auto rounded border border-border bg-background px-2 py-1 font-mono text-xs leading-relaxed text-foreground">
+          <code>{failure.snippet}</code>
+        </pre>
+      )}
+    </div>
+  );
+}
+
+/** The source textarea that stands in for the rich editor while it loads or after it failed. */
+function MdxEditorSource({
+  textareaRef,
+  id,
+  ariaLabel,
+  className,
+  value,
+  readonly,
+  placeholder,
+  failure,
+  onChange,
+  onRetry,
+}: {
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  id: string | undefined;
+  ariaLabel: string | undefined;
+  className: string;
+  value: string;
+  readonly: boolean;
+  placeholder: string | undefined;
+  failure: MdxEditorFieldError | null;
+  onChange: (next: string) => void;
+  onRetry: (kind: MdxEditorFieldError["kind"]) => void;
+}) {
+  return (
+    <>
+      {failure && <MdxEditorFailureAlert failure={failure} />}
+      <textarea
+        ref={textareaRef}
+        id={id}
+        data-jsf-input
+        rows={6}
+        aria-label={ariaLabel}
+        className={className}
+        value={value}
+        disabled={readonly}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {failure && (failure.kind === "load" || !readonly) && (
+        <Button type="button" variant="outline" size="sm" onClick={() => onRetry(failure.kind)}>
+          Retry rich text
+        </Button>
+      )}
+    </>
+  );
+}
+
 export const MdxEditorField = forwardRef<MdxEditorHandle, MdxEditorFieldProps>(function MdxEditorField(
   {
     id,
@@ -131,8 +204,7 @@ export const MdxEditorField = forwardRef<MdxEditorHandle, MdxEditorFieldProps>(f
   const editorRef = useRef<MdxEditorMethods>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastValueRef = useRef(value);
-  const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
+  const onErrorRef = useLatest(onError);
   const readonly = readOnly || disabled;
 
   useEffect(() => {
@@ -151,7 +223,7 @@ export const MdxEditorField = forwardRef<MdxEditorHandle, MdxEditorFieldProps>(f
     return () => {
       cancelled = true;
     };
-  }, [loadAttempt]);
+  }, [loadAttempt, onErrorRef]);
 
   useEffect(() => {
     if (!mdx || value === lastValueRef.current) return;
@@ -197,45 +269,26 @@ export const MdxEditorField = forwardRef<MdxEditorHandle, MdxEditorFieldProps>(f
       setFailure(parseError);
       onErrorRef.current?.(parseError);
     });
-  }, []);
+  }, [onErrorRef]);
 
   const plugins = useMemo(
     () => (mdx ? [...createMdxEditorPlugins(mdx, pluginOptions), createMarkdownErrorPlugin(mdx, reportError)] : []),
     [mdx, pluginOptions, reportError],
   );
 
+  const clearableGroup = {
+    clearable: clearable === true && !readonly && value !== "",
+    ...(onClear ? { onClear } : {}),
+    ...(clearLabel ? { clearLabel } : {}),
+  };
+
   if (!mdx || failure) {
-    const fallbackAriaLabel =
-      ariaLabel ??
-      (failure ? "Markdown source" : id ? undefined : "Markdown");
     return (
-      <ClearableFieldGroup clearable={clearable === true && !readonly && value !== ""} {...(onClear ? { onClear } : {})} {...(clearLabel ? { clearLabel } : {})}>
-        {failure && (
-          <div role="alert" className="mb-2 space-y-1 text-sm text-destructive">
-            <p>
-              {failure.kind === "load" ? "Rich text editor could not be loaded" : "Markdown could not be loaded"}:{" "}
-              {failure.message}
-              {failure.kind === "parse" && failure.line !== undefined && (
-                <span className="font-medium">
-                  {" "}
-                  (line {failure.line}
-                  {failure.column !== undefined ? `, column ${failure.column}` : ""})
-                </span>
-              )}
-            </p>
-            {failure.kind === "parse" && failure.snippet && (
-              <pre className="overflow-x-auto rounded border border-border bg-background px-2 py-1 font-mono text-xs leading-relaxed text-foreground">
-                <code>{failure.snippet}</code>
-              </pre>
-            )}
-          </div>
-        )}
-        <textarea
-          ref={textareaRef}
+      <ClearableFieldGroup {...clearableGroup}>
+        <MdxEditorSource
+          textareaRef={textareaRef}
           id={id}
-          data-jsf-input
-          rows={6}
-          aria-label={fallbackAriaLabel}
+          ariaLabel={ariaLabel ?? (failure ? "Markdown source" : id ? undefined : "Markdown")}
           className={cn(
             inputClass(size),
             "h-auto resize-y font-mono",
@@ -243,25 +296,15 @@ export const MdxEditorField = forwardRef<MdxEditorHandle, MdxEditorFieldProps>(f
             textareaClassName,
           )}
           value={value}
-          disabled={readonly}
-          placeholder={
-            typeof placeholder === "string" ? placeholder : undefined
-          }
-          onChange={(event) => commit(event.target.value)}
+          readonly={readonly}
+          placeholder={typeof placeholder === "string" ? placeholder : undefined}
+          failure={failure}
+          onChange={commit}
+          onRetry={(kind) => {
+            setFailure(null);
+            if (kind === "load") setLoadAttempt((attempt) => attempt + 1);
+          }}
         />
-        {failure && (failure.kind === "load" || !readonly) && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setFailure(null);
-              if (failure.kind === "load") setLoadAttempt((attempt) => attempt + 1);
-            }}
-          >
-            Retry rich text
-          </Button>
-        )}
       </ClearableFieldGroup>
     );
   }
@@ -289,7 +332,7 @@ export const MdxEditorField = forwardRef<MdxEditorHandle, MdxEditorFieldProps>(f
     />
   );
   return (
-    <ClearableFieldGroup clearable={clearable === true && !readonly && value !== ""} {...(onClear ? { onClear } : {})} {...(clearLabel ? { clearLabel } : {})}>
+    <ClearableFieldGroup {...clearableGroup}>
       <div
         id={id}
         data-jsf-input

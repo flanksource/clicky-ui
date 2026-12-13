@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Button } from "../components/button";
 import { InputField } from "../components/InputField";
 import { Callout } from "../data/Callout";
@@ -68,10 +68,12 @@ export function ConfirmDialog({
   error,
 }: ConfirmDialogProps) {
   const [reasonText, setReasonText] = useState("");
+  const [wasOpen, setWasOpen] = useState(open);
   const reasonId = useId();
-  useEffect(() => {
+  if (wasOpen !== open) {
+    setWasOpen(open);
     if (!open) setReasonText("");
-  }, [open]);
+  }
   const reasonMissing = Boolean(reason?.required) && reasonText.trim() === "";
 
   return (

@@ -84,7 +84,8 @@ export const AmountColumns: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("($4,300.50)")).toBeVisible();
-    await expect(canvas.getByText("$800.00")).toBeVisible();
+    const prepaid = within(canvas.getByText("Prepaid expenses").closest("tr")!);
+    await expect(prepaid.getAllByText("$800.00")).toHaveLength(2);
   },
 };
 
