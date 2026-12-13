@@ -455,6 +455,23 @@ describe("SessionInspector collection items with src", () => {
     expect(screen.queryByText("attempt two follow-up")).not.toBeInTheDocument();
   });
 
+  it.each(["session_access_revoked", "session_stream_reset"])("clears only the affected selected transcript on %s", async (code) => {
+    stubSessionFetch({
+      [`${attempt2Src}?tail=100`]: [
+        () => jsonResponse(remoteSession({ id: "attempt-2", messages: [textMessage("a2", "private answer")] })),
+        () => jsonResponse({ error: "reload forbidden" }, 403),
+      ],
+    });
+    renderWithFakeStream(<SessionInspector session={collection} selectedSessionIds={["attempt-1", "attempt-2"]} />);
+    await expectText("private answer");
+    act(() => lastEventSource().emit("error", { code, error: "access changed" }));
+    expect(screen.queryByText("private answer")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Select session content/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(code === "session_stream_reset" ? "reload forbidden" : "access changed");
+    await expectText("attempt one answer");
+    expect(screen.queryByText("private answer")).not.toBeInTheDocument();
+  });
+
   it("loads and follows a current item that only carries src", async () => {
     const currentSrc = "/api/captain/sessions/attempt-3";
     stubSessionFetch({

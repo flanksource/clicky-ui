@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
+import { createElement, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EventSourceProvider } from "./event-source-provider";
 import type { EventSourceLike } from "./event-source";
@@ -63,12 +63,12 @@ it("arms registry requests only when a debug console is capturing", async () => 
 });
 
 function wrapper({ children }: { children: ReactNode }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const factory = (url: string) => {
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  const [factory] = useState(() => (url: string) => {
     const source = new FakeSource(url);
     opened.push(source);
     return source as unknown as EventSourceLike;
-  };
+  });
   return createElement(QueryClientProvider, { client }, createElement(EventSourceProvider, { value: factory }, children));
 }
 
@@ -86,6 +86,21 @@ it("lists rows with their exact total and subscribes from the rows' cursor", asy
   await waitFor(() => expect(result.current.data).toEqual({ rows: [open], total: 7, cursor: "c-41" }));
   expect(requested).toEqual(["/api/cache-data/todos?status=eq.open"]);
   await waitFor(() => expect(opened.map(source => source.url)).toEqual(["/api/cache-data/todos/changes?after=c-41"]));
+});
+
+it("invalidates rows for a recorded event even if following pauses before the debounce expires", async () => {
+  responses.push({ rows: [open], total: 1, cursor: "c-1" }, { rows: [done], total: 1, cursor: "c-2" });
+  const { result, rerender } = renderHook(
+    (follow) => useCacheResource<Row>({ base: "/api/cache-data", resource: "todos", follow }),
+    { wrapper, initialProps: true },
+  );
+  await waitFor(() => expect(opened).toHaveLength(1));
+  act(() => opened[0].dispatchEvent(new MessageEvent("updated", { data: '{"key":"org/1"}', lastEventId: "c-2" })));
+  rerender(false);
+  rerender(true);
+  expect(opened[1]?.url).toBe("/api/cache-data/todos/changes?after=c-2");
+  await act(() => vi.advanceTimersByTimeAsync(150));
+  expect(result.current.data?.rows).toEqual([done]);
 });
 
 it("refetches once for a burst of changes and keeps the feed open", async () => {

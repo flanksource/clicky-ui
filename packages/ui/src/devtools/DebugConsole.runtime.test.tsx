@@ -4,10 +4,13 @@ import { registerDebugRuntime } from "../data/debugRuntime";
 import { DebugConsole } from "./DebugConsole";
 import { DebugStore } from "./debugStore";
 import { DebugClient } from "./debugClient";
+import { EntityConsole } from "./EntityConsole";
+import { RuntimeIndicatorBadge } from "./RuntimeIndicatorBadge";
+import { renderWithFakeStream } from "../test/fake-session-stream.test-utils";
 
 const dispose: Array<() => void> = [];
 const state = { getSnapshot: () => ({ status: "ready", error: null }), subscribe: () => () => {} };
-afterEach(() => { for (const release of dispose.splice(0)) release(); });
+afterEach(() => act(() => { for (const release of dispose.splice(0)) release(); }));
 
 it("shows independently registered Facet and Clicky runtimes and removes disposed frames", () => {
   dispose.push(registerDebugRuntime({ id: "facet", label: "Report.tsx", state, content: <p>Facet requests</p>, clear: vi.fn() }));
@@ -20,6 +23,13 @@ it("shows independently registered Facet and Clicky runtimes and removes dispose
   act(release);
   expect(screen.getByText("Facet requests")).toBeInTheDocument();
   expect(screen.queryByText("Clicky requests")).not.toBeInTheDocument();
+});
+
+it("opens registered diagnostics from the runtime badge in the entity console", () => {
+  dispose.push(registerDebugRuntime({ id: "report", label: "Report.tsx", state, content: <p>Report requests</p>, clear: vi.fn() }));
+  renderWithFakeStream(<><RuntimeIndicatorBadge /><EntityConsole /></>);
+  fireEvent.click(screen.getByRole("button", { name: /Open runtime diagnostics/ }));
+  expect(screen.getByText("Report requests")).toBeInTheDocument();
 });
 
 it("clears runtime diagnostics with the other console captures", () => {

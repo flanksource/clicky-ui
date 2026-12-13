@@ -23,9 +23,13 @@ export function TimingBar({ header, elapsed, feed = false }: { header: string | 
   const phases = metrics.filter((m) => m.name !== "total");
   const sum = phases.reduce((n, m) => n + m.duration, 0);
   if (sum < total) phases.push({ name: "other", duration: total - sum, counters: {} });
+  const occurrences = new Map<string, number>();
   const parts = phases.map((metric) => {
+    const phase = JSON.stringify([metric.name, metric.description]);
+    const occurrence = (occurrences.get(phase) ?? 0) + 1;
+    occurrences.set(phase, occurrence);
     const [name, color] = styles[metric.name] ?? [serverTimingMetricLabel(metric), "bg-violet-500"];
-    return { name, color, ms: metric.duration, counters: serverTimingCounterSummary(metric) };
+    return { key: `${phase}:${occurrence}`, name, color, ms: metric.duration, counters: serverTimingCounterSummary(metric) };
   });
   const scale = Math.max(total, sum);
   const label = [formatLatency(total), ...parts.map((p) => p.name + " " + formatLatency(p.ms))].join(" · ");
@@ -37,8 +41,8 @@ export function TimingBar({ header, elapsed, feed = false }: { header: string | 
       trigger={
         <span role="img" aria-label={label} tabIndex={0} className="flex w-52 items-center gap-2 text-xs tabular-nums">
           <span className="flex h-2 flex-1 overflow-hidden rounded-full bg-muted">
-            {parts.map((part, i) => (
-              <span key={i} className={part.color} style={{ width: (scale ? (100 * part.ms) / scale : 0) + "%" }} />
+            {parts.map((part) => (
+              <span key={part.key} className={part.color} style={{ width: (scale ? (100 * part.ms) / scale : 0) + "%" }} />
             ))}
           </span>
           <span>{formatLatency(total)}</span>
@@ -50,8 +54,8 @@ export function TimingBar({ header, elapsed, feed = false }: { header: string | 
           <span>{feed ? "Feed delivery" : "Server timing"}</span>
           {formatLatency(total)}
         </div>
-        {parts.map((part, i) => (
-          <div key={i} className="flex items-center gap-2">
+        {parts.map((part) => (
+          <div key={part.key} className="flex items-center gap-2">
             <span className={"size-2 rounded-sm " + part.color} />
             <span className="flex-1">
               {part.name} {part.counters}

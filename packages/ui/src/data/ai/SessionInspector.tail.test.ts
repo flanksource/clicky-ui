@@ -55,6 +55,62 @@ function deferred() {
 }
 
 describe("tailing a live session", () => {
+  it("applies refreshed facets without rolling back a newer terminal frame", async () => {
+    const pending = deferred();
+    stubSessionFetch({ [TAIL]: [() => jsonResponse(remoteSession()), () => pending.promise] });
+    const { handle, latest } = tail();
+    await handle.loaded;
+    const stream = lastEventSource();
+    stream.emit("state", { ...RUNNING, revision: 1 }, "c1");
+    stream.emit("state", { ...RUNNING, revision: 2, facets: "f2" }, "c2");
+    stream.emit("state", { revision: 3, facets: "f2", lifecycleStatus: "succeeded", activityState: "idle" }, "c3");
+    pending.resolve(jsonResponse(remoteSession({ revision: 2, activityState: "active", plan: { content: "Approved" } })));
+
+    await vi.waitFor(() => expect(latest().session?.plan?.content).toBe("Approved"));
+    expect(latest().session).toMatchObject({ revision: 3, lifecycleStatus: "succeeded", activityState: "idle" });
+    expect(stream.closed).toBe(true);
+  });
+
+  it("ignores an obsolete refresh failure after a reset opens the replacement stream", async () => {
+    const pending = deferred();
+    stubSessionFetch({ [TAIL]: [
+      () => jsonResponse(remoteSession()),
+      () => pending.promise,
+      () => jsonResponse(remoteSession({ revision: 3 })),
+    ] });
+    const { handle, latest } = tail();
+    await handle.loaded;
+    const stream = lastEventSource();
+    stream.emit("state", { ...RUNNING, revision: 2 });
+    stream.emit("error", { code: "session_stream_reset" });
+    await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(2));
+    pending.resolve(jsonResponse({ error: "obsolete" }, 503));
+    await new Promise((settle) => setTimeout(settle, 0));
+    expect(latest().error).toBeUndefined();
+    expect(lastEventSource().closed).toBe(false);
+  });
+
+  it("reports the current reset failure without restoring the transcript", async () => {
+    stubSessionFetch({ [TAIL]: [() => jsonResponse(remoteSession()), () => jsonResponse({ error: "reset failed" }, 503)] });
+    const { handle, latest } = tail();
+    await handle.loaded;
+    lastEventSource().emit("error", { code: "session_stream_reset" });
+    await vi.waitFor(() => expect(latest().error).toContain("reset failed"));
+    expect(latest().session).toBeUndefined();
+  });
+
+  it.each([true, false])("follows a terminal reset snapshot only when forced (%s)", async (forced) => {
+    stubSessionFetch({ [TAIL]: [
+      () => jsonResponse(remoteSession()),
+      () => jsonResponse(remoteSession({ lifecycleStatus: "completed" })),
+    ] });
+    const { handle, latest } = tail(forced ? { follow: true } : {});
+    await handle.loaded;
+    lastEventSource().emit("error", { code: "session_stream_reset" });
+    await vi.waitFor(() => expect(latest().session?.lifecycleStatus).toBe("completed"));
+    expect(FakeEventSource.instances).toHaveLength(forced ? 2 : 1);
+  });
+
   it("appends entries in arrival order after the fetched transcript, updating a known id in place", async () => {
     stubSessionFetch({ [TAIL]: [() => jsonResponse(remoteSession({ messages: [textMessage("m1", "question")] }))] });
     const { handle, transcript } = tail();

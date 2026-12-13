@@ -17,6 +17,7 @@ import {
   type RemoteSessionHandle,
 } from "./SessionInspector.remote";
 import { useEventSourceFactory } from "../../hooks/event-source";
+import { useLatest } from "../../hooks/use-latest";
 import type { UnifiedSessionInput } from "./SessionViewer.unified";
 
 export interface SessionHierarchyState {
@@ -55,6 +56,13 @@ export function useSessionHierarchy(
   }: SessionHierarchyOptions = {}
 ): SessionHierarchyState {
   validateSessionCollection(collection);
+  const items = useMemo(() => new Map(collection.sessions.map((item) => [item.id, item])), [collection.sessions]);
+  // Controlled selection changes must keep the loaded sessions and their streams.
+  const defaults = collection.defaultSelectedSessionIds?.length
+    ? collection.defaultSelectedSessionIds
+    : [collection.currentSessionId];
+  const identity = JSON.stringify([collection.id, collection.currentSessionId, selectedSessionIds ? null : defaults]);
+  const [previousIdentity, setPreviousIdentity] = useState(identity);
   const [loaded, setLoaded] = useState<Map<string, UnifiedSessionInput>>(
     new Map()
   );
@@ -66,11 +74,11 @@ export function useSessionHierarchy(
   const remotes = useRef(
     new Map<string, { src: string; handle: RemoteSessionHandle }>()
   );
-  const closeRemote = (id: string) => {
+  const closeRemote = useCallback((id: string) => {
     remotes.current.get(id)?.handle.close();
     remotes.current.delete(id);
-  };
-  const openRemote = (item: SessionCollectionItem, src: string) => {
+  }, []);
+  const openRemote = useCallback((item: SessionCollectionItem, src: string) => {
     const existing = remotes.current.get(item.id);
     if (existing?.src === src) return existing.handle.loaded;
     closeRemote(item.id);
@@ -78,8 +86,8 @@ export function useSessionHierarchy(
     const handle = openRemoteSession(src, {
       ...(follow === undefined ? {} : { follow }),
       eventSourceFactory,
-      onChange: ({ session, error, loading: busy }) => {
-        if (session) setLoaded((previous) => new Map(previous).set(item.id, session));
+      onChange: ({ session, error, loading: busy }, transition) => {
+        if (session || transition === "clear") setLoaded((previous) => withEntry(previous, item.id, session));
         setLoading((previous) => withMember(previous, item.id, busy));
         setErrors((previous) => withEntry(previous, item.id, error));
       },
@@ -91,63 +99,45 @@ export function useSessionHierarchy(
       if (remotes.current.get(item.id)?.handle === handle) closeRemote(item.id);
     });
     return handle.loaded;
-  };
+  }, [closeRemote, eventSourceFactory, follow]);
   useEffect(
     () => () => [...remotes.current.keys()].forEach(closeRemote),
-    []
+    [closeRemote, identity]
   );
   useEffect(() => {
     for (const [id, { src }] of remotes.current) {
-      const item = collection.sessions.find((candidate) => candidate.id === id);
+      const item = items.get(id);
       if (item && !item.session && item.src === src) continue;
       closeRemote(id);
       setLoaded((previous) => withEntry(previous, id, undefined));
       setLoading((previous) => withMember(previous, id, false));
       setErrors((previous) => withEntry(previous, id, undefined));
     }
-  }, [collection]);
+  }, [items, closeRemote]);
   const roots = useMemo(
     () => buildSessionHierarchy(collection, loaded),
     [collection, loaded]
   );
-  const controlled = selectedSessionIds !== undefined;
-  const knownSelectedIds = (selectedSessionIds ?? []).filter((id) =>
-    collection.sessions.some((item) => item.id === id)
+  const knownSelectedIds = useMemo(
+    () => selectedSessionIds?.filter((id) => items.has(id)),
+    [items, selectedSessionIds]
   );
-  const initialSessionIds = controlled
-    ? knownSelectedIds
-    : collection.defaultSelectedSessionIds?.length
-      ? collection.defaultSelectedSessionIds
-      : [collection.currentSessionId];
-  const [checked, setChecked] = useState<Set<string>>(() =>
-    initialCheckedKeys(roots, initialSessionIds)
+  const [selection, setChecked] = useState(() =>
+    initialCheckedKeys(roots, knownSelectedIds ?? defaults)
   );
-  // A controlled selection round-trips through the host (e.g. the URL) on every
-  // toggle, so it must not be part of the identity — a reset would drop every
-  // loaded session.
-  const identity = `${collection.id}:${collection.currentSessionId}${
-    controlled ? "" : `:${initialSessionIds.join(",")}`
-  }`;
-  const previousIdentity = useRef(identity);
-
-  useEffect(() => {
-    if (previousIdentity.current === identity) return;
-    previousIdentity.current = identity;
-    [...remotes.current.keys()].forEach(closeRemote);
+  if (previousIdentity !== identity) {
+    setPreviousIdentity(identity);
     setLoaded(new Map());
     setLoading(new Set());
     setErrors(new Map());
-    setChecked(
-      initialCheckedKeys(
-        buildSessionHierarchy(collection, new Map()),
-        initialSessionIds
-      )
-    );
-  }, [collection, identity]);
-
-  useEffect(() => {
-    setChecked((previous) => reconcileCheckedBranches(roots, previous));
-  }, [roots]);
+    setChecked(initialCheckedKeys(buildSessionHierarchy(collection, new Map()), knownSelectedIds ?? defaults));
+  }
+  const checked = useMemo(() => {
+    if (knownSelectedIds && !sameIds(knownSelectedIds, checkedSessionIds(roots, selection))) {
+      return initialCheckedKeys(roots, knownSelectedIds);
+    }
+    return reconcileCheckedBranches(roots, selection);
+  }, [roots, selection, knownSelectedIds]);
 
   const ensureLoaded = useCallback(
     async (item: SessionCollectionItem) => {
@@ -183,26 +173,25 @@ export function useSessionHierarchy(
         });
       }
     },
-    [collection, loaded]
+    [collection, loaded, openRemote]
   );
 
-  const selectedKey = controlled ? (selectedSessionIds ?? []).join(",") : "";
+  const reportSelection = useLatest(onSelectedSessionIdsChange);
   useEffect(() => {
-    if (!controlled) return;
-    if (knownSelectedIds.length !== selectedSessionIds.length) {
-      onSelectedSessionIdsChange?.(knownSelectedIds);
+    if (knownSelectedIds && knownSelectedIds.length !== selectedSessionIds?.length) {
+      reportSelection.current?.(knownSelectedIds);
     }
-    if (!sameIds(knownSelectedIds, checkedSessionIds(roots, checked))) {
-      setChecked(initialCheckedKeys(roots, knownSelectedIds));
-    }
+  }, [knownSelectedIds, selectedSessionIds, reportSelection]);
+  useEffect(() => {
+    if (!knownSelectedIds) return;
     for (const id of knownSelectedIds) {
-      const item = collection.sessions.find((candidate) => candidate.id === id)!;
+      const item = items.get(id)!;
       if (collectionSession(item, loaded) || loading.has(id) || errors.has(id))
         continue;
       // The failure lands in `errors` and renders on the session's row.
       void ensureLoaded(item).catch(() => undefined);
     }
-  }, [controlled, selectedKey, collection, roots, loaded, loading, errors]);
+  }, [knownSelectedIds, items, loaded, loading, errors, ensureLoaded]);
 
   const loadChildren = useCallback(
     async (node: SessionHierarchyNode) => {
@@ -256,9 +245,7 @@ export function useSessionHierarchy(
     [checked, collection, ensureLoaded, loaded, onSelectedSessionIdsChange, roots]
   );
 
-  const currentItem = collection.sessions.find(
-    (item) => item.id === collection.currentSessionId
-  )!;
+  const currentItem = items.get(collection.currentSessionId)!;
   const current = collectionSession(currentItem, loaded)!;
   return {
     current,
@@ -295,7 +282,8 @@ function withEntry<V>(map: Map<string, V>, key: string, value: V | undefined) {
 }
 
 function sameIds(a: readonly string[], b: readonly string[]) {
-  return a.length === b.length && a.every((id) => b.includes(id));
+  const ids = new Set(b);
+  return a.length === b.length && a.every((id) => ids.has(id));
 }
 
 function findNode(

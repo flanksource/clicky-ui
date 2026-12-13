@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useLatest } from "../../hooks/use-latest";
 import {
   useEventSourceFactory,
   type EventSourceFactory,
   type EventSourceLike,
 } from "../../hooks/event-source";
 import type {
-  SessionFeedHandlers,
   SessionFeedSubscription,
   SessionFollowState,
 } from "./session-feed";
@@ -30,8 +30,8 @@ import type {
 //              activityState, facets}), `error` frames ({error}) and `: ping`
 //              comments. The server closes the stream once the session is
 //              terminal.
-// A `state` frame with a higher revision means aggregate facets (plan,
-// approvals, files, …) changed, so the tail is refetched and merged into the
+// A legacy `state` frame with a higher revision or a change of aggregate
+// facets (plan, approvals, files, …) refetches the tail and merges it into the
 // messages already held; entries streamed while it was in flight stay merged
 // on top. `facets` is an opaque
 // fingerprint of the non-message session facets (plan, todos, files, approval
@@ -174,7 +174,7 @@ export function openRemoteSession(
     onChange,
   }: RemoteSessionOptions & {
     eventSourceFactory: EventSourceFactory;
-    onChange: (state: RemoteSessionState) => void;
+    onChange: (state: RemoteSessionState, transition?: "clear") => void;
   },
 ): RemoteSessionHandle {
   let url = sessionUrl(src, { follow: 1 });
@@ -190,13 +190,14 @@ export function openRemoteSession(
   let facets: string | undefined;
   let checkpoint: string | null = null;
   let seq = 0;
+  let stateSeq = 0;
   let generation = 0;
   let historyGeneration = 0;
 
-  const emit = (next: RemoteSessionState) => {
+  const emit = (next: RemoteSessionState, transition?: "clear") => {
     if (closed) return;
     state = next;
-    onChange(next);
+    onChange(next, transition);
   };
   const stopFollowing = () => {
     source?.close();
@@ -212,9 +213,9 @@ export function openRemoteSession(
 
   // Reads the tail and merges it into the messages already held — older pages
   // and streamed entries — so a refetch never drops history the reader loaded.
-  const refresh = async () => {
-    const current = ++generation;
+  const refresh = async (current: number) => {
     const startedAt = seq;
+    const stateAtStart = stateSeq;
     const capture = !feed && !state.session ? (cursor: string | null) => { checkpoint = cursor; } : undefined;
     const fetched = await fetchRemoteSession(sessionUrl(src, { tail: pageSize }), aborter.signal, capture);
     if (closed || current !== generation) return undefined;
@@ -223,10 +224,17 @@ export function openRemoteSession(
       .filter((entry) => entry.seq > startedAt || !fetchedIds.has(entry.message.id))
       .map((entry) => entry.message);
     const held = mergeSessionMessages(state.session?.messages, fetched.messages ?? []);
-    const session = {
+    const session: UnifiedSessionInput = {
       ...fetched,
       messages: mergeSessionMessages(held, keep),
     };
+    const live = state.session;
+    if (live?.revision !== undefined && (fetched.revision === undefined || live.revision > fetched.revision ||
+        (live.revision === fetched.revision && stateSeq !== stateAtStart))) {
+      session.revision = live.revision;
+      if (live.lifecycleStatus !== undefined) session.lifecycleStatus = live.lifecycleStatus;
+      if (live.activityState !== undefined) session.activityState = live.activityState;
+    }
     if (typeof fetched.revision === "number") {
       revision = Math.max(revision ?? fetched.revision, fetched.revision);
     }
@@ -236,6 +244,19 @@ export function openRemoteSession(
         : state.hasOlder;
     emit({ ...state, session, loading: false, hasOlder: hasOlder ?? false });
     return session;
+  };
+
+  const shouldFollow = ({ lifecycleStatus }: UnifiedSessionInput) =>
+    follow ?? (lifecycleStatus !== undefined && !isTerminalSessionLifecycle(lifecycleStatus));
+
+  const reload = async (reason: "facets" | "reset") => {
+    const current = ++generation;
+    try {
+      const session = await refresh(current);
+      if (reason === "reset" && session && !closed && current === generation && shouldFollow(session)) startFollowing();
+    } catch (cause) {
+      if (!closed && current === generation) fail(errorMessage(cause));
+    }
   };
 
   const loadOlder = (): Promise<void> => {
@@ -311,6 +332,7 @@ export function openRemoteSession(
     // frame that beats it has nothing to add.
     if (!state.session) return;
     const next = frame as unknown as SessionFollowState;
+    stateSeq++;
     const revisionIncreased = revision === undefined || next.revision > revision;
     const refreshRevision = revisionIncreased && (!incremental || facets === undefined);
     emit({
@@ -329,11 +351,7 @@ export function openRemoteSession(
     const facetsChanged = facets !== undefined && next.facets !== facets;
     facets = next.facets;
     if (revisionIncreased) revision = next.revision;
-    if (refreshRevision || facetsChanged) {
-      refresh().catch((reason: unknown) => {
-        if (!closed) fail(errorMessage(reason));
-      });
-    }
+    if (refreshRevision || facetsChanged) void reload("facets");
     if (isTerminalSessionLifecycle(next.lifecycleStatus)) stopFollowing();
   };
 
@@ -379,7 +397,7 @@ export function openRemoteSession(
           streamed.clear();
           aborter.abort();
           stopFollowing();
-          emit({ loading: false, error: reported });
+          emit({ loading: false, error: reported }, "clear");
           return;
         }
         if (isRecord(frame) && frame.code === "session_stream_reset") {
@@ -390,10 +408,8 @@ export function openRemoteSession(
           revision = undefined;
           facets = undefined;
           checkpoint = null;
-          emit({ loading: true });
-          refresh().then((session) => {
-            if (session && !isTerminalSessionLifecycle(session.lifecycleStatus)) startFollowing();
-          }).catch((reason: unknown) => { if (!closed) fail(errorMessage(reason)); });
+          emit({ loading: true }, "clear");
+          void reload("reset");
           return;
         }
         fail(`Session stream ${url} reported an error: ${reported}`);
@@ -423,12 +439,10 @@ export function openRemoteSession(
   // subscribed before the read rather than after it.
   if (feed && follow !== false) followFeed(feed);
 
-  const loaded = refresh().then(
+  const loaded = refresh(++generation).then(
     (session) => {
       if (!session) throw new Error(`Session ${src} was closed before it loaded`);
-      const lifecycle = session.lifecycleStatus;
-      const wanted =
-        follow ?? (lifecycle !== undefined && !isTerminalSessionLifecycle(lifecycle));
+      const wanted = shouldFollow(session);
       if (feed) {
         if (!wanted) stopFollowing();
       } else if (wanted && !closed) {
@@ -468,52 +482,43 @@ export function useRemoteSession(
   src: string | undefined,
   { follow, pageSize, feed }: RemoteSessionOptions = {},
 ): RemoteSessionView {
-  const eventSourceFactory = useEventSourceFactory();
-  const factoryRef = useRef(eventSourceFactory);
+  const factoryRef = useLatest(useEventSourceFactory());
   // A host usually builds the subscription inline, so only its presence — not
   // its identity — restarts the session.
-  const feedRef = useRef(feed);
-  useLayoutEffect(() => {
-    factoryRef.current = eventSourceFactory;
-    feedRef.current = feed;
-  }, [eventSourceFactory, feed]);
+  const feedRef = useLatest(feed);
   const hasFeed = feed !== undefined;
-  const handleRef = useRef<RemoteSessionHandle>(undefined);
-  const [snapshot, setSnapshot] = useState<{
-    src: string;
-    state: RemoteSessionState;
-  }>();
-
-  useEffect(() => {
-    if (src === undefined) return undefined;
-    setSnapshot({ src, state: LOADING });
-    const handle = openRemoteSession(src, {
-      ...(follow === undefined ? {} : { follow }),
-      ...(pageSize === undefined ? {} : { pageSize }),
-      ...(hasFeed
-        ? {
-            feed: (handlers: SessionFeedHandlers) => {
-              const current = feedRef.current;
-              if (!current) throw new Error(`The session feed for ${src} was removed while it was followed`);
-              return current(handlers);
-            },
-          }
-        : {}),
-      eventSourceFactory: factoryRef.current,
-      onChange: (state) => setSnapshot({ src, state }),
-    });
-    handleRef.current = handle;
-    // A load failure already reached the state through onChange as `error`.
-    handle.loaded.catch(() => undefined);
-    return () => {
-      handle.close();
-      if (handleRef.current === handle) handleRef.current = undefined;
+  const store = useMemo(() => {
+    let snapshot = src === undefined ? IDLE : LOADING;
+    let handle: RemoteSessionHandle | undefined;
+    return {
+      getSnapshot: () => snapshot,
+      loadOlder: () => handle?.loadOlder() ?? Promise.resolve(),
+      subscribe(notify: () => void) {
+        if (src === undefined) return () => {};
+        const subscription = feedRef.current;
+        if (hasFeed && !subscription) throw new Error(`The session feed for ${src} was removed while it was followed`);
+        handle = openRemoteSession(src, {
+          ...(follow === undefined ? {} : { follow }),
+          ...(pageSize === undefined ? {} : { pageSize }),
+          ...(subscription && hasFeed ? { feed: subscription } : {}),
+          eventSourceFactory: factoryRef.current,
+          onChange(state) {
+            snapshot = state;
+            notify();
+          },
+        });
+        // Load failures already reach the snapshot through onChange.
+        handle.loaded.catch(() => undefined);
+        return () => {
+          handle?.close();
+          handle = undefined;
+          snapshot = LOADING;
+        };
+      },
     };
-  }, [src, follow, pageSize, hasFeed]);
-
-  const loadOlder = useCallback(() => handleRef.current?.loadOlder() ?? Promise.resolve(), []);
-  const state = src === undefined ? IDLE : snapshot?.src === src ? snapshot.state : LOADING;
-  return useMemo(() => ({ ...state, loadOlder }), [state, loadOlder]);
+  }, [src, follow, pageSize, hasFeed, factoryRef, feedRef]);
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  return useMemo(() => ({ ...state, loadOlder: store.loadOlder }), [state, store]);
 }
 
 /** What a host learns about a `src`-backed inspector's load. `error` carries
@@ -534,8 +539,7 @@ export function useReportLoadState({
   enabled: boolean;
   onChange: ((state: SessionInspectorLoadState) => void) | undefined;
 }) {
-  const onChangeRef = useRef(onChange);
-  useLayoutEffect(() => { onChangeRef.current = onChange; }, [onChange]);
+  const onChangeRef = useLatest(onChange);
   const { loading, error } = state;
   useEffect(() => {
     if (!enabled) return;
@@ -544,7 +548,7 @@ export function useReportLoadState({
         ? { status: "error", error: new Error(error) }
         : { status: loading ? "loading" : "ready" },
     );
-  }, [enabled, loading, error]);
+  }, [enabled, loading, error, onChangeRef]);
 }
 
 export interface RemoteCollectionState {
