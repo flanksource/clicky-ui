@@ -111,3 +111,4 @@ export {
 // stream to its newest row needs the same two answers — so they are published
 // here rather than copied into each caller.
 export { isPinnedToBottom, isNearTop } from "./data/ai/use-session-scroll";
+export { useCacheChanges, useChangeSnapshotRetry, type CacheChange, type CacheChangesOptions, type CacheChangeReset } from "./hooks/use-cache-changes";

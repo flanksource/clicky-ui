@@ -8,6 +8,7 @@
  */
 
 export { DebugConsole } from "./devtools/DebugConsole";
+export { CacheView, EntityConsole } from "./devtools/EntityConsole";
 export type { DebugConsoleProps } from "./devtools/DebugConsole";
 
 export {

@@ -81,6 +81,13 @@ describe("server timing", () => {
     expect(parseServerTiming("")).toEqual([]);
   });
 
+  it("labels the request work around a cache hit", () => {
+    const metrics = parseServerTiming("request.setup;dur=0.01, cache.lookup;dur=0.01, cache.access;dur=0.02, query.parse;dur=1.02, query.evaluate;dur=0.3, response.encode;dur=0.05");
+    expect(metrics.map(serverTimingMetricLabel)).toEqual([
+      "Request setup", "Look up cache key", "Resolve access", "Parse query", "Evaluate query", "Encode JSON response",
+    ]);
+  });
+
   it("sums the timing of several requests by metric, in first-seen order", () => {
     const first = parseServerTiming('total;dur=120, provider;dur=100;desc="rows=50"');
     const second = parseServerTiming('provider;dur=40;desc="rows=20", total;dur=60, format;dur=5');

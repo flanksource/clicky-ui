@@ -84,8 +84,45 @@ describe("SessionInspector src", () => {
     ).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       TAIL,
-      expect.objectContaining({ headers: { Accept: "application/json" } }),
+      expect.objectContaining({ headers: { Accept: "application/json", "X-Change-Checkpoint": "1" } }),
     );
+  });
+
+  it("starts from the snapshot cursor, applies incremental updates and clears a revoked transcript", async () => {
+    const fetchMock = stubSessionFetch({
+      [TAIL]: [() => new Response(JSON.stringify(remoteSession({
+        lifecycleStatus: "running", revision: 2, messages: [textMessage("m1", "provisional answer")],
+      })), { headers: { "X-Change-Cursor": "cursor-2" } })],
+    });
+    renderWithFakeStream(<SessionInspector src={SRC} />);
+    await expectText("provisional answer");
+    await waitFor(() => expect(lastEventSource().url).toBe(`${FOLLOW_URL}&cursor=cursor-2`));
+    const stream = lastEventSource();
+    act(() => stream.emit("state", { revision: 2, lifecycleStatus: "running", activityState: "active", facets: "f1" }, "cursor-2"));
+    act(() => stream.emit("entry", textMessage("m1", "corrected answer"), "cursor-3"));
+    act(() => stream.emit("state", { revision: 3, lifecycleStatus: "running", activityState: "active", facets: "f1" }, "cursor-3"));
+    await expectText("corrected answer");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    act(() => stream.emit("error", { error: "Session access revoked", code: "session_access_revoked" }));
+    expect(stream.closed).toBe(true);
+    await expectText("Session access revoked");
+    expect(screen.queryByText("corrected answer")).not.toBeInTheDocument();
+  });
+
+  it("replaces an expired transcript cursor with a new snapshot and live connection", async () => {
+    const snapshot = (text: string, cursor: string) => () => new Response(JSON.stringify(remoteSession({
+      lifecycleStatus: "running", messages: [textMessage("m1", text)],
+    })), { headers: { "X-Change-Cursor": cursor } });
+    stubSessionFetch({ [TAIL]: [snapshot("first snapshot", "old"), snapshot("fresh snapshot", "new")] });
+    renderWithFakeStream(<SessionInspector src={SRC} />);
+    await expectText("first snapshot");
+    await waitFor(() => expect(lastEventSource().url).toBe(`${FOLLOW_URL}&cursor=old`));
+    const first = lastEventSource();
+    act(() => first.emit("error", { error: "Cursor expired", code: "session_stream_reset" }));
+    await expectText("fresh snapshot");
+    await waitFor(() => expect(lastEventSource().url).toBe(`${FOLLOW_URL}&cursor=new`));
+    expect(first.closed).toBe(true);
+    expect(screen.queryByText("first snapshot")).not.toBeInTheDocument();
   });
 
   it.each(TERMINAL)("opens no event stream for a %s session", async (lifecycleStatus) => {

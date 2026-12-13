@@ -116,9 +116,10 @@ export function sessionUrl(src: string, params: Record<string, string | number>)
 export async function fetchRemoteSession(
   src: string,
   signal?: AbortSignal,
+  checkpoint?: (cursor: string | null) => void,
 ): Promise<UnifiedSessionInput> {
   const response = await fetch(src, {
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...(checkpoint ? { "X-Change-Checkpoint": "1" } : {}) },
     ...(signal ? { signal } : {}),
   });
   const body = await response.text();
@@ -140,6 +141,7 @@ export async function fetchRemoteSession(
       `Session ${src} returned ${Array.isArray(parsed) ? "an array" : String(parsed)}, expected a session object`,
     );
   }
+  checkpoint?.(response.headers.get("X-Change-Cursor"));
   return parsed as UnifiedSessionInput;
 }
 
@@ -186,8 +188,10 @@ export function openRemoteSession(
   let state: RemoteSessionState = { loading: true };
   let revision: number | undefined;
   let facets: string | undefined;
+  let checkpoint: string | null = null;
   let seq = 0;
   let generation = 0;
+  let historyGeneration = 0;
 
   const emit = (next: RemoteSessionState) => {
     if (closed) return;
@@ -211,7 +215,8 @@ export function openRemoteSession(
   const refresh = async () => {
     const current = ++generation;
     const startedAt = seq;
-    const fetched = await fetchRemoteSession(sessionUrl(src, { tail: pageSize }), aborter.signal);
+    const capture = !feed && !state.session ? (cursor: string | null) => { checkpoint = cursor; } : undefined;
+    const fetched = await fetchRemoteSession(sessionUrl(src, { tail: pageSize }), aborter.signal, capture);
     if (closed || current !== generation) return undefined;
     const fetchedIds = new Set(fetched.messages?.map((message) => message.id));
     const keep = [...streamed.values()]
@@ -236,9 +241,11 @@ export function openRemoteSession(
   const loadOlder = (): Promise<void> => {
     const oldest = state.session?.messages?.[0]?.id;
     if (closed || olderPage || !state.hasOlder || !oldest) return olderPage ?? Promise.resolve();
+    const history = historyGeneration;
     emit({ ...state, loadingOlder: true });
     olderPage = fetchRemoteSession(sessionUrl(src, { before: oldest, limit: pageSize }), aborter.signal)
       .then((page) => {
+        if (history !== historyGeneration) return;
         const older = page.messages ?? [];
         // A page that loads clears the alert a failed page raised, never a
         // stream's terminal error.
@@ -254,12 +261,12 @@ export function openRemoteSession(
         pageError = undefined;
       })
       .catch((reason: unknown) => {
-        if (closed) return;
+        if (closed || history !== historyGeneration) return;
         pageError = errorMessage(reason);
         emit({ ...state, loadingOlder: false, error: pageError });
       })
       .finally(() => {
-        olderPage = undefined;
+        if (history === historyGeneration) olderPage = undefined;
       });
     return olderPage;
   };
@@ -290,7 +297,7 @@ export function openRemoteSession(
     });
   };
 
-  const acceptState = (frame: unknown, raw: string) => {
+  const acceptState = (frame: unknown, raw: string, incremental = false) => {
     if (
       !isRecord(frame) ||
       typeof frame.revision !== "number" ||
@@ -304,15 +311,17 @@ export function openRemoteSession(
     // frame that beats it has nothing to add.
     if (!state.session) return;
     const next = frame as unknown as SessionFollowState;
+    const revisionIncreased = revision === undefined || next.revision > revision;
+    const refreshRevision = revisionIncreased && (!incremental || facets === undefined);
     emit({
       ...state,
       session: {
         ...state.session,
         lifecycleStatus: next.lifecycleStatus,
+        ...(incremental && revisionIncreased ? { revision: next.revision } : {}),
         ...(typeof next.activityState === "string" ? { activityState: next.activityState } : {}),
       },
     });
-    const revisionIncreased = revision === undefined || next.revision > revision;
     // The first state frame's facets is the baseline: it never triggers a
     // refetch by itself, only a higher revision does (as before facets
     // existed). Any later frame whose facets differ from the last one seen
@@ -320,7 +329,7 @@ export function openRemoteSession(
     const facetsChanged = facets !== undefined && next.facets !== facets;
     facets = next.facets;
     if (revisionIncreased) revision = next.revision;
-    if (revisionIncreased || facetsChanged) {
+    if (refreshRevision || facetsChanged) {
       refresh().catch((reason: unknown) => {
         if (!closed) fail(errorMessage(reason));
       });
@@ -335,7 +344,8 @@ export function openRemoteSession(
 
   const onState = (event: Event) => {
     const frame = readFrame(event);
-    if (frame !== undefined) acceptState(frame, String((event as MessageEvent).data));
+    const message = event as MessageEvent;
+    if (frame !== undefined) acceptState(frame, String(message.data), Boolean(message.lastEventId));
   };
 
   const followFeed = (subscribe: SessionFeedSubscription) => {
@@ -352,7 +362,7 @@ export function openRemoteSession(
   // reuses this URL; replayed entries upsert by id.
   const startFollowing = () => {
     const newest = state.session?.messages?.filter((message) => !message.placeholder).at(-1)?.id;
-    url = sessionUrl(src, newest ? { follow: 1, after: newest } : { follow: 1 });
+    url = sessionUrl(src, checkpoint ? { follow: 1, cursor: checkpoint } : newest ? { follow: 1, after: newest } : { follow: 1 });
     const es = eventSourceFactory(url);
     source = es;
     let received = false;
@@ -362,6 +372,30 @@ export function openRemoteSession(
         const frame = readFrame(event);
         if (frame === undefined) return;
         const reported = isRecord(frame) && typeof frame.error === "string" ? frame.error : data;
+        if (isRecord(frame) && frame.code === "session_access_revoked") {
+          generation++;
+          historyGeneration++;
+          olderPage = undefined;
+          streamed.clear();
+          aborter.abort();
+          stopFollowing();
+          emit({ loading: false, error: reported });
+          return;
+        }
+        if (isRecord(frame) && frame.code === "session_stream_reset") {
+          stopFollowing();
+          historyGeneration++;
+          olderPage = undefined;
+          streamed.clear();
+          revision = undefined;
+          facets = undefined;
+          checkpoint = null;
+          emit({ loading: true });
+          refresh().then((session) => {
+            if (session && !isTerminalSessionLifecycle(session.lifecycleStatus)) startFollowing();
+          }).catch((reason: unknown) => { if (!closed) fail(errorMessage(reason)); });
+          return;
+        }
         fail(`Session stream ${url} reported an error: ${reported}`);
         return;
       }

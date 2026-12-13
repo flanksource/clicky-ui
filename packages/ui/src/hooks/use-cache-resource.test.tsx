@@ -4,7 +4,8 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EventSourceProvider } from "./event-source-provider";
 import type { EventSourceLike } from "./event-source";
-import { cacheQueryString, useCacheResource } from "./use-cache-resource";
+import { cacheQueryString, fetchCacheResource, useCacheResource } from "./use-cache-resource";
+import { registerDebugConsole, setDebugCaptureLevel } from "../data/debugConsoleSignal";
 
 type Row = { id: string; status: string };
 
@@ -42,6 +43,23 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("arms registry requests only when a debug console is capturing", async () => {
+  const release = registerDebugConsole(() => undefined);
+  try {
+    for (const level of ["debug", "off"]) {
+      setDebugCaptureLevel(level);
+      responses.push({ rows: [], total: 0, cursor: null });
+      await fetchCacheResource({ base: "/api/cache-data", resource: "prs" });
+      const headers = new Headers(vi.mocked(fetch).mock.lastCall?.[1]?.headers);
+      expect(headers.get("X-Debug-Level")).toBe(level === "debug" ? "debug" : null);
+      expect(headers.get("Prefer")).toBe("count=exact");
+    }
+  } finally {
+    setDebugCaptureLevel("off");
+    release();
+  }
 });
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -98,6 +116,52 @@ it.each([
     "/api/cache-data/todos/changes?after=c-9",
   ]));
   expect(opened[0].close).toHaveBeenCalled();
+});
+
+it("clears visible rows immediately when feed permissions change", async () => {
+  responses.push({ rows: [open], total: 1, cursor: "before-revocation" });
+  const { result } = renderHook(() => useCacheResource<Row>({ base: "/api/cache-data", resource: "todos" }), { wrapper });
+  await waitFor(() => expect(opened).toHaveLength(1));
+  expect(result.current.data?.rows).toEqual([open]);
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+  act(() => opened[0].dispatchEvent(new MessageEvent("reset", { data: JSON.stringify({ reason: "permissions" }) })));
+  await waitFor(() => expect(result.current.data?.rows).toEqual([]));
+  expect(opened[0].close).toHaveBeenCalledTimes(1);
+});
+
+it("retries a failed snapshot and subscribes again after the feed closes", async () => {
+  responses.push({ rows: [open], total: 1, cursor: "before-close" });
+  const { result } = renderHook(() => useCacheResource<Row>({ base: "/api/cache-data", resource: "todos" }), { wrapper });
+  await waitFor(() => expect(opened).toHaveLength(1));
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response("unavailable", { status: 503 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify([done]), { headers: {
+      "Content-Range": "0-0/1", "X-Change-Cursor": "after-recovery",
+    } }));
+  vi.stubGlobal("fetch", fetch);
+  act(() => {
+    opened[0].readyState = 2;
+    opened[0].dispatchEvent(new Event("error"));
+  });
+  await waitFor(() => expect(result.current.error?.message).toContain("503"));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  await waitFor(() => expect(opened[1]?.url).toBe("/api/cache-data/todos/changes?after=after-recovery"));
+  expect(result.current.data?.rows).toEqual([done]);
+});
+
+it("leaves revoked rows cleared when the replacement snapshot is forbidden", async () => {
+  responses.push({ rows: [open], total: 1, cursor: "before-revoke" });
+  const { result } = renderHook(() => useCacheResource<Row>({ base: "/api/cache-data", resource: "todos" }), { wrapper });
+  await waitFor(() => expect(opened).toHaveLength(1));
+  const fetch = vi.fn(async () => new Response("forbidden", { status: 403 }));
+  vi.stubGlobal("fetch", fetch);
+  act(() => opened[0].dispatchEvent(new MessageEvent("reset", { data: JSON.stringify({ reason: "permissions" }) })));
+  await waitFor(() => expect(result.current.error?.message).toContain("403"));
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  expect(result.current.data?.rows).toEqual([]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(opened).toHaveLength(1);
 });
 
 it("reads every page of a resource larger than one page, subscribing from the first page's cursor", async () => {

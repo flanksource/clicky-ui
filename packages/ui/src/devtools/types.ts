@@ -73,6 +73,7 @@ export type OperationSummary = {
 
 /** The cheap half: what ran, against what, how long, and how much came back. */
 export type ExecutionSummary = {
+  serverTiming?: string;
   id: string;
   /** Assigned by the server's store; also the stream's event id. */
   sequence: number;
