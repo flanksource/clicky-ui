@@ -125,18 +125,18 @@ function useCacheResourceChanges(base: string, resource: string, enabled: boolea
   }, invalidateDelayMs), [client, base, resource]);
   const cursor = page !== undefined && from?.url === url ? from.cursor : null;
 
-  useEffect(() => {
-    if (from?.url !== url && typeof page?.cursor === "string" && (reset?.url !== url || reset.version !== version)) {
-      setFrom({ url, cursor: page.cursor });
-    }
-  }, [from, page, reset, url, version]);
+  // Pin the first snapshot's cursor across refetches until the feed resets.
+  if (from?.url !== url && typeof page?.cursor === "string" && (reset?.url !== url || reset.version !== version)) {
+    setFrom({ url, cursor: page.cursor });
+  }
 
-  useEffect(() => () => refetch.cancel(), [cursor, refetch]);
+  useEffect(() => refetch.cancel, [refetch]);
   useCacheChanges({
     url,
     cursor,
     onChange: refetch.call,
     onReset: ({ reason }) => {
+      refetch.cancel();
       setReset({ url, version });
       setFrom(null);
       const queryKey = cacheResourceKey(base, resource);

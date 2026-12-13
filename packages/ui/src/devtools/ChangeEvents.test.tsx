@@ -3,6 +3,26 @@ import { expect, it, vi } from "vitest";
 import { EventSourceProvider } from "../hooks/event-source-provider";
 import { ChangeEvents } from "./ChangeEvents";
 
+it("tracks the first available resource until the user selects a feed", () => {
+  const factory = vi.fn((url: string) => Object.assign(new EventTarget(), {
+    readyState: 1, url, onopen: null, onerror: null, onmessage: null, close: vi.fn(),
+  }));
+  const view = (resources: string[]) => <EventSourceProvider value={factory}><ChangeEvents resources={resources} /></EventSourceProvider>;
+  const { rerender } = render(view(["prs", "projects"]));
+  rerender(view(["projects", "prs"]));
+  expect(screen.getByLabelText("Resource")).toHaveValue("projects");
+  fireEvent.change(screen.getByLabelText("Resource"), { target: { value: "prs" } });
+  rerender(view(["todos", "prs"]));
+  expect(screen.getByLabelText("Resource")).toHaveValue("prs");
+  const stream = factory.mock.results.at(-1)!.value;
+  act(() => stream.dispatchEvent(new Event("reset")));
+  act(() => stream.dispatchEvent(new Event("open")));
+  expect(screen.getByText(/Cursor expired/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+  expect(stream.close).toHaveBeenCalledOnce();
+  expect(screen.getByText(/Connecting…/)).toBeInTheDocument();
+});
+
 it("holds the displayed changes while paused and closes old subscriptions", async () => {
   const close = vi.fn();
   const source = Object.assign(new EventTarget(), { readyState: 1, url: "/events", onopen: null, onerror: null, onmessage: null, close });

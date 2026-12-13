@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useEventSourceFactory, type EventSourceFactory } from "./event-source";
+import { subscribeEventSource, useEventSourceFactory, type EventSourceFactory } from "./event-source";
 import { useLatest } from "./use-latest";
 
 const kinds = ["added", "updated", "removed", "dropped"] as const;
@@ -81,15 +81,7 @@ export function useCacheChanges(options: CacheChangesOptions) {
     const onError = () => {
       if (source.readyState === 2) reset({ reason: "closed" });
     };
-    for (const [name, listener] of listeners) source.addEventListener(name, listener);
-    source.addEventListener("reset", onReset);
-    source.addEventListener("error", onError);
-    return () => {
-      for (const [name, listener] of listeners) source.removeEventListener(name, listener);
-      source.removeEventListener("reset", onReset);
-      source.removeEventListener("error", onError);
-      source.close();
-    };
+    return subscribeEventSource(source, [...listeners, ["reset", onReset], ["error", onError]]);
   }, [cursor, factory, handlers, url]);
 }
 

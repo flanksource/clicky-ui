@@ -34,6 +34,18 @@ export interface EventSourceLike {
 /** Builds an EventSource-compatible connection for a URL. */
 export type EventSourceFactory = (url: string) => EventSourceLike;
 
+/** Own the listeners and the connection until cleanup or a terminal frame. */
+export function subscribeEventSource(source: EventSourceLike, listeners: readonly (readonly [string, EventListener])[]) {
+  for (const [name, listener] of listeners) source.addEventListener(name, listener);
+  let closed = false;
+  return () => {
+    if (closed) return;
+    closed = true;
+    for (const [name, listener] of listeners) source.removeEventListener(name, listener);
+    source.close();
+  };
+}
+
 const defaultEventSourceFactory: EventSourceFactory = (url) => new EventSource(url);
 
 export const EventSourceFactoryContext = createContext<EventSourceFactory | null>(null);

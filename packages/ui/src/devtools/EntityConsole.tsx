@@ -6,6 +6,8 @@ import { CacheTable, type CacheResource } from "./CacheTable";
 import { JsonView } from "../data/JsonView";
 import { Tabs } from "../layout/Tabs";
 import { registerDebugConsole, setDebugCaptureLevel, setDebugConsoleOpen } from "../data/debugConsoleSignal";
+import { clearDebugRuntimes } from "../data/debugRuntime";
+import { RuntimesTab } from "./tabs/RuntimesTab";
 import { DebugClient } from "./debugClient";
 import { debugStore } from "./debugStore";
 import { readDockState } from "./dockState";
@@ -26,7 +28,7 @@ export function EntityConsole() {
     () =>
       registerDebugConsole((request) => {
         setOpen((current) => (request.toggle ? !current : true));
-        if (request.tab) setTab(request.tab === "inspection" ? "inspection" : "operations");
+        if (request.tab) setTab(["inspection", "cache", "events", "runtimes"].includes(request.tab) ? request.tab : "operations");
       }),
     [],
   );
@@ -44,6 +46,7 @@ export function EntityConsole() {
     try {
       await client.clear();
       debugStore.clear();
+      clearDebugRuntimes();
       setError("");
     } catch (cause) {
       setError(String(cause));
@@ -70,6 +73,7 @@ export function EntityConsole() {
             { id: "inspection", label: "Inspection" },
             { id: "cache", label: "Cache" },
             { id: "events", label: "Events" },
+            { id: "runtimes", label: "Runtimes" },
           ]}
         />
         <span className="text-xs text-muted-foreground" role="status">
@@ -83,11 +87,12 @@ export function EntityConsole() {
         </Button>
       </div>
       {error && <p role="alert">{error}</p>}
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {tab === "operations" && <Operations records={state.records} />}
         {tab === "inspection" && <Inspection />}
         {tab === "cache" && <CacheView />}
         {tab === "events" && <Events />}
+        {tab === "runtimes" && <RuntimesTab />}
       </div>
     </section>
   );
@@ -97,7 +102,6 @@ function Events() {
   const { data, error } = useSnapshot<string[]>(client.root + "/events");
   if (error) return <p role="alert">{error.message}</p>;
   if (!data) return <p role="status">Loading change feeds…</p>;
-  if (!data.length) return <p>No change feeds are registered.</p>;
   return <ChangeEvents resources={data} />;
 }
 
