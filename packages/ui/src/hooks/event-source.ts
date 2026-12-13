@@ -36,9 +36,9 @@ export type EventSourceFactory = (url: string) => EventSourceLike;
 
 const defaultEventSourceFactory: EventSourceFactory = (url) => new EventSource(url);
 
-export const EventSourceFactoryContext = createContext<EventSourceFactory>(defaultEventSourceFactory);
+export const EventSourceFactoryContext = createContext<EventSourceFactory | null>(null);
 
 /** The active `EventSourceFactory` — the provided one, or `(url) => new EventSource(url)`. */
-export function useEventSourceFactory(): EventSourceFactory {
-  return useContext(EventSourceFactoryContext);
+export function useEventSourceFactory(fallback = defaultEventSourceFactory): EventSourceFactory {
+  return useContext(EventSourceFactoryContext) ?? fallback;
 }

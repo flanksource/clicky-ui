@@ -40,10 +40,11 @@ export class FakeEventSource implements EventSourceLike {
     this.readyState = 2;
   }
 
-  emit(type: string, data: unknown) {
+  emit(type: string, data: unknown, lastEventId = "") {
     this.dispatch(
       new MessageEvent(type, {
         data: typeof data === "string" ? data : JSON.stringify(data),
+        lastEventId,
       }),
     );
   }
