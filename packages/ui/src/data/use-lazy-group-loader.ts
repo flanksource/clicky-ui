@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
+import { useLatest } from "../hooks/use-latest";
 import {
   appendLazyGroupPage,
   lazyGroupHasMore,
@@ -41,8 +42,7 @@ function toError(error: unknown): Error {
  * showing the old data until the new page lands.
  */
 export function useLazyGroupLoader<T, M>(options: LoaderOptions<T, M>) {
-  const latest = useRef(options);
-  latest.current = options;
+  const latest = useLatest(options);
   const states = useRef<Record<string, LazyGroupLoadState<T, M>>>({});
   const controllers = useRef(new Map<string, AbortController>());
   const [, render] = useReducer((count: number) => count + 1, 0);
@@ -89,7 +89,7 @@ export function useLazyGroupLoader<T, M>(options: LoaderOptions<T, M>) {
         if (controllers.current.get(pathKey) === controller) controllers.current.delete(pathKey);
       }
     },
-    [patch],
+    [latest, patch],
   );
 
   /** Loads a group's first page unless it is already loaded (or loading) under the current `refreshKey`. */
@@ -104,7 +104,7 @@ export function useLazyGroupLoader<T, M>(options: LoaderOptions<T, M>) {
       if (state && current && (state.status === "idle" || inFlight)) return;
       void run(path, "first");
     },
-    [run],
+    [latest, run],
   );
 
   const loadMore = useCallback((path: LazyGroupPath) => void run(path, "more"), [run]);

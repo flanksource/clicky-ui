@@ -1,4 +1,4 @@
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, useId, useMemo, type ReactNode } from "react";
 import { UiChevronDown, UiChevronRight } from "../icons";
 import { cn } from "../lib/utils";
 import { useTreeExpansion, type TreeExpansion } from "../lib/tree-rows";
@@ -177,10 +177,12 @@ export function LazyGroupTree<T extends Record<string, unknown>, M = unknown>(pr
       className={cn("min-h-0 space-y-2", className)}
       aria-busy={root && (root.status === "loading" || root.status === "refreshing") ? true : undefined}
     >
-      <LazyGroupLevel shared={shared} path={[]} ancestors={[]} />
+      <LazyGroupLevel shared={shared} path={ROOT_PATH} ancestors={[]} />
     </div>
   );
 }
+
+const ROOT_PATH: LazyGroupPath = [];
 
 type LevelProps<T extends Record<string, unknown>, M> = {
   shared: Shared<T, M>;
@@ -195,8 +197,7 @@ function LazyGroupLevel<T extends Record<string, unknown>, M>({ shared, path, an
   const { ensure, refreshKey } = loader;
   useEffect(() => {
     ensure(path);
-    // `path` is identified by its key; the array itself is rebuilt on every render.
-  }, [ensure, pathKey, refreshKey]);
+  }, [ensure, path, refreshKey]);
 
   const state = loader.states[pathKey];
   if (!state?.page) {
@@ -252,7 +253,7 @@ function LazyGroupBranch<T extends Record<string, unknown>, M>({
   ancestors,
   siblings,
 }: Omit<LevelProps<T, M>, "path"> & { parent: LazyGroupPath; group: LazyGroupNode<M>; siblings: number }) {
-  const path = [...parent, group.key];
+  const path = useMemo(() => [...parent, group.key], [parent, group.key]);
   const pathKey = lazyGroupPathKey(path);
   const context: LazyGroupExpandContext = { path, depth: parent.length, siblings };
   const open = shared.expansion.isOpen({ group, context }, pathKey, parent.length);

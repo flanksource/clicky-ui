@@ -90,7 +90,7 @@ export const LazyPagedGroups: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const pending = await canvas.findByRole("button", { name: /Pending/ });
+    const pending = await canvas.findByRole("button", { name: /^Pending/ });
     await expect(pending).toHaveTextContent("requests");
     await expect(canvas.queryByRole("table")).toBeNull();
     await userEvent.click(pending);
@@ -160,7 +160,7 @@ export const ControlledExpansionAndSelectionScopes: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByTestId("expanded")).toHaveTextContent(lazyGroupPathKey(["pending"]));
-    await userEvent.click(await canvas.findByRole("button", { name: /Operating/ }));
+    await userEvent.click(await canvas.findByRole("button", { name: /^Operating/ }));
     await canvas.findByText("Invoice 1002");
     await userEvent.click(canvas.getByRole("checkbox", { name: "Select all visible rows" }));
     const notice = await canvas.findByTestId("data-table-selection-scope");
@@ -186,8 +186,8 @@ export const KeepsRowsWhileRefetching: Story = {
     await canvas.findByText("Invoice 1002");
     await userEvent.selectOptions(canvas.getByRole("combobox", { name: "Add group level" }), "ledger");
     await expect(canvas.getByText("Invoice 1002")).toBeInTheDocument();
-    await expect(canvas.getByRole("button", { name: /Pending/ })).toHaveAttribute("aria-expanded", "true");
-    await canvas.findByRole("button", { name: /Operating/ });
+    await expect(canvas.getByRole("button", { name: /^Pending/ })).toHaveAttribute("aria-expanded", "true");
+    await canvas.findByRole("button", { name: /^Operating/ });
     await expect(canvas.queryByText("Invoice 1002")).toBeNull();
   },
 };

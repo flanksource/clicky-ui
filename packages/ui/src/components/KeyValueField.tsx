@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { UiAdd, UiTrash } from "../icons";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -27,7 +27,7 @@ export type KeyValueFieldProps = {
   onChange: (next: Record<string, string> | KeyValueEntry[]) => void;
   /** `record` (default) emits a `Record<string, string>`; `entries` emits ordered `{ key, value }` rows. */
   output?: "record" | "entries";
-  /** Reports whether the rows are valid whenever that changes, so a host can disable Save. */
+  /** Reports whether the rows are valid whenever an edit changes that, so a host can disable Save. */
   onValidityChange?: (valid: boolean) => void;
   /** Replaces the plain text input for the value, e.g. a select or a masked field. */
   renderValue?: (props: KeyValueFieldValueProps) => ReactNode;
@@ -101,32 +101,34 @@ export function KeyValueField({
   const generatedId = useId();
   const baseId = id ?? generatedId;
   const nextRowId = useRef(0);
-  const makeRows = (entries: readonly KeyValueEntry[]): Row[] =>
-    entries.map((entry) => ({ ...entry, id: `${baseId}-row-${nextRowId.current++}` }));
+  const makeRows = useCallback(
+    (entries: readonly KeyValueEntry[]): Row[] =>
+      entries.map((entry) => ({ ...entry, id: `${baseId}-row-${nextRowId.current++}` })),
+    [baseId],
+  );
 
   const [rows, setRows] = useState<Row[]>(() => makeRows(toEntries(value)));
-  const lastCommitted = useRef(JSON.stringify(toEntries(value)));
+  const [initialValue] = useState(() => JSON.stringify(toEntries(value)));
+  const lastCommitted = useRef(initialValue);
   const lastValid = useRef(true);
   const inert = readOnly || disabled;
   const errors = validateRows(rows);
-  const valid = errors.size === 0;
 
   useEffect(() => {
     const incoming = JSON.stringify(toEntries(value));
     if (incoming === lastCommitted.current) return;
     lastCommitted.current = incoming;
     setRows(makeRows(toEntries(value)));
-  }, [value]);
-
-  useEffect(() => {
-    if (lastValid.current === valid) return;
-    lastValid.current = valid;
-    onValidityChange?.(valid);
-  }, [valid, onValidityChange]);
+  }, [value, makeRows]);
 
   function commit(nextRows: Row[]) {
     setRows(nextRows);
-    if (validateRows(nextRows).size > 0) return;
+    const valid = validateRows(nextRows).size === 0;
+    if (lastValid.current !== valid) {
+      lastValid.current = valid;
+      onValidityChange?.(valid);
+    }
+    if (!valid) return;
     const entries = committedEntries(nextRows);
     lastCommitted.current = JSON.stringify(entries);
     onChange(output === "entries" ? entries : Object.fromEntries(entries.map(({ key, value: v }) => [key, v])));
