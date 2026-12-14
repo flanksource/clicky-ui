@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { fetchCacheResource } from "../hooks/use-cache-resource";
+import { JsonView } from "../data/JsonView";
 import { Button } from "../components/button";
 import { DataTable, type DataTableColumn } from "../data/DataTable";
 import { ProgressBar } from "../data/ProgressBar";
@@ -37,19 +40,22 @@ type Row = { id: string; resource: string; scope: string; stats?: Scope; status?
 function TierCell({ tier, level }: { tier: Tier | undefined; level: keyof typeof colors }) {
   if (!tier) return <span className="text-muted-foreground">—</span>;
   if (tier.disabled) return <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">Off</span>;
-  if (!tier.entries && !tier.attempts && !tier.truncated) return <span className="text-xs text-muted-foreground">Empty</span>;
+  const hasStorage = tier.entries > 0 || tier.bytes > 0;
+  if (!hasStorage && !tier.attempts) return <span className="text-xs text-muted-foreground">{tier.truncated ? "—" : "Empty"}</span>;
   const prefix = tier.truncated ? "≥ " : "";
-  const size = prefix + formatBytes(tier.bytes);
-  const entries = prefix + formatShort(tier.entries);
   return (
     <div className="space-y-1 text-xs tabular-nums">
-      <div className="flex items-center justify-between gap-2" title={tier.truncated ? "Lower bound from sampled records" : undefined}>
-        <span className="font-medium text-foreground">{size}</span>
-        <span className="text-muted-foreground">
-          {entries} {tier.entries === 1 ? "entry" : "entries"}
-        </span>
-      </div>
-      {tier.attempts ? (
+      {hasStorage && (
+        <div className="flex items-center justify-between gap-2" title={tier.truncated ? "Lower bound from sampled records" : undefined}>
+          {tier.bytes > 0 && <span className="font-medium text-foreground">{prefix + formatBytes(tier.bytes)}</span>}
+          {tier.entries > 0 && (
+            <span className="text-muted-foreground">
+              {prefix + formatShort(tier.entries)} {tier.entries === 1 ? "entry" : "entries"}
+            </span>
+          )}
+        </div>
+      )}
+      {tier.attempts > 0 && (
         <div className="flex items-center gap-2" title={exact.format(tier.hits) + " hits from " + exact.format(tier.attempts) + " gets"}>
           <ProgressBar
             label={tier.tier + " hit rate"}
@@ -58,13 +64,17 @@ function TierCell({ tier, level }: { tier: Tier | undefined; level: keyof typeof
             total={tier.attempts}
             segments={[{ count: tier.hits, label: "hits", color: colors[level] }]}
           />
-          <span>{percent.format(tier.hitRate)}</span>
-          <span className="text-muted-foreground" title="Mean hit latency">
-            {tier.hits ? formatLatency(tier.meanMs) : "—"}
-          </span>
+          {tier.hits > 0 ? (
+            <>
+              <span>{percent.format(tier.hitRate)}</span>
+              <span className="text-muted-foreground" title="Mean hit latency">
+                {formatLatency(tier.meanMs)}
+              </span>
+            </>
+          ) : (
+            <span>{formatShort(tier.attempts)} {tier.attempts === 1 ? "miss" : "misses"}</span>
+          )}
         </div>
-      ) : (
-        <span className="text-muted-foreground">No gets</span>
       )}
     </div>
   );
@@ -102,16 +112,18 @@ function Overall({ stats }: { stats: Scope }) {
 const columns: DataTableColumn<Row>[] = [
   {
     key: "resource",
-    label: "Cache / scope",
+    label: "Cache",
     minWidth: 145,
     grow: true,
     accessor: (row) => row.resource + " " + row.scope,
     render: (_, row) => (
       <div className="text-xs">
         <div className="font-semibold">{row.resource}</div>
-        <div className="max-w-48 truncate text-muted-foreground" title={row.scope}>
-          {row.status ?? (row.scope.length > 24 ? row.scope.slice(0, 8) + "…" + row.scope.slice(-8) : row.scope)}
-        </div>
+        {(row.status || row.scope) && (
+          <div className="max-w-48 truncate text-muted-foreground" title={row.scope}>
+            {row.status ?? (row.scope.length > 24 ? row.scope.slice(0, 8) + "…" + row.scope.slice(-8) : row.scope)}
+          </div>
+        )}
       </div>
     ),
   },
@@ -214,19 +226,52 @@ function Details({ stats }: { stats: Scope }) {
   );
 }
 
-type Props = { resources: CacheResource[] | undefined; refreshing: boolean; refresh: () => void };
-export function CacheTable({ resources, refreshing, refresh }: Props) {
+function CacheContents({ base, resource }: { base: string; resource: string }) {
+  const [offset, setOffset] = useState(0);
+  const { data, error, isFetching, refetch } = useQuery({
+    queryKey: ["clicky-devtools", "contents", base, resource, offset],
+    queryFn: ({ signal }) => fetchCacheResource<unknown>({ base, resource, params: { limit: "20", offset: String(offset) }, signal }),
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const end = offset + (data?.rows.length ?? 0);
+  return (
+    <section aria-label={resource + " contents"} className="space-y-2 border-t border-border p-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <strong>Cache contents</strong>
+        <span className="mr-auto text-muted-foreground">All accessible scopes</span>
+        {data && data.rows.length > 0 && <span>{offset + 1}–{end} of {data.total}</span>}
+        <Button size="sm" variant="outline" disabled={isFetching} onClick={() => void refetch()}>Reload</Button>
+        <Button size="sm" variant="outline" disabled={!offset || isFetching} onClick={() => setOffset(Math.max(0, offset - 20))}>Previous</Button>
+        <Button size="sm" variant="outline" disabled={!data || isFetching || !data.rows.length || end >= data.total} onClick={() => setOffset(end)}>Next</Button>
+      </div>
+      {error ? <p role="alert">{error.message}</p> : !data ? <p role="status">Loading records…</p> : data.rows.length ? (
+        <div className="max-h-96 overflow-auto"><JsonView key={offset} data={data.rows} format="json" density="compact" /></div>
+      ) : <p>No records on this page.</p>}
+    </section>
+  );
+}
+
+export type CacheContentsOptions = { contentsBase?: ((resource: string) => string | undefined) | undefined };
+type Props = CacheContentsOptions & { resources: CacheResource[] | undefined; refreshing: boolean; refresh: () => void };
+export function CacheTable({ resources, refreshing, refresh, contentsBase }: Props) {
   const [selected, setSelected] = useState("");
   const visible = selected ? resources?.filter((item) => item.resource === selected) : resources;
   const rows =
     visible?.flatMap<Row>(({ resource, scopes }) => {
       if (!scopes?.length) return [{ resource, id: resource, scope: "", status: scopes ? "No active scopes" : "Tier metrics unavailable" }];
-      return scopes.map((stats) => ({ id: JSON.stringify([resource, stats.scope]), resource, scope: stats.scope || "Default", stats }));
+      return scopes.map((stats) => ({
+        id: JSON.stringify([resource, stats.scope]),
+        resource,
+        scope: scopes.length > 1 ? stats.scope || "Default" : "",
+        stats,
+      }));
     }) ?? [];
   return (
     <DataTable<Row>
       showGlobalFilter
-      globalFilterPlaceholder="Search caches and scopes…"
+      globalFilterPlaceholder="Search caches…"
       filterBarProps={{
         leading: (
           <label className="ml-2 flex items-center gap-2 text-xs text-muted-foreground">
@@ -256,7 +301,18 @@ export function CacheTable({ resources, refreshing, refresh }: Props) {
       density="compact"
       emptyMessage={refreshing ? "Loading caches…" : resources?.length ? "No matching caches" : "No registered caches"}
       isRowClickable={(row) => !!row.stats}
-      renderExpandedRow={({ stats }) => (stats ? <Details stats={stats} /> : null)}
+      renderExpandedRow={({ stats, resource, id }) => {
+        if (!stats) return null;
+        const base = contentsBase?.(resource);
+        return (
+          <>
+            <Details stats={stats} />
+            {base ? <CacheContents key={id} base={base} resource={resource} /> : contentsBase && (
+              <p className="px-3 py-2 text-xs text-muted-foreground">Only statistics are available for this cache.</p>
+            )}
+          </>
+        );
+      }}
     />
   );
 }

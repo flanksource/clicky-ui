@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "../components/button";
 import { DataTable } from "../data/DataTable";
-import { CacheTable, type CacheResource } from "./CacheTable";
+import { CacheTable, type CacheContentsOptions, type CacheResource } from "./CacheTable";
 import { JsonView } from "../data/JsonView";
 import { Tabs } from "../layout/Tabs";
 import { registerDebugConsole, setDebugCaptureLevel, setDebugConsoleOpen } from "../data/debugConsoleSignal";
@@ -198,12 +198,12 @@ function Inspection() {
   );
 }
 
-export function CacheView({ enabled = true }: { enabled?: boolean }) {
+export function CacheView({ enabled = true, contentsBase }: CacheContentsOptions & { enabled?: boolean }) {
   const { data, error, refetch, isFetching } = useSnapshot<CacheResource[]>(client.root + "/cache", enabled);
   return (
     <>
       {error && <p role="alert">{error.message}</p>}
-      <CacheTable resources={data} refreshing={isFetching} refresh={() => void refetch()} />
+      <CacheTable resources={data} refreshing={isFetching} refresh={() => void refetch()} contentsBase={contentsBase} />
     </>
   );
 }

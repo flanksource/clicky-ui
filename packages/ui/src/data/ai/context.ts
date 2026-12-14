@@ -25,6 +25,8 @@ export type ContextTone = "info" | "success" | "warning" | "danger" | "neutral";
 
 /** Per-type display style for context badges, keyed by `ChatContextItem.type`. */
 export interface ContextTypeStyle {
+  /** Resolve the attached item's destination in the host application. */
+  href?: (item: ChatContextItem) => string;
   /** Iconify name or an imported icon component. */
   icon?: string | StaticIconComponent;
   /** Semantic colour from the theme tokens — the alternative to hand-written
