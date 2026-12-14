@@ -98,7 +98,7 @@ export default defineConfig(({ mode }) => {
               "src/test/**",
               "src/test/**/*",
             ],
-            aliasesExclude: [/^react(?:\/.*)?$/],
+            pathsToAliases: false,
             rollupTypes: false,
             skipDiagnostics: true,
             logDiagnostics: false,

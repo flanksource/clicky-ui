@@ -126,12 +126,12 @@
     "tailwindcss": "catalog:"
   },
   "peerDependencies": {
-    "@flanksource/clicky-ui": "^0.3.66",
+    "@flanksource/clicky-ui": "catalog:",
     "react": "^18.3.1 || ^19.0.0",
     "react-dom": "^18.3.1 || ^19.0.0"
   },
   "devDependencies": {
-    "@flanksource/clicky-ui": "workspace:*",
+    "@flanksource/clicky-ui": "catalog:",
     "@flanksource/facet": "catalog:",
     "@playwright/test": "catalog:",
     "@tailwindcss/node": "catalog:",

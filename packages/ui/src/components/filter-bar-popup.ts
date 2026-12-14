@@ -9,8 +9,18 @@ import {
   useInteractions,
   useRole,
   type Placement,
+  type UseFloatingReturn,
+  type UseInteractionsReturn,
 } from "@floating-ui/react";
 import { useEscapeLayer, useFloatingZIndex } from "../overlay/modalStack";
+
+type AnchoredPopup = Pick<
+  UseFloatingReturn,
+  "refs" | "floatingStyles" | "context"
+> &
+  Pick<UseInteractionsReturn, "getReferenceProps" | "getFloatingProps"> & {
+    floatingZ: number;
+  };
 
 // Anchored popup wired through floating-ui's portal so it escapes `overflow`
 // clipping from scroll-container ancestors (e.g. AppLayout's `<main>`), matching
@@ -19,7 +29,7 @@ export function useAnchoredPopup(
   open: boolean,
   onOpenChange: (open: boolean) => void,
   placement: Placement = "bottom-start",
-) {
+): AnchoredPopup {
   const floatingZ = useFloatingZIndex();
   const { refs, floatingStyles, context } = useFloating({
     open,

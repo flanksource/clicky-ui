@@ -1,0 +1,34 @@
+base: main
+
+dependencies:
+  pnpm:
+    enabled: true
+    frozenLockfile: true
+    roots: [.]
+
+prepare:
+  - name: icons
+    run: pnpm --filter @flanksource/clicky-ui run build:icons
+    inputs:
+      - packages/ui/icons/**
+      - packages/ui/scripts/build-icons.ts
+      - packages/ui/scripts/icon-sources.ts
+    outputs:
+      - packages/ui/src/icons
+      - packages/ui/NOTICE.md
+  - name: library
+    # Package the prepared dist with `pnpm --filter @flanksource/clicky-ui run build --publish-only`.
+    run: pnpm --filter @flanksource/clicky-ui run build:artifacts
+    inputs:
+      - packages/ui/**
+      - packages/page-runtime/**
+      - tsconfig.base.json
+    outputs: [packages/ui/dist]
+    env: [GAVEL_PROXY_REVISION, NODE_ENV]
+
+warm:
+  onMiss: true
+
+prune:
+  maxAge: 7d
+  maxTemplates: 2

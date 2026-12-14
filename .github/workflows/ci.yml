@@ -69,7 +69,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Gavel tests
-        uses: flanksource/gavel@4c5015446610371c852fd866bfbe0efa77f24c9d # v0.0.80
+        uses: flanksource/gavel@e547486747e3964ea6d18dbb1573adb73692ac35 # v0.0.189
         with:
           version: v0.0.80
           args: test --framework vitest --concurrency 1 --test-timeout 10m --timeout 15m
@@ -101,7 +101,7 @@ jobs:
       - name: Build library
         run: pnpm --filter @flanksource/clicky-ui run build
       - name: Gavel lint
-        uses: flanksource/gavel@4c5015446610371c852fd866bfbe0efa77f24c9d # v0.0.80
+        uses: flanksource/gavel@e547486747e3964ea6d18dbb1573adb73692ac35 # v0.0.189
         with:
           version: v0.0.80
           args: ${{ github.event_name == 'pull_request' && 'lint --changed' || 'lint' }}
@@ -180,7 +180,7 @@ jobs:
           pnpm --filter @flanksource/clicky-ui run build
           pnpm --filter kitchen-sink exec vite build
       - name: Gavel e2e tests
-        uses: flanksource/gavel@4c5015446610371c852fd866bfbe0efa77f24c9d # v0.0.80
+        uses: flanksource/gavel@e547486747e3964ea6d18dbb1573adb73692ac35 # v0.0.189
         with:
           version: v0.0.80
           args: test --framework playwright --test-timeout 10m --timeout 15m
