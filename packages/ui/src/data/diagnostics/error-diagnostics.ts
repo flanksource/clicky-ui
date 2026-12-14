@@ -38,6 +38,37 @@ export function normalizeErrorDiagnostics(
   value: unknown,
   fallback?: string | null,
 ): ErrorDiagnostics | null {
+  const diagnostics = readErrorDiagnostics(value, fallback);
+  if (!diagnostics?.message.startsWith("Type validation failed: Value: ")) return diagnostics;
+  const [payload, errors] = diagnostics.message.slice("Type validation failed: Value: ".length).split(".\nError message: ");
+  if (!payload || !errors) return diagnostics;
+  const chunk = objectRecord(parseInlineJsonContextValue(payload));
+  const issues = parseInlineJsonContextValue(errors);
+  if (typeof chunk?.type !== "string" || !Array.isArray(issues)) return diagnostics;
+
+  // Zod lists every union alternative. Only the matching variant accepts this event's type.
+  const branches = objectRecord(issues[0])?.errors;
+  const matching = Array.isArray(branches)
+    ? branches.find((branch: unknown) => Array.isArray(branch) && !branch.some((issue: unknown) => {
+        const path = objectRecord(issue)?.path;
+        return Array.isArray(path) && path[0] === "type";
+      }))
+    : issues;
+  const issue = Array.isArray(matching) ? objectRecord(matching[0]) : null;
+  const field = Array.isArray(issue?.path) ? issue.path.join(".") : "";
+  const reason = typeof issue?.message === "string" ? ` (${field ? field + ": " : ""}${issue.message})` : "";
+  return {
+    ...diagnostics,
+    message: `Invalid ${chunk.type} event${reason}`,
+    details: [
+      { label: "Invalid value", value: JSON.stringify(chunk, null, 2) },
+      { label: "Validation errors", value: JSON.stringify(issues, null, 2) },
+      ...(diagnostics.details ?? []),
+    ],
+  };
+}
+
+function readErrorDiagnostics(value: unknown, fallback?: string | null): ErrorDiagnostics | null {
   if (!value) return null;
   if (typeof value === "string") {
     return value.trim() ? { message: value, context: [] } : null;

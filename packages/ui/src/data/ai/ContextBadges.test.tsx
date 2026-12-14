@@ -13,6 +13,18 @@ const typeConfig: ContextTypeConfig = {
 };
 
 describe("ContextBadges", () => {
+  it("links configured labels and leaves removal independent", () => {
+    const remove = vi.fn();
+    render(<ContextBadges items={items} onRemove={remove} typeConfig={{ record: { href: item => "/records/" + item.id } }} />);
+    const link = screen.getByRole("link", { name: "Order 42" });
+    expect(link).toHaveAttribute("href", "/records/a");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    const button = screen.getByRole("button", { name: "Remove Order 42" });
+    expect(link).not.toContainElement(button);
+    fireEvent.click(button);
+    expect(remove).toHaveBeenCalledWith("a");
+  });
+
   it("renders a chip per item with label and field detail", () => {
     render(<ContextBadges items={items} typeConfig={typeConfig} />);
     expect(screen.getByText("Order 42")).toBeInTheDocument();

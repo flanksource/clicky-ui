@@ -30,6 +30,24 @@ describe("parseDiagnosticsStackTrace", () => {
 });
 
 describe("normalizeErrorDiagnostics", () => {
+  it("summarizes the matching stream variant and keeps the full validation JSON in details", () => {
+    const chunk = { type: "tool-output-error", toolCallId: "exec-1" };
+    const issues = [{ code: "invalid_union", errors: [
+      [{ path: ["type"], message: "Expected text-start" }],
+      [{ path: ["errorText"], message: "Expected string" }],
+    ] }];
+    const message = `Type validation failed: Value: ${JSON.stringify(chunk)}.\nError message: ${JSON.stringify(issues, null, 2)}`;
+    for (const error of [message, new Error(message)]) {
+      expect(normalizeErrorDiagnostics(error)).toMatchObject({
+        message: "Invalid tool-output-error event (errorText: Expected string)",
+        details: [
+          { label: "Invalid value", value: JSON.stringify(chunk, null, 2) },
+          { label: "Validation errors", value: JSON.stringify(issues, null, 2) },
+        ],
+      });
+    }
+  });
+
   it("preserves structured diagnostics carried by an Error", () => {
     const diagnostics = { message: "review failed", context: [["Review", "facet-reference-security-layers"]], details: [{ label: "Response", value: "ambiguous source" }] };
     const error = Object.assign(new Error("review failed"), { diagnostics });

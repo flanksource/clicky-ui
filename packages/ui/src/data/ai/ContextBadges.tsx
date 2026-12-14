@@ -58,6 +58,7 @@ export function ContextBadges({ items, onRemove, typeConfig, className }: Contex
     >
       {items.map((item) => {
         const style = styleFor(item.type, typeConfig);
+        const href = style.href?.(item);
         const d = detail(item);
         return (
           <span
@@ -76,7 +77,13 @@ export function ContextBadges({ items, onRemove, typeConfig, className }: Contex
                 className="size-3.5 shrink-0"
               />
             )}
-            <span className="font-medium truncate max-w-[180px]">{item.label}</span>
+            {href ? (
+              <a href={href} className="font-medium truncate max-w-[180px] underline underline-offset-2">
+                {item.label}
+              </a>
+            ) : (
+              <span className="font-medium truncate max-w-[180px]">{item.label}</span>
+            )}
             {d && <span className="opacity-70 truncate max-w-[100px]">{d}</span>}
             {item.preview && (
               <button
