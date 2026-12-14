@@ -47,6 +47,7 @@ import type { Comment, CommentAuthor, CommentConfig } from "./comment-types";
 
 export type CommentCardProps = {
   comment: Comment;
+  replyTo?: Comment;
   config: CommentConfig;
   /** Tighter padding for dense rails. */
   compact?: boolean;
@@ -339,6 +340,11 @@ function CommentBody(props: CommentBodyProps) {
           )}
         </div>
       </div>
+      {props.replyTo && (
+        <p className="truncate border-l-2 border-border pl-2 text-xs text-muted-foreground">
+          In reply to {props.replyTo.author?.name ?? "comment"} · {truncatePlain(props.replyTo.body)}
+        </p>
+      )}
       {editing && onEdit && (
         <CommentBodyEditor
           comment={comment}

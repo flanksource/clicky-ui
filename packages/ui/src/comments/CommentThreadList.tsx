@@ -1,4 +1,4 @@
-import { useEffect, useRef, type HTMLAttributes, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, type HTMLAttributes, type ReactNode } from "react";
 import { useCommentState } from "./comment-persistence";
 import { cn } from "../lib/utils";
 import { copyText } from "../components/clipboard";
@@ -103,6 +103,26 @@ export function CommentThreadList({
   const maximizedThread = maximizedRoot
     ? [maximizedRoot, ...sortReplies(replyMap.get(maximizedRoot.id) ?? [])]
     : [];
+  const pinnedParent = maximizedThread.find(message => message.id === replyingTo) ?? maximizedRoot;
+
+  function replyInput(parent: Comment, root: Comment, pinned = false) {
+    if (!onReply || (!pinned && (isMaximized || replyingTo !== parent.id))) return null;
+    if (config.canReplyTo?.(parent, root) === false) return null;
+    return (
+      <CommentReplyInput
+        key={parent.id}
+        pinned={pinned}
+        parentId={parent.id}
+        {...(parent.parentId && parent.author ? { replyToName: parent.author.name } : {})}
+        config={config}
+        onCancel={() => setReplyingTo(null)}
+        onSubmit={async body => {
+          await onReply(parent, body);
+          setReplyingTo(current => current === parent.id ? null : current);
+        }}
+      />
+    );
+  }
 
   function closeMaximized() {
     setMaximizedRootId(null);
@@ -110,17 +130,28 @@ export function CommentThreadList({
   }
 
   /** Handlers for `message`, a root or one of the replies of `thread` (whose first comment is the root). */
-  function cardHandlers(message: Comment, thread: readonly Comment[]) {
+  function cardHandlers(message: Comment, thread: readonly Comment[], pinned = false) {
     const id = message.id;
     // A reply's edit and delete are addressed to its thread's root, never to the parent it answers (which may itself be a reply).
     const root = thread[0]!;
     const rootId = root.id;
     const isReply = id !== rootId;
+    const replyTo = message.replyToId && thread.find(item => item.id === message.replyToId);
+    const canReply = config.canReplyTo?.(message, root) ?? (!isReply || pinned);
     const deleteReply = isReply ? onDeleteReply : undefined;
     const edit = isReply
       ? onEditReply && ((body: string) => onEditReply(rootId, id, body))
       : onEdit && ((body: string) => onEdit(id, body));
     return {
+      ...(replyTo ? { replyTo } : {}),
+      ...(onReply && canReply ? { onReply: () => {
+        const target = config.canReplyTo ? message : root;
+        if (pinned && pinnedParent === target) {
+          replyBar.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+        } else {
+          setReplyingTo(target.id);
+        }
+      } } : {}),
       ...(edit && config.canEditThread?.(root) !== false ? { onEdit: edit } : {}),
       ...(!isReply && onCreateTodo ? { onCreateTodo: () => onCreateTodo(thread) } : {}),
       ...(onUpdateStatus
@@ -176,40 +207,31 @@ export function CommentThreadList({
                   : {})}
                 {...(renderBody ? { renderBody } : {})}
                 {...cardHandlers(root, thread)}
-                {...(onReply ? { onReply: () => setReplyingTo(root.id) } : {})}
               />
               {renderRootDetails?.(root)}
               {replies.length > 0 && (
                 <div className="space-y-1.5">
                   {replies.map((reply) => (
-                    <CommentCard
-                      key={reply.id}
-                      comment={reply}
-                      config={config}
-                      compact={compact}
-                      defaultExpanded={defaultExpanded}
-                      {...(previewLines !== undefined ? { previewLines } : {})}
-                      onMaximize={() => setMaximizedRootId(root.id)}
-                      {...(threadToMarkdown
-                        ? { onCopy: () => copyText(threadToMarkdown(thread)) }
-                        : {})}
-                      {...(renderBody ? { renderBody } : {})}
-                      {...cardHandlers(reply, thread)}
-                    />
+                    <Fragment key={reply.id}>
+                      <CommentCard
+                        comment={reply}
+                        config={config}
+                        compact={compact}
+                        defaultExpanded={defaultExpanded}
+                        {...(previewLines !== undefined ? { previewLines } : {})}
+                        onMaximize={() => setMaximizedRootId(root.id)}
+                        {...(threadToMarkdown
+                          ? { onCopy: () => copyText(threadToMarkdown(thread)) }
+                          : {})}
+                        {...(renderBody ? { renderBody } : {})}
+                        {...cardHandlers(reply, thread)}
+                      />
+                      {replyInput(reply, root)}
+                    </Fragment>
                   ))}
                 </div>
               )}
-              {onReply && replyingTo === root.id && (
-                <CommentReplyInput
-                  parentId={root.id}
-                  config={config}
-                  onCancel={() => setReplyingTo(null)}
-                  onSubmit={async (body) => {
-                    await onReply(root, body);
-                    setReplyingTo(null);
-                  }}
-                />
-              )}
+              {replyInput(root, root)}
             </div>
           );
         })}
@@ -217,7 +239,7 @@ export function CommentThreadList({
       {maximizedRoot && (
         <Modal open onClose={closeMaximized} title="Comment thread" size="xl" className="h-[min(800px,90dvh)]"
           headerSlot={renderMaximizedActions?.(maximizedThread)}
-          footer={onReply && <div ref={replyBar}><CommentReplyInput key={maximizedRoot.id} pinned parentId={maximizedRoot.id} config={config} onCancel={() => {}} onSubmit={body => onReply(maximizedRoot, body)} /></div>}
+          footer={onReply && pinnedParent && <div ref={replyBar}>{replyInput(pinnedParent, maximizedRoot, true)}</div>}
         >
           <div className="space-y-3" data-testid="comment-thread-modal">
             {detailTabs.length > 0 && (
@@ -242,10 +264,7 @@ export function CommentThreadList({
                           }
                         : {})}
                       {...(renderBody ? { renderBody } : {})}
-                      {...cardHandlers(message, maximizedThread)}
-                      {...(onReply
-                        ? { onReply: () => replyBar.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus() }
-                        : {})}
+                      {...cardHandlers(message, maximizedThread, true)}
                     />
                     {message.id === maximizedRoot.id &&
                       renderRootDetails?.(maximizedRoot)}
