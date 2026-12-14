@@ -47,6 +47,7 @@ export type SpecEditorDialogProps = {
   open: boolean;
   title: string;
   detail: ValidPromptSpecDetail;
+  modelError?: string | undefined;
   saveDetail: (payload: PromptSpecSavePayload) => Promise<PromptSpecDetail>;
   onClose: () => void;
   onSaved: (detail: PromptSpecDetail) => void;
@@ -203,18 +204,26 @@ export function PromptPickerField({
   className,
   disabled,
 }: PromptPickerFieldProps) {
-  const [detail, setDetail] = useState<PromptSpecDetail | null>(null);
+  const [loaded, setDetail] = useState<PromptSpecDetail | null>(null);
+  const { detail, modelError } = useMemo(() => {
+    try {
+      return { detail: loaded && resolveModelShortcut(loaded, models, families) };
+    } catch (err) {
+      return { detail: loaded, modelError: err instanceof Error ? err.message : String(err) };
+    }
+  }, [loaded, models, families]);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
 
   const load = useCallback(() => {
     setError("");
     void loadDetail()
-      .then((next) => setDetail(resolveModelShortcut(next, models, families)))
+      .then(setDetail)
       .catch((err: unknown) => {
+        setDetail(null);
         setError(err instanceof Error ? err.message : "failed to load prompt");
       });
-  }, [families, loadDetail, models]);
+  }, [loadDetail]);
 
   useEffect(() => {
     load();
@@ -227,7 +236,7 @@ export function PromptPickerField({
   // actionable so the raw source can be repaired. Only a genuine load failure
   // (no detail) disables the row.
   const parseError = detail?.parseError ?? "";
-  const shownError = error || parseError;
+  const shownError = error || parseError || modelError;
   const isDisabled = disabled || !detail;
 
   const onSaved = (next: PromptSpecDetail) => {
@@ -275,6 +284,7 @@ export function PromptPickerField({
         detail &&
         (isValidPromptSpecDetail(detail) ? (
           <SpecEditorDialog
+            modelError={modelError}
             open={editing}
             title={title}
             detail={detail}
@@ -304,6 +314,7 @@ export function SpecEditorDialog({
   open,
   title,
   detail,
+  modelError,
   saveDetail,
   onClose,
   onSaved,
@@ -315,6 +326,7 @@ export function SpecEditorDialog({
   const [value, setValue] = useState<AISpecRuntimeValue>(() =>
     specToPromptRuntimeValue(detail.spec, detail.body),
   );
+  const unresolved = value.model === detail.spec.model && modelError;
   const selectedSource = detail.source === "file" ? "file" : "inline";
   const initialSource = sources.includes(selectedSource)
     ? selectedSource
@@ -415,7 +427,7 @@ export function SpecEditorDialog({
             <Button
               type="button"
               onClick={save}
-              disabled={saving || (source === "file" && path.trim() === "")}
+              disabled={saving || !!unresolved || (source === "file" && path.trim() === "")}
             >
               {saving ? "Saving..." : "Save"}
             </Button>
@@ -451,6 +463,11 @@ export function SpecEditorDialog({
           )}
         </div>
 
+        {unresolved && (
+          <p role="alert" className="text-sm text-destructive">
+            {unresolved}. Select a model or clear the override to inherit the default.
+          </p>
+        )}
         <SpecRuntimeEditor
           value={value}
           onChange={setValue}

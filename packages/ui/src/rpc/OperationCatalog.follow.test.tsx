@@ -44,7 +44,7 @@ class MockEventSource {
   }
 }
 
-function makeSpec({ withSessions = true } = {}): OpenAPISpec {
+function makeSpec({ withSessions = true, cursor = false } = {}): OpenAPISpec {
   const paths: OpenAPISpec["paths"] = {
     [LIST_PATH]: {
       get: {
@@ -55,6 +55,7 @@ function makeSpec({ withSessions = true } = {}): OpenAPISpec {
           { name: "status", in: "query", schema: { type: "string" }, "x-clicky": { role: "filter" } },
           { name: "limit", in: "query", schema: { type: "integer" }, "x-clicky": { role: "limit" } },
           { name: "offset", in: "query", schema: { type: "integer" }, "x-clicky": { role: "offset" } },
+          ...(cursor ? [{ name: "cursor", in: "query" as const, "x-clicky": { role: "cursor" as const } }] : []),
         ],
         responses: {},
       },
@@ -151,6 +152,8 @@ function renderCatalog(props: {
   client: OperationsApiClient;
   follow?: OperationCatalogFollowOption;
   lockedValues?: Record<string, string>;
+  walk?: boolean;
+  recorded?: boolean;
 }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const tree = (lockedValues: Record<string, string> | undefined) => (
@@ -162,6 +165,10 @@ function renderCatalog(props: {
         client={props.client}
         renderLink={renderFakeLink}
         follow={props.follow ?? true}
+        {...(props.recorded ? { recordedStream: { generation: "gen", through: 2 } } : {})}
+        {...(props.walk ? { resultRenderer: ({ defaultView, infinite }) => (
+          <>{defaultView}<button onClick={infinite?.onLoadMore}>Older</button></>
+        ) } : {})}
         {...(lockedValues ? { lockedValues } : {})}
       />
     </QueryClientProvider>
@@ -194,6 +201,120 @@ describe("OperationCatalog follow mode", () => {
     await screen.findByText("a1");
     await waitFor(() => expect(postCalls(fetchMock)).toHaveLength(1));
     expect(postCalls(fetchMock)[0]?.[0]).toBe(`/api/v1/profile/things/sessions?follow=true&stream=s1`);
+  });
+
+  it("windows the loaded cursor rows even on the last page", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.tagName === "TR" ? 40 : 400;
+    });
+    const rows = Array.from({ length: 10_000 }, (_, i) => tableRow(`event-${i}`, "ok"));
+    const client = makeClient(makeSpec({ cursor: true }), listResponse(rows));
+    const { container } = renderCatalog({ client, follow: false });
+    await screen.findByText("event-0");
+    expect(container.querySelector("tbody tr[data-index='0']")).toBeTruthy();
+    expect(container.querySelectorAll("tbody tr").length).toBeLessThan(100);
+  });
+
+  it("keeps the visible live rows when the buffer fills until the reader requests newer events", async () => {
+    stubFetch();
+    const client = makeClient(
+      makeSpec({ cursor: true }),
+      listResponse([tableRow("history", "ok")]),
+    );
+    renderCatalog({ client, recorded: true, follow: { maxRows: 1 } });
+    await screen.findByText("history");
+    await waitFor(() => expect(MockEventSource.instances).toHaveLength(1));
+    function arrive(seq: number) {
+      act(() =>
+        MockEventSource.instances[0]!.emit("event", {
+          sessionId: SESSION_ID,
+          sequence: seq,
+          row: { seq },
+          clickyRow: tableRow("row-" + seq, "ok"),
+        }),
+      );
+    }
+    arrive(3);
+    await screen.findByText("row-3");
+    arrive(4);
+    await screen.findByText(/1 new event/i);
+    expect(screen.getByText("row-3")).toBeTruthy();
+    expect(screen.queryByText("row-4")).toBeNull();
+    expect(client.executeCommand).toHaveBeenCalledTimes(1);
+    act(() => screen.getByText(/1 new event/i).click());
+    await waitFor(() => expect(client.executeCommand).toHaveBeenCalledTimes(2));
+  });
+
+  it("buffers recorded rows without reloading history while paused", async () => {
+    stubFetch();
+    const client = makeClient(
+      makeSpec({ cursor: true }),
+      listResponse([tableRow("history", "ok")]),
+    );
+    renderCatalog({
+      client,
+      recorded: true,
+      follow: { mode: "append", params: { afterSeq: "2" } },
+    });
+    await screen.findByText("history");
+    await waitFor(() => expect(MockEventSource.instances).toHaveLength(1));
+    act(() => screen.getByRole("button", { name: "Pause" }).click());
+    act(() =>
+      MockEventSource.instances[0]!.emit("event", {
+        sessionId: SESSION_ID,
+        sequence: 1,
+        row: { seq: 3 },
+        clickyRow: tableRow("fresh", "ok"),
+      }),
+    );
+    expect(screen.queryByText("fresh")).toBeNull();
+    await screen.findByText(/1 new event/i);
+    act(() => screen.getByRole("button", { name: "Resume" }).click());
+    await screen.findByText("fresh");
+    expect(client.executeCommand).toHaveBeenCalledTimes(1);
+    expect(MockEventSource.instances).toHaveLength(1);
+  });
+
+  it("keeps filtered live arrivals across cursor pages without refetching or duplicating history", async () => {
+    const fetchMock = stubFetch();
+    const first = listResponse([tableRow("a2", "open")]);
+    first.pagination = { ...first.pagination!, hasMore: true, nextCursor: "older" };
+    const client = makeClient(makeSpec({ cursor: true }), listResponse([tableRow("a1", "open")]));
+    vi.mocked(client.executeCommand).mockResolvedValueOnce(first);
+    renderCatalog({
+      client,
+      walk: true,
+      lockedValues: { stream: "s1", status: "open" },
+      follow: { mode: "append", params: { afterSeq: "2" } },
+    });
+    await screen.findByText("a2");
+    await waitFor(() => expect(MockEventSource.instances).toHaveLength(1));
+    const emit = (id: string, sequence: number) =>
+      MockEventSource.instances[0]!.emit("event", {
+        sessionId: SESSION_ID,
+        sequence,
+        row: { _id: id },
+        clickyRow: tableRow(id, "open"),
+      });
+    act(() => emit("a3", 1));
+    await screen.findByText("a3");
+    act(() => screen.getByText("Older").click());
+    await screen.findByText("a1");
+    act(() => {
+      emit("a2", 2);
+      emit("a4", 3);
+    });
+    await screen.findByText("a4");
+    expect(screen.getAllByText(/^a\d$/).map((cell) => cell.textContent)).toEqual([
+      "a4",
+      "a3",
+      "a2",
+      "a1",
+    ]);
+    expect(client.executeCommand).toHaveBeenCalledTimes(2);
+    expect(postCalls(fetchMock).map(([url]) => url)).toEqual([
+      `${SESSIONS_PATH}?follow=true&afterSeq=2&status=open&stream=s1`,
+    ]);
   });
 
   it("merges live rows into the table, de-duplicated against the current page", async () => {

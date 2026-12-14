@@ -14,6 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@e965/xlsx": "catalog:",
     "@flanksource/clicky-ui": "workspace:*",
     "@flanksource/facet": "catalog:",
     "@flanksource/icons": "catalog:",
@@ -25,6 +26,7 @@
     "dom-accessibility-api": "catalog:",
     "modern-screenshot": "catalog:",
     "monaco-editor": "catalog:",
+    "pdf-lib": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "yaml": "catalog:"

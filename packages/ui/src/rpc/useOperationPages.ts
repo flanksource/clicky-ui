@@ -33,6 +33,7 @@ export type OperationPagesOptions = {
   paginationMode?: "paged" | "infinite";
   /** Poll the current server page while it can change, in milliseconds. */
   refreshIntervalMs?: number;
+  generation?: string;
 };
 
 export type OperationPages = {
@@ -76,6 +77,7 @@ export function useOperationPages({
   filters,
   paginationMode,
   refreshIntervalMs,
+  generation,
 }: OperationPagesOptions): OperationPages {
   const queryClient = useQueryClient();
   const cursorParam = cursorParameterName(parameters);
@@ -130,8 +132,8 @@ export function useOperationPages({
   // invalidate ["operation-list"] after a mutation, and a walk that fell
   // outside that prefix would keep serving rows the mutation changed.
   const walkKey = useMemo(
-    () => [LIST_KEY, "walk", method, path, walkFilters],
-    [method, path, walkFilters],
+    () => [LIST_KEY, "walk", method, path, walkFilters, ...(generation ? [generation] : [])],
+    [method, path, walkFilters, generation],
   );
 
   const walk = useInfiniteQuery<
@@ -151,8 +153,9 @@ export function useOperationPages({
     getNextPageParam: (lastPage) =>
       lastPage.pagination?.hasMore ? lastPage.pagination.nextCursor : undefined,
     enabled: !!endpoint && walkMode,
-    placeholderData: keepPreviousData,
-    staleTime: 30_000,
+    ...(generation
+      ? { staleTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false }
+      : { placeholderData: keepPreviousData, staleTime: 30_000 }),
     retry: 0,
   });
 

@@ -67,6 +67,18 @@ const FAMILIES: SpecRuntimeFamily[] = [
 ];
 
 describe("ProviderStatusPanel", () => {
+  it("shows host actions only for the expanded provider", () => {
+    const families = FAMILIES.map((family) => ({
+      ...family,
+      statusActions: <button>Configure {family.label}</button>,
+    }));
+    render(<ProviderStatusPanel models={MODELS} families={families} />);
+    expect(screen.getByRole("button", { name: "Configure Claude" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Codex, disabled" }));
+    expect(screen.queryByText("Configure Claude")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Configure Codex" })).toBeInTheDocument();
+  });
+
   it("groups provider issues and expands the first provider needing attention", () => {
     render(<ProviderStatusPanel models={MODELS} families={FAMILIES} />);
 

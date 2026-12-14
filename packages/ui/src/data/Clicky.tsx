@@ -373,6 +373,7 @@ export type ClickyProps = {
   detailDialogSize?: ModalSize;
   /** Dialog title when `detailStyle` is "dialog" for the first embedded table. */
   detailDialogTitle?: ClickyRowDetailTitle;
+  detailDialogFooter?: ClickyRowDetailTitle;
 };
 
 export type ClickyNodeViewProps = {
@@ -425,6 +426,7 @@ export type ClickyTableProps = {
   detailDialogSize?: ModalSize | undefined;
   /** Dialog title when `detailStyle` is "dialog". */
   detailDialogTitle?: ClickyRowDetailTitle | undefined;
+  detailDialogFooter?: ClickyRowDetailTitle | undefined;
 };
 
 export type ClickyTableRowSelection = DataTableRowSelection<ClickyRow> & {
@@ -473,6 +475,7 @@ type ClickyRuntimeContextValue = {
   tableDetailStyle?: "row" | "dialog" | undefined;
   tableDetailDialogSize?: ModalSize | undefined;
   tableDetailDialogTitle?: ClickyRowDetailTitle | undefined;
+  tableDetailDialogFooter?: ClickyRowDetailTitle | undefined;
   operations: ResolvedOperation[];
   operationsLoading: boolean;
 };
@@ -571,6 +574,9 @@ export function Clicky(props: ClickyProps) {
         {...(props.detailDialogTitle
           ? { tableDetailDialogTitle: props.detailDialogTitle }
           : {})}
+        {...(props.detailDialogFooter
+          ? { tableDetailDialogFooter: props.detailDialogFooter }
+          : {})}
         {...(tableMenuActions.length > 0 ? { tableMenuActions } : {})}
       >
         {props.url ? (
@@ -620,6 +626,7 @@ function ClickyRuntimeProvider({
   tableDetailStyle,
   tableDetailDialogSize,
   tableDetailDialogTitle,
+  tableDetailDialogFooter,
   children,
 }: {
   commandRuntime?: ClickyCommandRuntime | undefined;
@@ -645,6 +652,7 @@ function ClickyRuntimeProvider({
   tableDetailStyle?: "row" | "dialog" | undefined;
   tableDetailDialogSize?: ModalSize | undefined;
   tableDetailDialogTitle?: ClickyRowDetailTitle | undefined;
+  tableDetailDialogFooter?: ClickyRowDetailTitle | undefined;
   children: ReactNode;
 }) {
   if (!commandRuntime) {
@@ -670,6 +678,7 @@ function ClickyRuntimeProvider({
       tableRenderRowCard ||
       tableDetailStyle ||
       tableDetailDialogSize ||
+      tableDetailDialogFooter ||
       tableDetailDialogTitle;
     return (
       <ClickyRuntimeContext.Provider
@@ -699,6 +708,7 @@ function ClickyRuntimeProvider({
                 tableDetailStyle,
                 tableDetailDialogSize,
                 tableDetailDialogTitle,
+                tableDetailDialogFooter,
               }
             : clickyRuntimeContextDefault
         }
@@ -733,6 +743,7 @@ function ClickyRuntimeProvider({
       {...(tableDetailStyle ? { tableDetailStyle } : {})}
       {...(tableDetailDialogSize ? { tableDetailDialogSize } : {})}
       {...(tableDetailDialogTitle ? { tableDetailDialogTitle } : {})}
+      {...(tableDetailDialogFooter ? { tableDetailDialogFooter } : {})}
     >
       {children}
     </ClickyCommandRuntimeProvider>
@@ -763,6 +774,7 @@ function ClickyCommandRuntimeProvider({
   tableDetailStyle,
   tableDetailDialogSize,
   tableDetailDialogTitle,
+  tableDetailDialogFooter,
   children,
 }: {
   commandRuntime: ClickyCommandRuntime;
@@ -788,6 +800,7 @@ function ClickyCommandRuntimeProvider({
   tableDetailStyle?: "row" | "dialog" | undefined;
   tableDetailDialogSize?: ModalSize | undefined;
   tableDetailDialogTitle?: ClickyRowDetailTitle | undefined;
+  tableDetailDialogFooter?: ClickyRowDetailTitle | undefined;
   children: ReactNode;
 }) {
   const { operations, isLoading } = useOperations(commandRuntime.client);
@@ -816,6 +829,7 @@ function ClickyCommandRuntimeProvider({
       tableDetailStyle,
       tableDetailDialogSize,
       tableDetailDialogTitle,
+      tableDetailDialogFooter,
       operations,
       operationsLoading: isLoading,
     }),
@@ -845,6 +859,7 @@ function ClickyCommandRuntimeProvider({
       tableDetailStyle,
       tableDetailDialogSize,
       tableDetailDialogTitle,
+      tableDetailDialogFooter,
     ],
   );
 
@@ -2841,6 +2856,7 @@ export function ClickyTable({
   detailStyle,
   detailDialogSize,
   detailDialogTitle,
+  detailDialogFooter,
 }: ClickyTableProps) {
   const runtime = useContext(ClickyRuntimeContext);
   const rowClick = onTableRowClick ?? runtime.onTableRowClick;
@@ -2870,6 +2886,8 @@ export function ClickyTable({
     detailDialogSize ?? runtime.tableDetailDialogSize;
   const effectiveDetailDialogTitle =
     detailDialogTitle ?? runtime.tableDetailDialogTitle;
+  const effectiveDetailDialogFooter =
+    detailDialogFooter ?? runtime.tableDetailDialogFooter;
 
   const hiddenColumnNames = new Set(effectiveHiddenColumns);
   const visibleColumns = columns.filter(
@@ -3010,7 +3028,10 @@ export function ClickyTable({
   }).map((tableColumn, index) => {
     const render = effectiveCellRenderers?.[visibleColumns[index]!.name];
     return render
-      ? { ...tableColumn, render: (value: unknown, row: ClickyRow) => render(clickyCellRawValue(value as ClickyNode, visibleColumns[index]), clickyRowRawValues(row, columnsByName)) }
+      ? { ...tableColumn, render: (_value: unknown, row: ClickyRow) => {
+          const values = clickyRowRawValues(row, columnsByName);
+          return render(values[visibleColumns[index]!.name], values);
+        } }
       : tableColumn;
   });
 
@@ -3083,6 +3104,7 @@ export function ClickyTable({
         : {})}
       getRowId={(row, index) =>
         effectiveRowSelection?.getRowId(row, index) ??
+        (effectiveInfinite && row.cells.seq?.plain ? "seq-"+row.cells.seq.plain : undefined) ??
         (effectiveRenderRowCard && typeof clickyRowRawValues(row, columnsByName).id === "string"
           ? String(clickyRowRawValues(row, columnsByName).id)
           : undefined) ??
@@ -3111,7 +3133,7 @@ export function ClickyTable({
         ? { onCellFilterChange: effectiveCellFilterChange }
         : {})}
       {...(effectivePagination ? { pagination: effectivePagination } : {})}
-      {...(effectiveInfinite ? { infinite: effectiveInfinite } : {})}
+      {...(effectiveInfinite ? { infinite: effectiveInfinite, virtualize: rows.length > 50 } : {})}
       {...(effectiveMenuActions ? { menuActions: effectiveMenuActions } : {})}
       {...(effectiveLoading !== undefined ? { loading: effectiveLoading } : {})}
       {...(effectiveRenderRowDetail
@@ -3131,6 +3153,12 @@ export function ClickyTable({
         ? {
             detailDialogTitle: (row: ClickyRow) =>
               effectiveDetailDialogTitle(clickyRowRawValues(row, columnsByName)),
+          }
+        : {})}
+      {...(effectiveDetailDialogFooter
+        ? {
+            detailDialogFooter: (row: ClickyRow) =>
+              effectiveDetailDialogFooter(clickyRowRawValues(row, columnsByName)),
           }
         : {})}
     />

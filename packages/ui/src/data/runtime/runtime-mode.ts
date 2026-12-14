@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { StaticIconComponent } from "../Icon";
 import { UiCloud, UiColumns, UiRobotAi, UiTerminal } from "../../icons";
 import type { JsonSchemaProperty } from "../../components/json-schema-form-types";
@@ -138,6 +139,8 @@ export type RuntimePermissionCapabilities = {
 export type SpecRuntimeFamily = {
   id: string;
   label: string;
+  /** Host-supplied setup controls in the expanded provider status row. */
+  statusActions?: ReactNode;
   /** The model-catalog provider (`ChatModel.provider`) whose models this family runs. */
   provider: string;
   /** Namespace used by fully-qualified model ids when it differs from provider. */
@@ -245,7 +248,7 @@ export type RuntimeCatalogMode = {
   mode: SpecRuntimeMode;
   /** "api" (remote, in-process) or "cli" (supervised local binary). */
   kind?: string | undefined;
-  /** Rides the local CLI's own login; never consults an API key. */
+  /** Never consults an API key. Local CLI modes can still require login. */
   keyless?: boolean | undefined;
   /** The model id a picker should seed this mode with. */
   defaultModel?: string | undefined;

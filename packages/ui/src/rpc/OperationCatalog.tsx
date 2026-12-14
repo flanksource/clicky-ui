@@ -1,3 +1,12 @@
+import { Button } from "../components/button";
+import {
+  useRecordedWindow,
+  useRecordedPresentation,
+  loadedRows,
+  layoutColumns,
+  type ColumnLayout,
+  type RecordedStream,
+} from "./useRecordedStream";
 import {
   useCallback,
   useEffect,
@@ -8,6 +17,7 @@ import {
 } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useOperationPages } from "./useOperationPages";
+import { mergeExecutionPages } from "./executionPages";
 import { filterOperationsByDomain } from "./classify";
 import {
   filterOperationsBySurface,
@@ -171,6 +181,7 @@ export type OperationCatalogProps = {
     dialogSize?: ModalSize;
     /** Dialog title when `style` is "dialog", given the same raw row values as `render`. */
     title?: ClickyRowDetailTitle;
+    footer?: ClickyRowDetailTitle;
   };
   /** Override selected result table cells using raw server values. */
   cellRenderers?: ClickyCellRenderers;
@@ -187,10 +198,15 @@ export type OperationCatalogProps = {
    *
    * The session opens with the same locked values and active filters the
    * list request itself sends, and restarts whenever either changes.
+   * Append mode overlays `params` on the active filters for the subscription
+   * only. For example, `{ mode: "append", params: { afterSeq: "100" } }`
+   * keeps earlier events available through the list's cursor.
    * Pass `{ maxRows }` to size the in-memory live buffer (default 5,000 —
    * see `useLogTail`); older rows are evicted and counted as `dropped`.
    */
   follow?: OperationCatalogFollowOption;
+  recordedStream?: RecordedStream;
+  columnLayout?: ColumnLayout;
   /**
    * Turns the catalog into a picker: every row gets a checkbox, a row click
    * toggles it instead of opening the detail page, and the surface's action
@@ -234,12 +250,15 @@ export function OperationCatalog({
   cellRenderers,
   rowCard,
   follow,
+  recordedStream,
+  columnLayout,
   rowSelection,
 }: OperationCatalogProps) {
   const renderRowDetail = rowDetail?.render;
   const rowDetailStyle = rowDetail?.style;
   const rowDetailDialogSize = rowDetail?.dialogSize;
   const rowDetailTitle = rowDetail?.title;
+  const rowDetailFooter = rowDetail?.footer;
   const { operations, spec, isLoading } = useOperations(client);
   const filterShapes = spec?.components?.["x-clicky-filters"];
 
@@ -313,7 +332,7 @@ export function OperationCatalog({
     () => packLookupParameterValues(effectiveFilters, listParameters),
     [effectiveFilters, listParameters]
   );
-  const download = useMemo<ClickyDownloadOptions | undefined>(() => {
+  const exportOptions = useMemo<ClickyDownloadOptions | undefined>(() => {
     const meta = listEndpoint?.operation["x-clicky"]?.export;
     if (!meta) return undefined;
     return {
@@ -333,24 +352,35 @@ export function OperationCatalog({
     };
   }, [definition.title, listEndpoint]);
 
+  const recorded = useRecordedWindow(recordedStream, effectiveFilters, !!follow);
   const list = useOperationPages({
     client,
     endpoint: listEndpoint,
     parameters: listParameters,
-    filters: effectiveFilters,
+    filters: recorded.filters,
+    ...(recordedStream ? { generation: recordedStream.generation } : {}),
     ...(paginationMode ? { paginationMode } : {}),
     ...(refreshIntervalMs !== undefined ? { refreshIntervalMs } : {}),
   });
 
-  const { followEnabled, sessionOperation, followMissing, tail } =
-    useOperationCatalogFollow({
-      follow,
-      operations,
-      listEndpoint,
-      listParameters,
-      effectiveFilters,
-      showTable: !!listEndpoint,
-    });
+  const { followEnabled, sessionOperation, followMissing, tail } = useOperationCatalogFollow({
+    follow:
+      recordedStream && follow && !(typeof follow === "object" && follow.mode === "reconcile")
+        ? {
+            ...(typeof follow === "object" ? follow : {}),
+            mode: "append",
+            params: {
+              ...(typeof follow === "object" ? follow.params : {}),
+              afterSeq: String(recorded.through),
+            },
+          }
+        : follow,
+    operations,
+    listEndpoint,
+    listParameters,
+    effectiveFilters,
+    showTable: !!listEndpoint,
+  });
   const reconcileFollow = typeof follow === "object" && follow?.mode === "reconcile";
   const refetchList = useRef(list.refetch);
   refetchList.current = list.refetch;
@@ -579,7 +609,10 @@ export function OperationCatalog({
   // LogTailEvent.clickyRow); a row-shaped event without one is a stream
   // contract violation for a tabular follow surface, never guessed at as
   // plain text, so it is surfaced as an error rather than merged.
-  const followPartition = partitionFollowRows(tail.rows, tail.clickyRows);
+  const followPartition = useMemo(
+    () => partitionFollowRows(tail.rows, tail.clickyRows),
+    [tail.rows, tail.clickyRows]
+  );
   const followStreamError: LogTailError | null =
     tail.error ??
     (!reconcileFollow && followPartition.missingClickyRow
@@ -589,22 +622,51 @@ export function OperationCatalog({
             "a follow event arrived without its presented row (clickyRow) — the profile stopped sending it",
         }
       : null);
-  const followMerge =
-    followEnabled && sessionOperation && !reconcileFollow
-      ? mergeFollowRowsIntoResponse(
-          tableResponse,
-          followPartition.rows,
-          followOrder
-        )
-      : undefined;
+  const append = followEnabled && !!sessionOperation && !reconcileFollow;
+  const historyPages = (append || recordedStream) && list.infinite ? list.pages : undefined;
+  const history = useMemo(
+    () =>
+      layoutColumns(
+        historyPages && tableResponse ? mergeExecutionPages(historyPages) : tableResponse,
+        columnLayout,
+      ),
+    [historyPages, tableResponse, columnLayout],
+  );
+  const presentation = useRecordedPresentation({
+    key: JSON.stringify([
+      membershipFilterKey,
+      recordedStream?.generation,
+      recorded.through,
+      effectiveFilters.sort,
+      effectiveFilters.order,
+    ]),
+    enabled: !!recordedStream && append,
+    sorted:
+      (!!effectiveFilters.sort && effectiveFilters.sort !== "timestamp") ||
+      effectiveFilters.order === "asc",
+    rows: followPartition.rows,
+    raw: tail.rows,
+    dropped: tail.droppedRows,
+    through: recorded.through,
+    reset: recorded.reset,
+  });
+  const arrivals = recordedStream ? presentation.visible : followPartition.rows;
+  const followMerge = useMemo(
+    () => (append ? mergeFollowRowsIntoResponse(history, arrivals, followOrder) : undefined),
+    [append, history, arrivals, followOrder],
+  );
   const unavailableRows = rowSelection?.unavailableRows;
   const markRows = (response: ExecutionResponse | null) =>
-    response && unavailableRows
-      ? markUnavailableRows(response, unavailableRows)
-      : response;
-  const mergedTableResponse = markRows(
-    followMerge ? followMerge.response : tableResponse
-  );
+    response && unavailableRows ? markUnavailableRows(response, unavailableRows) : response;
+  const mergedTableResponse = markRows(followMerge ? followMerge.response : history);
+  const download = useMemo(() => {
+    if (!exportOptions || !recordedStream || presentation.boundary === undefined)
+      return exportOptions;
+    return {
+      ...exportOptions,
+      recorded: { loaded: loadedRows(mergedTableResponse), through: presentation.boundary },
+    };
+  }, [exportOptions, recordedStream, presentation.boundary, mergedTableResponse]);
   // The last fetch's total undercounts once live rows have been folded in
   // that it never saw — reported as a lower bound ("gte"), never restated as
   // an exact count nobody promised.
@@ -632,6 +694,7 @@ export function OperationCatalog({
 
   return (
     <div
+      onScrollCapture={recordedStream && append ? presentation.scroll : undefined}
       className="flex h-full min-h-0 flex-1 flex-col gap-2"
       data-slot="operation-catalog"
     >
@@ -683,7 +746,24 @@ export function OperationCatalog({
             )
           ) : (
             <>
-              {followEnabled && sessionOperation && (
+              {recordedStream && append && (
+                <div className="flex shrink-0 items-center gap-2 text-xs">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={presentation.paused ? presentation.reveal : presentation.pause}
+                  >
+                    {presentation.paused ? "Resume" : "Pause"}
+                  </Button>
+                  {presentation.pending > 0 && (
+                    <Button size="sm" onClick={presentation.reveal}>
+                      {presentation.pending.toLocaleString()} new {presentation.pending === 1 ? "event" : "events"}
+                    </Button>
+                  )}
+                  {presentation.paused && <span>Display paused · capture continues</span>}
+                </div>
+              )}
+              {followEnabled && sessionOperation && (!recordedStream || followStreamError) && (
                 <OperationCatalogFollowStatus
                   status={tail.status}
                   error={followStreamError}
@@ -775,7 +855,10 @@ export function OperationCatalog({
                     {...(rowDetailTitle
                       ? { detailDialogTitle: rowDetailTitle }
                       : {})}
-                    {...walkProps}
+                    {...(rowDetailFooter
+                      ? { detailDialogFooter: rowDetailFooter }
+                      : {})}
+                    {...(historyPages && list.infinite ? { infinite: list.infinite } : walkProps)}
                   />
                 );
                 return resultRenderer
@@ -805,6 +888,9 @@ export function OperationCatalog({
                         : {}),
                       ...(rowDetailTitle
                         ? { detailDialogTitle: rowDetailTitle }
+                        : {}),
+                      ...(rowDetailFooter
+                        ? { detailDialogFooter: rowDetailFooter }
                         : {}),
                       ...walkProps,
                     })

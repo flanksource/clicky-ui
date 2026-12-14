@@ -46,6 +46,7 @@ export type SessionHeaderProps = {
   title?: ReactNode;
   /** The host's own actions, placed beside the session controls on the title row. */
   actions?: ReactNode;
+  compact?: boolean;
   className?: string;
 };
 
@@ -75,6 +76,7 @@ export function SessionHeader({
   actionError,
   title,
   actions,
+  compact,
   className,
 }: SessionHeaderProps) {
   const active = !isSessionTerminal(session.state);
@@ -115,7 +117,7 @@ export function SessionHeader({
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          {!compact && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             {!profileIsHeading && <span className="font-mono">{session.profile}</span>}
             {session.events && <span className="font-mono">Event kind: {session.events.kind}</span>}
             <span className="inline-flex items-center gap-1">
@@ -165,7 +167,7 @@ export function SessionHeader({
                 </div>
               </details>
             ))}
-          </div>
+          </div>}
         </div>
         <div className="flex min-w-0 max-w-full flex-wrap items-start gap-2 empty:hidden" data-slot="session-header-actions">
           {actions}
@@ -181,17 +183,19 @@ export function SessionHeader({
           />
         </div>
       </div>
-      <SessionHeaderNotices session={session} active={active} actionError={actionError} />
+      <SessionHeaderNotices compact={!!compact} session={session} active={active} actionError={actionError} />
     </header>
   );
 }
 
 function SessionHeaderNotices({
+  compact,
   session,
   active,
   actionError,
 }: {
   session: SessionInfo;
+  compact: boolean;
   active: boolean;
   actionError: unknown;
 }) {
@@ -211,11 +215,16 @@ function SessionHeaderNotices({
           {session.error}
         </Callout>
       )}
-      {session.warning && (
+      {session.warning && (compact ? (
+        <details className="text-xs text-amber-700 dark:text-amber-300">
+          <summary className="cursor-pointer">Capture warning</summary>
+          {session.warning}
+        </details>
+      ) : (
         <Callout variant="warning" label="Warning">
           {session.warning}
         </Callout>
-      )}
+      ))}
       {eventsLost && session.events && (
         <Callout variant="warning" label="Events unavailable">
           {`Events were ${formatSessionStoreLocation(session.events.store)}; this server cannot read that store.`}

@@ -4,8 +4,11 @@ import type { AISpecRuntimeValue } from "../SpecRuntimeEditor.model";
 import { PromptPickerField, type PromptSpecSavePayload } from ".";
 
 vi.mock("../SpecRuntimeEditor", () => ({
-  SpecRuntimeEditor: ({ value }: { value: AISpecRuntimeValue }) => (
-    <output data-testid="runtime-value">{JSON.stringify(value)}</output>
+  SpecRuntimeEditor: ({ value, onChange }: { value: AISpecRuntimeValue; onChange: (value: AISpecRuntimeValue) => void }) => (
+    <>
+      <output data-testid="runtime-value">{JSON.stringify(value)}</output>
+      <button onClick={() => onChange({ ...value, model: "example-1-sol", mode: "agent" })}>Choose model</button>
+    </>
   ),
 }));
 
@@ -81,25 +84,31 @@ it("resolves agent:luna while loading and saves the canonical model fields", asy
   expect(onChange).toHaveBeenCalledWith({ inline: raw });
 });
 
-it("fails loudly when a shortcut does not identify one catalog model", async () => {
+it.each([
+  ["agent:missing", 0],
+  ["agent:sol:high", 3],
+] as const)("keeps %s editable and shows the resolution error", async (shortcut, count) => {
   const loaded = {
     id: "lint.fix",
     scope: "global",
     source: "inline" as const,
-    spec: { model: "agent:missing" },
+    spec: { model: shortcut },
     body: "Review the change.",
-    raw: "---\nmodel: agent:missing\n---\nReview the change.",
+    raw: `---\nmodel: ${shortcut}\n---\nReview the change.`,
   };
   const onChange = vi.fn();
 
+  const saveDetail = vi.fn(async (_payload: PromptSpecSavePayload) => ({
+    ...loaded, spec: { model: "example-1-sol", mode: "agent" },
+  }));
   render(
     <PromptPickerField
       value={{ inline: loaded.raw }}
       onChange={onChange}
       title="Lint fix"
       loadDetail={() => Promise.resolve(loaded)}
-      saveDetail={() => Promise.resolve(loaded)}
-      models={models}
+      saveDetail={saveDetail}
+      models={[1, 2, 3].map(n => ({ ...models[0]!, id: `example-${n}-sol` }))}
       families={families}
     />
   );
@@ -107,9 +116,19 @@ it("fails loudly when a shortcut does not identify one catalog model", async () 
   const row = await screen.findByRole("button", {
     name: "Edit prompt Lint fix",
   });
-  await waitFor(() => expect(row).toBeDisabled());
+  await waitFor(() => expect(row).toBeEnabled());
   expect(row).toHaveTextContent(
-    'model shortcut "agent:missing" matched 0 catalog models'
+    `model shortcut "${shortcut}" matched ${count} catalog models`
   );
+  fireEvent.click(row);
+  expect(await screen.findByTestId("runtime-value")).toHaveTextContent(shortcut);
+  expect(screen.getByRole("dialog")).toHaveTextContent("catalog models");
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   expect(onChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(saveDetail).toHaveBeenCalledWith({
+    source: "inline", path: undefined, spec: { model: "example-1-sol", mode: "agent" },
+    body: loaded.body, baseRaw: loaded.raw,
+  }));
 });

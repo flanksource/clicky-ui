@@ -42,6 +42,9 @@ catalogs:
     '@codemirror/view':
       specifier: ^6.43.4
       version: 6.43.4
+    '@e965/xlsx':
+      specifier: 0.20.3
+      version: 0.20.3
     '@flanksource/clicky-ui':
       specifier: ^0.3.100
       version: 0.3.100
@@ -213,6 +216,9 @@ catalogs:
     oxlint:
       specifier: ^1.60.0
       version: 1.60.0
+    pdf-lib:
+      specifier: 1.17.1
+      version: 1.17.1
     pkg-pr-new:
       specifier: ^0.0.94
       version: 0.0.94
@@ -475,6 +481,9 @@ importers:
 
   apps/playground:
     dependencies:
+      '@e965/xlsx':
+        specifier: 'catalog:'
+        version: 0.20.3
       '@flanksource/clicky-ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -508,6 +517,9 @@ importers:
       monaco-editor:
         specifier: 'catalog:'
         version: 0.48.0
+      pdf-lib:
+        specifier: 'catalog:'
+        version: 1.17.1
       react:
         specifier: 'catalog:'
         version: 18.3.1
@@ -1466,6 +1478,11 @@ packages:
   '@ctrl/tinycolor@4.2.2':
     resolution: {integrity: sha512-9rQHijqB2Rq6qOEC/xHaA6aPlsKGi5kmCQW50O1asn9g63XFeD5NmBwysriistW5Xx0JPafyD/TA7yk2S3pXGQ==}
     engines: {node: '>=14'}
+
+  '@e965/xlsx@0.20.3':
+    resolution: {integrity: sha512-703RN/3OdsRD5mtse2HBX7Um7xwaP9tlswEG6svOtjqokXoX7rJdQj7DyabD2I+xk22RgaIIU+R6BHgkpZGB/w==}
+    engines: {node: '>=0.8'}
+    hasBin: true
 
   '@emnapi/core@1.11.0':
     resolution: {integrity: sha512-l9Oo58x0HOP5znGzVhYW9U3e5wVuA4LAZU2AGezTmkhO1CgQRFDhDg4nneHsu/t3WniXg9QrG2nIXL/ZS8ln8Q==}
@@ -7982,6 +7999,8 @@ snapshots:
   '@csstools/css-tokenizer@3.0.4': {}
 
   '@ctrl/tinycolor@4.2.2': {}
+
+  '@e965/xlsx@0.20.3': {}
 
   '@emnapi/core@1.11.0':
     dependencies:

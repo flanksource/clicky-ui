@@ -95,6 +95,7 @@ export function ProviderStatusPanel({
             <ProviderRow
               key={group.id}
               group={group}
+              actions={families.find((family) => family.id === group.id)?.statusActions}
               expanded={expandedProvider === group.id}
               onToggle={() =>
                 setExpandedProvider((current) =>
@@ -111,10 +112,12 @@ export function ProviderStatusPanel({
 
 function ProviderRow({
   group,
+  actions,
   expanded,
   onToggle,
 }: {
   group: ProviderStatusGroup;
+  actions: SpecRuntimeFamily["statusActions"];
   expanded: boolean;
   onToggle: () => void;
 }) {
@@ -172,6 +175,7 @@ function ProviderRow({
               <ProviderIssue key={issue.id} issue={issue} />
             ))
           )}
+          {actions}
         </div>
       )}
     </div>

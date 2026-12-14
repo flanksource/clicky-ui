@@ -186,6 +186,25 @@ export function ClickyPanel() {
 
 `OperationCatalog` and `EntityExplorerApp` (both exported from `@flanksource/clicky-ui/rpc`) render an OpenAPI spec — fetched via an `OperationsApiClient` — as a navigable list of operations grouped by entity surface. They expect the spec to declare `x-clicky` surface metadata for the surfaces they should expose. See `apps/kitchen-sink/src/demos/OperationExplorerDemo.tsx` for a fake-client example.
 
+### Recorded SQL Server traces
+
+Import `SqlServerTraceView`, `OperationCatalog` and `sqlTraceTable` from `@flanksource/clicky-ui/rpc`. Give the viewer a bounded height so the table can virtualize rows. The host supplies the session controls and a catalog connected to the SQL XEvents profile.
+
+```tsx
+<SqlServerTraceView {...header} session={session}>
+  <OperationCatalog
+    {...catalog}
+    {...sqlTraceTable}
+    lockedValues={{ stream: events.stream, afterSeq: "", toSeq: "", offset: "" }}
+    recordedStream={{ generation: events.generation, through: events.to }}
+    follow={session.localWriter && !isSessionTerminal(session.state)}
+    rowDetail={{ style: "dialog", render: renderEvent, footer: renderActions }}
+  />
+</SqlServerTraceView>
+```
+
+Render the catalog once `session.events` is available and readable. Pass its generation to isolate cached cursor pages and its last committed sequence as `through`. The catalog reads history through this boundary and follows later events. Scrolling into history or pausing holds incoming rows until the reader requests them. Use `SqlTraceEventDetail` for the full UTC timestamp and `SqlTraceActions` for host-specific editor and estimated plan callbacks.
+
 ## Timeseries widgets and WorkloadCard
 
 `TimeseriesPanel`, `TimeseriesGauge`, `TimeseriesCoreBars` and `WorkloadCard` (from `@flanksource/clicky-ui/data`) poll their series with `@tanstack/react-query`, so they **must render under the host application's `QueryClientProvider`**. React Query v5 is a required peer dependency, ensuring clicky-ui and its host use the same Query Client context rather than installing isolated copies.

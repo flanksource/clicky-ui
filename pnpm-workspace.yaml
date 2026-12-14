@@ -143,6 +143,8 @@ catalog:
   '@jridgewell/trace-mapping': ^0.3.31
   '@jridgewell/gen-mapping': ^0.3.13
   '@flanksource/clicky-ui': ^0.3.100
+  pdf-lib: 1.17.1
+  '@e965/xlsx': 0.20.3
 
 catalogMode: prefer
 
@@ -165,14 +167,7 @@ packageExtensions:
         optional: true
 
 minimumReleaseAgeExclude:
-  - '@flanksource/facet@0.1.74 || 0.1.87'
-  - '@flanksource/clicky-ui@0.3.100'
-  - '@flanksource/facet-runtime-darwin-arm64@0.1.87'
-  - '@flanksource/facet-runtime-linux-arm64-glibc@0.1.87'
-  - '@flanksource/facet-runtime-linux-arm64-musl@0.1.87'
-  - '@flanksource/facet-runtime-linux-x64-glibc@0.1.87'
-  - '@flanksource/facet-runtime-linux-x64-musl@0.1.87'
-  - '@flanksource/page-runtime@0.1.26'
+  - '@flanksource/*'
 
 patchedDependencies:
   astro@7.4.4: patches/astro@7.4.4.patch

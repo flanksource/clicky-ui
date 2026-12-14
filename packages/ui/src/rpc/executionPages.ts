@@ -50,17 +50,19 @@ export function mergeExecutionPages(
     node: mapFirstTable(base.node, (table) => ({ ...table, rows })).node,
   };
 
-  return {
-    ...last,
-    // The paging facts are the newest page's — how many rows exist and whether
-    // more follow are answers about now — but a download re-requests
-    // `requestUrl`, and the walk's identity is the request that named the query
-    // without naming a position inside it.
-    ...(first.requestUrl !== undefined ? { requestUrl: first.requestUrl } : {}),
-    parsed: merged,
-    stdout: JSON.stringify(merged),
-    ...(last.output !== undefined ? { output: JSON.stringify(merged) } : {}),
-  };
+  return withDocument(
+    {
+      ...last,
+      // The paging facts are the newest page's — how many rows exist and whether
+      // more follow are answers about now — but a download re-requests
+      // `requestUrl`, and the walk's identity is the request that named the query
+      // without naming a position inside it.
+      ...(first.requestUrl !== undefined
+        ? { requestUrl: first.requestUrl }
+        : {}),
+    },
+    merged,
+  );
 }
 
 // The executor puts the decoded document on `parsed` and its bytes on
@@ -68,10 +70,15 @@ export function mergeExecutionPages(
 // merged page could disagree with the one the renderer would have shown.
 // Exported for operationCatalogFollow.ts, which reads the same response shape
 // to find the table it merges live rows into.
-export function documentOf(response: ExecutionResponse): ClickyDocument | undefined {
+export function documentOf(
+  response: ExecutionResponse,
+): ClickyDocument | undefined {
   const payload = response.parsed ?? response.stdout ?? response.output ?? "";
-  if (typeof payload !== "string" && typeof payload !== "object") return undefined;
-  const parsed = parseClickyData(payload as Parameters<typeof parseClickyData>[0]);
+  if (typeof payload !== "string" && typeof payload !== "object")
+    return undefined;
+  const parsed = parseClickyData(
+    payload as Parameters<typeof parseClickyData>[0],
+  );
   return parsed.ok ? parsed.document : undefined;
 }
 
@@ -127,7 +134,8 @@ export function mapFirstTable(
 
   if (node.content) {
     const content = mapFirstTable(node.content, fn);
-    if (content.found) return { node: { ...node, content: content.node }, found: true };
+    if (content.found)
+      return { node: { ...node, content: content.node }, found: true };
   }
 
   return { node, found: false };
@@ -147,4 +155,26 @@ function mapFirstIn(
     return next;
   }
   return undefined;
+}
+
+// Preserve lazy Raw output when decorating an already merged response. A spread
+// would invoke the old getter and serialize the entire walk on every arrival.
+export function withDocument(
+  response: ExecutionResponse,
+  parsed: ClickyDocument,
+): ExecutionResponse {
+  const descriptors = Object.getOwnPropertyDescriptors(response);
+  let raw: string | undefined;
+  const lazy = {
+    enumerable: true,
+    configurable: true,
+    get: () => (raw ??= JSON.stringify(parsed)),
+  };
+  descriptors.stdout = lazy;
+  if (descriptors.output) descriptors.output = lazy;
+  descriptors.parsed = { enumerable: true, configurable: true, value: parsed };
+  return Object.defineProperties(
+    { success: response.success, exit_code: response.exit_code },
+    descriptors,
+  );
 }
