@@ -195,6 +195,8 @@ export type Comment = {
   status?: string;
   /** Parent comment id when this is a reply. */
   parentId?: string | null;
+  /** For flat threads, the message answered within the thread grouped by parentId. */
+  replyToId?: string;
   /** Where the comment is anchored; null/absent = document-level. */
   anchor?: CommentAnchor | null;
   /** The exact words a patch-anchored (`r:`) root was written on, which the host stores beside the patch; roots only. */
@@ -354,6 +356,8 @@ export type CommentConfig = {
   assignees?: CommentMentionable[];
   /** Restrict editing to eligible threads even when edit callbacks are available. */
   canEditThread?: (root: Comment) => boolean;
+  /** Opt into direct replies to eligible messages. By default replies address the thread root. */
+  canReplyTo?: (message: Comment, root: Comment) => boolean;
   /**
    * Where a new comment can be sent (e.g. an agent session or runtime). The
    * composer offers them in its target picker and @-completion, and posts the

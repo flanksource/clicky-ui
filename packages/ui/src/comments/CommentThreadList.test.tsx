@@ -167,6 +167,25 @@ describe("CommentThreadList", () => {
     },
   );
 
+  it.each(["rail", "modal"])("targets the selected message in the %s when the host supports direct replies", async (view) => {
+    const onReply = vi.fn();
+    render(<CommentThreadList comments={comments} defaultExpanded onReply={onReply}
+      config={{ ...config, canReplyTo: () => true }} />);
+    if (view === "modal") {
+      fireEvent.click(screen.getAllByRole("button", { name: "Comment actions" })[0]!);
+      fireEvent.click(screen.getByText("Maximise"));
+    }
+    const thread = within(screen.getByTestId(view === "modal" ? "comment-thread-modal" : "comment-thread-block"));
+    fireEvent.click(within(thread.getAllByTestId("comment-card")[1]!).getByRole("button", { name: "Reply" }));
+    if (view === "modal") expect(screen.getByText("Reply to Bo")).toBeInTheDocument();
+    const input = screen.getByTestId("comment-reply-input");
+    setCommentDraft(input, "Please check mobile too");
+    await act(async () => { fireEvent.keyDown(input, { key: "Enter" }); });
+    expect(onReply).toHaveBeenCalledWith(comments[1], "Please check mobile too");
+    if (view === "modal") expect(screen.getByText("Reply to thread")).toBeInTheDocument();
+    else expect(screen.queryByTestId("comment-reply-input")).toBeNull();
+  });
+
   it("renders a card per root and reply", () => {
     render(<CommentThreadList comments={comments} config={config} />);
     const cards = screen.getAllByTestId("comment-card");

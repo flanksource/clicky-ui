@@ -5,8 +5,9 @@ import { CommentEditor } from "./CommentEditor";
 import { useCommentState } from "./comment-persistence";
 import type { CommentConfig } from "./comment-types";
 
-export function CommentReplyInput({ parentId, config, onSubmit, onCancel, pinned = false }: {
+export function CommentReplyInput({ parentId, config, onSubmit, onCancel, pinned = false, replyToName }: {
   parentId: string;
+  replyToName?: string;
   config: CommentConfig;
   onSubmit: (body: string) => void | Promise<void>;
   onCancel: () => void;
@@ -34,13 +35,13 @@ export function CommentReplyInput({ parentId, config, onSubmit, onCancel, pinned
   }
   return (
     <div className="space-y-1.5" aria-busy={submitting} data-comment-reply-bar={pinned || undefined}>
-      {pinned && <label id={id} className="block text-xs font-medium">Reply to thread</label>}
+      {pinned && <label id={id} className="block text-xs font-medium">Reply to {replyToName ?? "thread"}</label>}
       <div className="flex items-end gap-2 py-1">
         <div className="min-w-0 flex-1">
         <CommentEditor
           {...(config.vocabulary ? { vocabulary: config.vocabulary } : {})}
           mentionables={config.mentionables ?? []}
-          autoFocus={!pinned}
+          autoFocus={!pinned || !!replyToName}
           value={body}
           disabled={submitting}
           onChange={setBody}
