@@ -1,0 +1,15 @@
+# Keep local settings, but rebuild dependencies and generated outputs in each worktree.
+*
+!node_modules/
+!.tmp/
+!.gavel/
+!dist/
+!dist-ssr/
+!*.tsbuildinfo
+!storybook-static/
+!test-results/
+!playwright-report/
+!playwright/.cache/
+!packages/ui/src/icons/
+!packages/ui/NOTICE.md
+!packages/ui/src/generated/storybook/
