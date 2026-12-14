@@ -69,6 +69,7 @@ export type CommandOutputProps = {
   detailStyle?: "row" | "dialog";
   detailDialogSize?: ModalSize;
   detailDialogTitle?: ClickyRowDetailTitle;
+  detailDialogFooter?: ClickyRowDetailTitle;
 };
 
 type LoadingResultRow = {
@@ -115,8 +116,14 @@ export function CommandOutput({
   detailStyle,
   detailDialogSize,
   detailDialogTitle,
+  detailDialogFooter,
 }: CommandOutputProps) {
-  const text = response?.stdout || response?.output || "";
+  // Bare Clicky tables consume the parsed document. Serializing a live walk
+  // just to populate a hidden Raw tab would copy every row on every event.
+  const text = bare && response?.parsed && typeof response.parsed === "object" &&
+    "node" in response.parsed && "version" in response.parsed
+    ? ""
+    : response?.stdout || response?.output || "";
   const ct = response?.contentType || "application/json";
 
   const parsed = useMemo(() => {
@@ -177,6 +184,7 @@ export function CommandOutput({
         {...(detailStyle ? { detailStyle } : {})}
         {...(detailDialogSize ? { detailDialogSize } : {})}
         {...(detailDialogTitle ? { detailDialogTitle } : {})}
+        {...(detailDialogFooter ? { detailDialogFooter } : {})}
         loading={loading}
       />
     );
@@ -283,6 +291,7 @@ function OutputBody({
   detailStyle,
   detailDialogSize,
   detailDialogTitle,
+  detailDialogFooter,
   loading,
 }: {
   text: string;
@@ -313,6 +322,7 @@ function OutputBody({
   detailStyle?: "row" | "dialog";
   detailDialogSize?: ModalSize;
   detailDialogTitle?: ClickyRowDetailTitle;
+  detailDialogFooter?: ClickyRowDetailTitle;
   loading: boolean;
 }) {
   const ct = (contentType.split(";")[0] ?? "").trim();
@@ -367,6 +377,7 @@ function OutputBody({
         {...(detailStyle ? { detailStyle } : {})}
         {...(detailDialogSize ? { detailDialogSize } : {})}
         {...(detailDialogTitle ? { detailDialogTitle } : {})}
+        {...(detailDialogFooter ? { detailDialogFooter } : {})}
         loading={loading}
         className="flex min-h-0 flex-1 flex-col"
       />

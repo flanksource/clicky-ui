@@ -76,6 +76,7 @@ export type ResultRenderContext = {
   detailDialogSize?: ModalSize;
   /** Dialog title when `detailStyle` is "dialog". */
   detailDialogTitle?: ClickyRowDetailTitle;
+  detailDialogFooter?: ClickyRowDetailTitle;
 };
 
 // ResultRenderer lets the host app swap the result presentation per surface. It
@@ -132,6 +133,7 @@ export type OperationResultViewProps = {
   detailDialogSize?: ModalSize;
   /** Dialog title when `detailStyle` is "dialog". */
   detailDialogTitle?: ClickyRowDetailTitle;
+  detailDialogFooter?: ClickyRowDetailTitle;
 };
 
 type ErrorResultRow = {
@@ -179,6 +181,7 @@ export function OperationResultView({
   detailStyle,
   detailDialogSize,
   detailDialogTitle,
+  detailDialogFooter,
 }: OperationResultViewProps) {
   const rowNav = useRowDetailNavigation(detailOperation, getRowDetailHref);
   const filters = filterConfig?.filters;
@@ -265,6 +268,7 @@ export function OperationResultView({
       {...(detailStyle ? { detailStyle } : {})}
       {...(detailDialogSize ? { detailDialogSize } : {})}
       {...(detailDialogTitle ? { detailDialogTitle } : {})}
+      {...(detailDialogFooter ? { detailDialogFooter } : {})}
     />
   );
 }

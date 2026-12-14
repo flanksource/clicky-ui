@@ -1,3 +1,7 @@
+export * from "./rpc/SqlServerTraceView";
+export * from "./rpc/sqlTrace";
+export * from "./rpc/SqlQueryPlan";
+export * from "./rpc/showplan";
 export {
   OperationCatalog,
   type OperationCatalogProps,

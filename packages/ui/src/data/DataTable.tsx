@@ -974,6 +974,7 @@ type DataTableInnerProps<
    * derive a per-row title, e.g. `(row) => \`Session ${row.sessionId}\``.
    */
   detailDialogTitle?: ReactNode | ((row: T) => ReactNode);
+  detailDialogFooter?: (row: T) => ReactNode;
   /** Modal size for the detail dialog. Defaults to "lg". */
   detailDialogSize?: ModalSize;
   /** Enables column drag resize handles. */
@@ -1151,6 +1152,7 @@ function DataTableInner<T extends Record<string, unknown>>({
   toolbarPanel,
   detailStyle = "row",
   detailDialogTitle,
+  detailDialogFooter,
   detailDialogSize = "lg",
   resizableColumns = true,
   persistColumnWidths = true,
@@ -3466,6 +3468,7 @@ function DataTableInner<T extends Record<string, unknown>>({
             size={detailDialogSize}
             {...(detailRow
               ? {
+                  footer: detailDialogFooter?.(detailRow.row),
                   title:
                     typeof detailDialogTitle === "function"
                       ? detailDialogTitle(detailRow.row)

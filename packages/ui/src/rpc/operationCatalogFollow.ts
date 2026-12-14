@@ -1,5 +1,5 @@
 import type { ClickyDocument, ClickyRow } from "../data/Clicky";
-import { documentOf, findFirstTable, mapFirstTable } from "./executionPages";
+import { withDocument, documentOf, findFirstTable, mapFirstTable } from "./executionPages";
 import { getClickyRowId } from "./rowNavigation";
 import type { ExecutionResponse, OpenAPIParameter, ResolvedOperation } from "./types";
 
@@ -173,7 +173,10 @@ export function mergeFollowRowsIntoResponse(
   );
   const freshRows = liveRows.filter((row) => {
     const id = followRowIdentity(row);
-    return id == null || !existingIds.has(id);
+    if (id == null) return true;
+    if (existingIds.has(id)) return false;
+    existingIds.add(id);
+    return true;
   });
   if (freshRows.length === 0) return undefined;
 
@@ -190,7 +193,7 @@ export function mergeFollowRowsIntoResponse(
   };
 
   return {
-    response: { ...response, parsed: merged, stdout: JSON.stringify(merged) },
+    response: withDocument(response, merged),
     addedCount: freshRows.length,
   };
 }

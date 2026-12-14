@@ -8,7 +8,7 @@ import {
 import type { OpenAPIParameter, ResolvedOperation } from "./types";
 
 export type OperationCatalogFollowOption = boolean
-  | { mode?: "append"; maxRows?: number }
+  | { mode?: "append"; params?: Record<string, string>; maxRows?: number }
   | { mode: "reconcile"; params: Record<string, string>; maxRows?: number; onReconcile?: (sequence: number) => void }
   | undefined;
 
@@ -57,7 +57,10 @@ export function useOperationCatalogFollow(options: {
   const followParams = useMemo(
     () => typeof follow === "object" && follow?.mode === "reconcile"
       ? follow.params
-      : followSessionParams(listParameters, effectiveFilters),
+      : {
+          ...followSessionParams(listParameters, effectiveFilters),
+          ...(typeof follow === "object" ? follow.params : undefined),
+        },
     [follow, listParameters, effectiveFilters],
   );
 

@@ -422,6 +422,7 @@ describe("OperationCatalog rowDetail", () => {
         render: (row) => <div>Detail: {String(row.name)}</div>,
         style: "dialog",
         dialogSize: "xl",
+        footer: (row) => <button>Open {String(row.name)}</button>,
       },
     });
 
@@ -432,6 +433,7 @@ describe("OperationCatalog rowDetail", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Detail: Row one");
+    expect(within(dialog).getByRole("button", { name: "Open Row one" })).toBeVisible();
     // Modal.tsx maps ModalSize "xl" to the "max-w-4xl" panel width class.
     expect(dialog).toHaveClass("max-w-4xl");
   });

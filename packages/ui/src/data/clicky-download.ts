@@ -49,6 +49,7 @@ export type ClickyRemoteFormat =
   | "ndjson";
 
 export type ClickyDownloadOptions = {
+  recorded?: { loaded: number; through: number };
   /** Show all advertised download formats in the overflow menu. */
   all?: boolean;
   /** Override the download menu label. */
@@ -149,12 +150,14 @@ export function exportScopeOptions(
 ): ClickyExportScopeOption[] {
   return getDownloadScopes(download).map((scope) => ({
     scope,
-    label:
-      scope === "all" || scope === undefined
+    label: download?.recorded
+      ? scope === "page"
+        ? `Loaded rows (${download.recorded.loaded.toLocaleString()})`
+        : "All matching"
+      : scope === "all" || scope === undefined
         ? allRowsLabel(pagination)
         : "Current page",
-    note: (format: string) =>
-      downloadDescription(format as ClickyRemoteFormat, scope, download),
+    note: (format: string) => downloadDescription(format as ClickyRemoteFormat, scope, download),
   }));
 }
 
@@ -227,6 +230,7 @@ async function prepareDownload({
         format,
         prepared.label ?? download?.label,
         scope,
+        download?.recorded,
       ),
     );
   } catch (error) {
@@ -348,11 +352,12 @@ export function buildFormatUrl(url: string, format: ClickyRemoteFormat) {
   return `${resolved.pathname}${resolved.search}${resolved.hash}`;
 }
 
-function buildDownloadUrl(
+export function buildDownloadUrl(
   url: string,
   format: ClickyRemoteFormat,
   label?: string | undefined,
   scope?: ClickyDownloadScope | undefined,
+  recorded?: ClickyDownloadOptions["recorded"],
 ) {
   const formatted = buildFormatUrl(url, format);
   const base =
@@ -360,6 +365,12 @@ function buildDownloadUrl(
   const resolved = new URL(formatted, base);
   resolved.searchParams.set("filename", downloadFilename(url, format, label));
   resolved.searchParams.set("_download", Date.now().toString());
+  if (recorded) {
+    resolved.searchParams.set("toSeq", String(recorded.through));
+    resolved.searchParams.delete("cursor");
+    if (scope === "page") resolved.searchParams.set("exportLimit", String(recorded.loaded));
+    scope = "all";
+  }
   if (scope) {
     resolved.searchParams.set("scope", scope);
   }
