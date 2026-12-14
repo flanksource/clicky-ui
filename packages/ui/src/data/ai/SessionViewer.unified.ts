@@ -136,6 +136,7 @@ export interface SessionTurn {
   cost?: SessionCost;
   context?: SessionContext;
   budget?: SessionBudget;
+  eventCount?: number;
   events?: SessionMetadataEvent[];
 }
 

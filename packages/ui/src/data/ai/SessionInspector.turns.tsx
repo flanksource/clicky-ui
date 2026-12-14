@@ -253,7 +253,7 @@ function TurnMetrics({
       <Metric
         icon={UiTimer}
         label="Events"
-        value={String(turn.events?.length ?? 0)}
+        value={String(turn.eventCount ?? turn.events?.length ?? 0)}
       />
     </div>
   );
