@@ -53,7 +53,9 @@ export async function getChatSession(
   if (!sessionId.trim()) {
     throw new Error("A session id is required to load this chat.");
   }
-  const response = await fetcher(sessionEndpoint(sessionsApi, sessionId), {
+  const endpoint = sessionEndpoint(sessionsApi, sessionId);
+  const projection = sessionsApi.replace(/\/+$/, "").endsWith("/api/v1/sessions") ? "?view=chat" : "";
+  const response = await fetcher(endpoint + projection, {
     headers: { Accept: "application/json" },
   });
   if (!response.ok) {

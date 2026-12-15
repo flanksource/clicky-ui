@@ -89,7 +89,7 @@ export type CaptainMessageResult = {
 };
 
 /**
- * One row of `GET /api/captain/sessions/live`, narrowed to what the playground
+ * One row of `GET /api/v1/sessions?live=true`, narrowed to what the playground
  * reads. `live.environment` is deliberately not typed: it is never forwarded.
  */
 export type CaptainLiveSession = {
@@ -119,7 +119,7 @@ type PromptRunResult = {
 const PROMPT_RUN_PATH = "/api/v1/prompt/run";
 const PROMPTS_PATH = "/api/v1/prompt";
 const RUNS_PATH = "/api/captain/prompt/runs";
-const SESSIONS_PATH = "/api/captain/sessions";
+const SESSIONS_PATH = "/api/v1/sessions";
 const LIVE_SESSIONS_LIMIT = 200;
 
 function singleRunId(result: PromptRunResult): string {
@@ -288,7 +288,7 @@ export class CaptainClient {
   /** Every live claude/codex session on this host, across projects. */
   async listLiveSessions(): Promise<CaptainLiveSession[]> {
     const { sessions } = await this.json<{ sessions: CaptainLiveSession[] }>(
-      `${SESSIONS_PATH}/live?all=true&limit=${LIVE_SESSIONS_LIMIT}`,
+      `${SESSIONS_PATH}?live=true&all=true&limit=${LIVE_SESSIONS_LIMIT}`,
       { method: "GET" },
     );
     return sessions;

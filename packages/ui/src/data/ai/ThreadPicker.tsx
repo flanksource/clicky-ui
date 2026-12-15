@@ -72,7 +72,9 @@ export function ThreadPicker({
   const loadRequest = useRef(0);
   const canRename = source ? Boolean(source.rename) : Boolean(api);
 
-  const listUrl = query ? `${api}?${query}` : api;
+  const params = new URLSearchParams(query);
+  if (api?.endsWith("/api/v1/sessions")) params.set("view", "chat");
+  const listUrl = params.size ? `${api}?${params}` : api;
 
   const fetchThreads = useCallback(async () => {
     const request = ++loadRequest.current;

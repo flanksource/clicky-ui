@@ -657,7 +657,7 @@ describe("playground agent delivery through gavel", () => {
       expect(
         captain.callsTo(
           "GET",
-          /^\/api\/captain\/sessions\/session-of-run-1\?follow=1&after=m0$/,
+          /^\/api\/v1\/sessions\/session-of-run-1\?follow=1&after=m0$/,
         ),
       ).toHaveLength(1);
       await reader.cancel();
@@ -861,7 +861,7 @@ describe("playground agent delivery through gavel", () => {
           },
         ],
       });
-      expect(captain.callsTo("GET", /^\/api\/captain\/sessions\/live\?all=true/)).toHaveLength(1);
+      expect(captain.callsTo("GET", /^\/api\/v1\/sessions\?live=true&all=true/)).toHaveLength(1);
     });
   });
 

@@ -14,6 +14,12 @@ const session = {
 };
 
 describe("Captain chat sessions", () => {
+  it("selects complete chat history on the shared Captain route", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(session)));
+    await getChatSession("/api/v1/sessions", "session-1", fetchMock);
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/sessions/session-1?view=chat", expect.anything());
+  });
+
   it("hydrates the canonical session projection", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify(session), {

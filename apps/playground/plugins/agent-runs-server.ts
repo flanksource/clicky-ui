@@ -69,7 +69,7 @@ const PROXY_ROUTE = /^\/agent-runs\/(runs|sessions)\/(.+)$/;
 const STOP_PATH = /^[^/]+\/stop$/;
 const UPSTREAM_PREFIX = {
   runs: "/api/captain/prompt/runs/",
-  sessions: "/api/captain/sessions/",
+  sessions: "/api/v1/sessions/",
 } as const;
 
 /** Tools the unattended session may use; a profile's `permissions` spec overrides them. */

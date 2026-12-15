@@ -34,10 +34,10 @@ export class StubCaptain {
   };
   /** When set, the next prompt run start answers with this status and body instead of a run. */
   nextRunFailure: { status: number; body: unknown } | undefined;
-  /** Rows `GET /api/captain/sessions/live` answers, as captain shapes them. */
+  /** Rows `GET /api/v1/sessions` answers, as captain shapes them. */
   liveSessions: Record<string, unknown>[] = [];
   projects: { value: string; label: string; path: string }[] = [];
-  /** How `POST /api/captain/sessions/{id}/deliver` answers a live session. */
+  /** How `POST /api/v1/sessions/{id}/deliver` answers a live session. */
   deliverResult: CaptainDeliverResult = { channel: "claude-socket", status: "sent" };
   server!: Server;
   private nextRun = 1;
@@ -159,11 +159,11 @@ export class StubCaptain {
         return json(202, { status: "stopping" });
       }
     }
-    if (method === "GET" && path === "/api/captain/sessions/live") {
+    if (method === "GET" && path === "/api/v1/sessions") {
       return json(200, { sessions: this.liveSessions, total: this.liveSessions.length });
     }
     if (method === "GET" && path === "/api/captain/projects") return json(200, { projects: this.projects });
-    const deliver = /^\/api\/captain\/sessions\/([^/]+)\/deliver$/.exec(path);
+    const deliver = /^\/api\/v1\/sessions\/([^/]+)\/deliver$/.exec(path);
     if (method === "POST" && deliver) {
       const id = decodeURIComponent(deliver[1] ?? "");
       if (!this.liveSessions.some((entry) => entry["id"] === id)) {
@@ -173,7 +173,7 @@ export class StubCaptain {
       }
       return json(202, this.deliverResult);
     }
-    if (method === "GET" && path.startsWith("/api/captain/sessions/")) {
+    if (method === "GET" && path.startsWith("/api/v1/sessions/")) {
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       this.streams.add(res);
       res.write(`event: entry\ndata: {"id":"m1"}\n\n`);
