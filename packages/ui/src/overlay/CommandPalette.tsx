@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { cn } from "../lib/utils";
 import { Icon } from "../data/Icon";
+import { LoadingBar } from "../components/loading";
 import { UiSearch } from "../icons";
 import { useHotkey } from "../hooks/use-hotkey";
 import { useEscapeLayer, useModalStack } from "./modalStack";
@@ -88,7 +89,7 @@ export type CommandPaletteProps = {
   hotkey?: string | null;
   /** Ghost text in the search input. Defaults to "Type a command or search…". */
   placeholder?: string;
-  /** Shows a loading row instead of the empty state while results are in flight. */
+  /** Shows progress and retains the previous options until matches arrive or loading ends. */
   loading?: boolean;
   /** Replaces the default "No results" body. */
   emptyState?: ReactNode;
@@ -155,7 +156,7 @@ export function CommandPalette({
   const baseId = useId();
   const [selfOpen, setSelfOpen] = useState(false);
   const [selfQuery, setSelfQuery] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [highlightedId, setHighlightedId] = useState<string>();
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -181,10 +182,16 @@ export function CommandPalette({
     [query, onQueryChange],
   );
 
-  const visibleGroups = useMemo(
+  const matches = useMemo(
     () => filterCommandGroups(groups, currentQuery, filter),
     [groups, currentQuery, filter],
   );
+  const previous = useRef<CommandGroup[]>([]);
+  useEffect(() => {
+    if (!isOpen) previous.current = [];
+    else if (!loading || matches.length) previous.current = matches;
+  }, [isOpen, loading, matches]);
+  const visibleGroups = loading && !matches.length ? previous.current : matches;
   const items = useMemo(() => flattenCommands(visibleGroups), [visibleGroups]);
 
   // Priority keeps the palette ahead of any page-level ⌘K search field, whose
@@ -194,26 +201,10 @@ export function CommandPalette({
 
   const { depth } = useModalStack(isOpen);
 
-  // Enter-runs-the-top-result is the point of a palette, so a new query resets
-  // the active row to the first selectable one. Rows changing under the same
-  // query (results streaming in, a row disabled once used) keep the highlight
-  // where it was.
-  const activeIdRef = useRef<string | undefined>(undefined);
-  const activeQueryRef = useRef(currentQuery);
-  useEffect(() => {
-    const previousId = activeQueryRef.current === currentQuery ? activeIdRef.current : undefined;
-    const next = retainedActiveIndex(items, previousId);
-    activeQueryRef.current = currentQuery;
-    activeIdRef.current = items[next]?.id;
-    setActiveIndex(next);
-    // currentQuery is read, not tracked: `items` already changes with it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items]);
-  useEffect(() => {
-    activeIdRef.current = activeIndex >= 0 ? items[activeIndex]?.id : undefined;
-    // items is read, not tracked: the effect above owns item changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeIndex]);
+  // Follow the top result as matches arrive until the user moves the highlight.
+  const activeIndex = retainedActiveIndex(items, highlightedId);
+  const setActiveIndex = (index: number) => setHighlightedId(items[index]?.id);
+  useEffect(() => setHighlightedId(undefined), [currentQuery, isOpen]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -260,11 +251,11 @@ export function CommandPalette({
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
-        setActiveIndex((current) => nextEnabledIndex(items, current, 1));
+        setActiveIndex(nextEnabledIndex(items, activeIndex, 1));
         break;
       case "ArrowUp":
         event.preventDefault();
-        setActiveIndex((current) => nextEnabledIndex(items, current, -1));
+        setActiveIndex(nextEnabledIndex(items, activeIndex, -1));
         break;
       case "Home":
         event.preventDefault();
@@ -350,6 +341,9 @@ export function CommandPalette({
             : customInput}
         </div>}
 
+        {loading && (
+          <LoadingBar className="relative shrink-0" role="progressbar" aria-label="Searching" aria-hidden={false} />
+        )}
         <CommandPaletteList
           groups={visibleGroups}
           items={items}

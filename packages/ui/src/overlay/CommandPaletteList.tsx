@@ -60,9 +60,7 @@ export function CommandPaletteList({
       className="overflow-y-auto overscroll-contain py-density-1"
       style={{ maxHeight: listMaxHeight }}
     >
-      {loading ? (
-        <div className="px-density-3 py-density-3 text-sm text-muted-foreground">Searching…</div>
-      ) : items.length === 0 ? (
+      {items.length === 0 && !loading ? (
         <div className="px-density-3 py-density-4 text-center text-sm text-muted-foreground">
           {emptyState ?? "No results"}
         </div>

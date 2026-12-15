@@ -41,6 +41,30 @@ function activeLabel(): string | null {
 }
 
 describe("CommandPalette", () => {
+  it("follows the top result as matches arrive until the user selects a row", () => {
+    const initial = groups().slice(1);
+    const { rerender } = renderPalette({ loading: true, groups: initial });
+    expect(activeLabel()).toContain("New widget");
+    rerender(<CommandPalette open loading groups={groups()} />);
+    expect(activeLabel()).toContain("Widgets");
+    fireEvent.keyDown(combobox(), { key: "ArrowDown" });
+    rerender(<CommandPalette open groups={groups().reverse()} />);
+    expect(activeLabel()).toContain("Orders");
+  });
+
+  it("keeps the last options during a pending search until matches arrive", () => {
+    const { rerender } = renderPalette();
+    rerender(<CommandPalette open loading query="missing" groups={[]} />);
+    expect(screen.getByRole("progressbar", { name: "Searching" })).toBeInTheDocument();
+    expect(screen.getAllByRole("option")).toHaveLength(4);
+    expect(screen.queryByText("No results")).toBeNull();
+    rerender(<CommandPalette open loading query="invoice" groups={groups()} />);
+    expect(screen.getByRole("option")).toHaveTextContent("Orders");
+    rerender(<CommandPalette open query="missing" groups={[]} />);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByText("No results")).toBeInTheDocument();
+  });
+
   it("renders nothing while closed", () => {
     render(<CommandPalette open={false} groups={groups()} />);
 
