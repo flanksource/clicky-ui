@@ -101,6 +101,48 @@ afterEach(() => {
 });
 
 describe("createEventHub", () => {
+  it("retires a finite subscription on its last frame without deleting it again", async () => {
+    const open = createEventHub({ isTerminalEvent: (url, name) => url === "/finite" && name === "done" });
+    const stream = open("/finite");
+    const done = vi.fn(() => stream.close());
+    stream.addEventListener("done", done);
+    const real = FakeRealEventSource.instances[0];
+    real.emit("__hello", helloPayload("first"));
+    await flush();
+    real.emit("s1/done", "null");
+    real.emit("__hello", helloPayload("again"));
+    expect(done).toHaveBeenCalledOnce();
+    expect(fetchLog.map(call => call.method)).toEqual(["POST"]);
+  });
+
+  it("releases the socket on pagehide and resumes only live topics once on pageshow", async () => {
+    const open = createEventHub({ resume: true });
+    const live = open("/list");
+    const retired = open("/detail");
+    const received = vi.fn();
+    live.onmessage = received;
+    const first = FakeRealEventSource.instances[0];
+    first.emit("__hello", helloPayload("before"));
+    await flush();
+    first.emit("s1/message", JSON.stringify({ cursor: "7", data: "old" }));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(first.close).toHaveBeenCalledOnce();
+    expect(live.readyState).toBe(0);
+    retired.close();
+    first.emit("__hello", helloPayload("stale"));
+    expect(fetchLog).toHaveLength(2);
+    window.dispatchEvent(new Event("pageshow"));
+    window.dispatchEvent(new Event("pageshow"));
+    expect(FakeRealEventSource.instances).toHaveLength(2);
+    const next = FakeRealEventSource.instances[1];
+    next.emit("__hello", helloPayload("after"));
+    await flush();
+    expect(posts().slice(2)).toEqual([{ url: "/api/events/after/subs", method: "POST", body: { id: "s1", path: "/list", resume: true, cursor: "7" } }]);
+    next.emit("s1/message", JSON.stringify({ data: "new" }));
+    expect(received).toHaveBeenCalledTimes(2);
+    live.close();
+  });
+
   it("resumes interleaved topics at their own cursor", async () => {
     const open = createEventHub({ resume: true });
     const first = open("/api/logs/first");

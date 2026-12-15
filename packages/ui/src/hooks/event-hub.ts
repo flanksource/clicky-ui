@@ -28,6 +28,8 @@ export interface EventHubOptions {
   onBuildMismatch?: () => void;
   /** Resume each logical stream using its own last event ID. */
   resume?: boolean;
+  /** A server frame that ends a finite stream without requiring a DELETE. */
+  isTerminalEvent?: (url: string, name: string) => boolean;
 }
 
 const DEFAULT_URL = "/api/events";
@@ -123,6 +125,7 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
   const { url: hubUrl = DEFAULT_URL, buildId = null, onBuildMismatch = () => window.location.reload(), resume = false } = options;
 
   let real: EventSourceLike | null = null;
+  let suspended = false;
   let connId: string | null = null;
   let subCounter = 0;
   const subs = new Map<string, Sub>();
@@ -199,8 +202,8 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
     }
   }
 
-  function onHello(event: MessageEvent): void {
-    const payload = JSON.parse(event.data) as { conn: string; build?: string };
+  function onHello(event: Event): void {
+    const payload = JSON.parse((event as MessageEvent).data) as { conn: string; build?: string };
     connId = payload.conn;
     maybeReloadForBuildMismatch(payload.build);
     // A hello means every currently-active sub needs a fresh subscription: the
@@ -223,39 +226,62 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
     // CLOSED source (non-200 or wrong Content-Type) never reconnects, so drop
     // it and open a replacement after a delay.
     if (es.readyState !== READY_STATE_CLOSED || real !== es) return;
-    for (const sub of subs.values()) {
-      for (const [eventName, handler] of sub.routedHandlers) es.removeEventListener(eventName, handler);
-      sub.routedHandlers.clear();
-    }
-    es.onerror = null;
-    real = null;
+    disconnect();
     setTimeout(() => {
       if (!real && subs.size > 0) ensureRealOpen();
     }, RESUBSCRIBE_DELAY_MS);
   }
 
-  function ensureRealOpen(): EventSourceLike {
+  function disconnect(): void {
+    const es = real;
+    if (!es) return;
+    real = null;
+    connId = null;
+    es.removeEventListener("__hello", onHello);
+    es.onerror = null;
+    for (const sub of subs.values()) {
+      for (const [eventName, handler] of sub.routedHandlers) es.removeEventListener(eventName, handler);
+      sub.routedHandlers.clear();
+      if (sub.resubscribeTimer) clearTimeout(sub.resubscribeTimer);
+      sub.resubscribeTimer = null;
+      if (sub.readyState !== READY_STATE_CLOSED) sub.readyState = READY_STATE_CONNECTING;
+    }
+    es.close();
+  }
+
+  function suspend(): void {
+    suspended = true;
+    disconnect();
+  }
+
+  function restore(): void {
+    if (!suspended) return;
+    suspended = false;
+    if (subs.size) ensureRealOpen();
+  }
+
+  function ensureRealOpen(): void {
+    if (suspended) return;
     if (real) {
       if (teardownTimer) {
         clearTimeout(teardownTimer);
         teardownTimer = null;
       }
-      return real;
+      return;
     }
     connId = null;
     const es = new EventSource(hubUrl);
-    es.addEventListener("__hello", (event) => onHello(event as MessageEvent));
+    es.addEventListener("__hello", onHello);
     es.onerror = () => onRealError(es);
     real = es;
     routeActiveSubs();
-    return es;
   }
 
   // routeActiveSubs binds every live sub's routing onto a freshly created real
   // connection (a replacement after a terminal error has none yet).
   function routeActiveSubs(): void {
     for (const sub of subs.values()) {
-      if (sub.disposed) continue;
+      if (sub.disposed || sub.readyState === READY_STATE_CLOSED) continue;
       routeName(sub, "message");
       for (const name of sub.listeners.keys()) routeName(sub, name);
       routeClosed(sub);
@@ -276,6 +302,7 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
     if (!real || name === "open" || sub.disposed || sub.routedHandlers.has(eventName)) return;
     const handler = (event: Event) => {
       const message = event as MessageEvent;
+      if (options.isTerminalEvent?.(sub.url, name)) closeSub(sub, false);
       if (resume) {
         let frame: { data: string; cursor?: string };
         try {
@@ -342,13 +369,14 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
     teardownTimer = setTimeout(() => {
       teardownTimer = null;
       if (subs.size > 0) return; // something re-subscribed during the grace window
-      real?.close();
-      real = null;
-      connId = null;
+      disconnect();
+      window.removeEventListener("pagehide", suspend);
+      window.removeEventListener("pageshow", restore);
+      suspended = false;
     }, TEARDOWN_GRACE_MS);
   }
 
-  function closeSub(sub: Sub): void {
+  function closeSub(sub: Sub, unsubscribe = true): void {
     if (sub.disposed) return;
     sub.disposed = true;
     sub.readyState = READY_STATE_CLOSED;
@@ -361,7 +389,7 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
     subs.delete(sub.id);
 
     const conn = connId;
-    if (conn) {
+    if (conn && unsubscribe) {
       fetch(`${hubUrl}/${conn}/subs/${sub.id}`, { method: "DELETE" })
         .then((res) => {
           if (!res.ok && res.status !== 404) console.error(`[event-hub] unsubscribe failed for ${sub.url}: ${res.status}`);
@@ -374,6 +402,10 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
   const hooks = { route: routeName, close: closeSub };
 
   return (url) => {
+    if (!subs.size) {
+      window.addEventListener("pagehide", suspend);
+      window.addEventListener("pageshow", restore);
+    }
     const sub = new Sub(`s${++subCounter}`, url, hooks);
     subs.set(sub.id, sub);
     ensureRealOpen();
