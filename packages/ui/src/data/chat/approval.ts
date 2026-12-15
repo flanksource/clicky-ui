@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import { stripTrailingSlashes } from "../../lib/string";
 import type { ChatModelRuntime, ChatUsageBreakdown } from "./types";
 
 export type CaptainChatContext = {
@@ -54,7 +55,7 @@ export async function getChatSession(
     throw new Error("A session id is required to load this chat.");
   }
   const endpoint = sessionEndpoint(sessionsApi, sessionId);
-  const projection = sessionsApi.replace(/\/+$/, "").endsWith("/api/v1/sessions") ? "?view=chat" : "";
+  const projection = stripTrailingSlashes(sessionsApi).endsWith("/api/v1/sessions") ? "?view=chat" : "";
   const response = await fetcher(endpoint + projection, {
     headers: { Accept: "application/json" },
   });
@@ -116,14 +117,6 @@ export async function postToolApproval(
 
 function sessionEndpoint(sessionsApi: string, sessionId: string): string {
   return `${stripTrailingSlashes(sessionsApi)}/${encodeURIComponent(sessionId)}`;
-}
-
-// Linear scan instead of `.replace(/\/+$/, "")`: the regex backtracks
-// polynomially on caller-supplied base URLs with many trailing slashes.
-function stripTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0 && value[end - 1] === "/") end--;
-  return value.slice(0, end);
 }
 
 function parseSession(value: unknown): CaptainChatSession {

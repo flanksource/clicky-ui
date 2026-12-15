@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { stripTrailingSlashes } from "../../lib/string";
 import { cn } from "../../lib/utils";
 import { DropdownMenu } from "../../overlay/DropdownMenu";
 import { Icon } from "../Icon";
@@ -73,8 +74,11 @@ export function ThreadPicker({
   const canRename = source ? Boolean(source.rename) : Boolean(api);
 
   const params = new URLSearchParams(query);
-  if (api?.endsWith("/api/v1/sessions")) params.set("view", "chat");
-  const listUrl = params.size ? `${api}?${params}` : api;
+  const base = stripTrailingSlashes(api);
+  const versioned = base.endsWith("/api/v1/sessions");
+  if (versioned) params.set("view", "chat");
+  const listApi = versioned ? base : api;
+  const listUrl = params.size ? `${listApi}?${params}` : listApi;
 
   const fetchThreads = useCallback(async () => {
     const request = ++loadRequest.current;

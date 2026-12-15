@@ -37,6 +37,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each(["", "/", "///"])("requests the chat projection for a versioned base ending in '%s'", async (suffix) => {
+  const fetchMock = mockFetch();
+  render(
+    <ThreadPicker
+      threadId="t-001"
+      onSelect={vi.fn()}
+      onNew={vi.fn()}
+      api={`/api/v1/sessions${suffix}`}
+      query="scope=project"
+    />,
+  );
+  await screen.findByRole("button", { name: /Reconcile/ });
+  expect(fetchMock).toHaveBeenCalledWith("/api/v1/sessions?scope=project&view=chat");
+});
+
 describe("ThreadPicker renaming", () => {
   it("PATCHes the trimmed title and shows it without a refetch", async () => {
     const fetchMock = mockFetch();
