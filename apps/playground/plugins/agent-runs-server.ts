@@ -140,6 +140,11 @@ class RequestError extends Error {
   }
 }
 
+// Session updates and page saves mutate shared state. Stop at the first failure.
+function forEachInOrder<T>(items: T[], work: (item: T) => Promise<void>): Promise<void> {
+  return items.reduce((previous, item) => previous.then(() => work(item)), Promise.resolve());
+}
+
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -472,7 +477,9 @@ export function createAgentRuns(options: AgentRunsOptions) {
   async function verifiedSessions(): Promise<AgentSessionsFile> {
     const { settings, sessions } = readAgentSessions(dir);
     const verified: AgentSession[] = [];
-    for (const session of sessions) verified.push(await verify(session));
+    await forEachInOrder(sessions, async (session) => {
+      verified.push(await verify(session));
+    });
     return { settings, sessions: verified };
   }
 
@@ -673,14 +680,15 @@ export function createAgentRuns(options: AgentRunsOptions) {
   /** Rewrites every enabled page entry of the project layer, after the runtime or grouping it embeds changed. */
   async function refreshPageAgents(origin: string): Promise<void> {
     const gavel = await commentsClient(dir);
-    for (const page of enabledProjectPages(await gavel.agent(SETTINGS_PROBE_PAGE))) {
+    const pages = enabledProjectPages(await gavel.agent(SETTINGS_PROBE_PAGE));
+    await forEachInOrder(pages, async (page) => {
       await gavel.saveAgent({
         page,
         layer: PROJECT_LAYER,
         entry: true,
         agent: pageAgent({ page, origin, noRuntime: "the playground has no runtime to refresh its auto-run agents with" }),
       });
-    }
+    });
   }
 
   /** Sets whether gavel delivers new human comments on a page to the playground's agent automatically. */
