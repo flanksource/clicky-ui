@@ -19,4 +19,10 @@ describe("BoxNode", () => {
   it("colours the stripe from the standard style prop for runtime colours", () => {
     expect(renderBox({ style: { borderLeftColor: RUNTIME_STRIPE } }).style.borderLeftColor).toBe(RUNTIME_STRIPE);
   });
+
+  it("pads its body as much above the content (under the divider) as below it", () => {
+    const body = renderBox({ children: <span>3 sent</span> }).querySelector<HTMLElement>(".border-t")!;
+    const step = (prefix: "pt" | "mb") => [...body.classList].find((name) => name.startsWith(`${prefix}-`))?.slice(prefix.length + 1);
+    expect({ above: step("pt"), below: step("mb") }).toEqual({ above: "2", below: "2" });
+  });
 });

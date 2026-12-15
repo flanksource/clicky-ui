@@ -52,7 +52,7 @@ export function BoxNode({ title, subtitle, icon, dashed = false, join, className
           {subtitle != null && <span className="truncate font-mono text-[8px] font-normal text-muted-foreground">{subtitle}</span>}
         </span>
       </div>
-      {children != null && <div className="mx-2 mb-2 mt-1 flex flex-col gap-1 border-t border-border/50 pt-1">{children}</div>}
+      {children != null && <div className="mx-2 mb-2 mt-1 flex flex-col gap-1 border-t border-border/50 pt-2">{children}</div>}
     </div>
   );
 }
