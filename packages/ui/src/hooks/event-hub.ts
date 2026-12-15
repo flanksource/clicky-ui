@@ -28,8 +28,8 @@ export interface EventHubOptions {
   onBuildMismatch?: () => void;
   /** Resume each logical stream using its own last event ID. */
   resume?: boolean;
-  /** A server frame that ends a finite stream without requiring a DELETE. */
-  isTerminalEvent?: (url: string, name: string) => boolean;
+  /** Frames that end a finite stream even without an application listener. */
+  terminalEvents?: (url: string) => readonly string[];
 }
 
 const DEFAULT_URL = "/api/events";
@@ -76,6 +76,7 @@ class Sub implements EventSourceLike {
   constructor(
     readonly id: string,
     readonly url: string,
+    readonly terminalEvents: readonly string[],
     private readonly hooks: { route(sub: Sub, name: string): void; close(sub: Sub): void },
   ) {}
 
@@ -282,10 +283,15 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
   function routeActiveSubs(): void {
     for (const sub of subs.values()) {
       if (sub.disposed || sub.readyState === READY_STATE_CLOSED) continue;
-      routeName(sub, "message");
-      for (const name of sub.listeners.keys()) routeName(sub, name);
-      routeClosed(sub);
+      routeSub(sub);
     }
+  }
+
+  function routeSub(sub: Sub): void {
+    routeName(sub, "message");
+    for (const name of sub.terminalEvents) routeName(sub, name);
+    for (const name of sub.listeners.keys()) routeName(sub, name);
+    routeClosed(sub);
   }
 
   const eventNameFor = (sub: Sub, name: string) => `${sub.id}/${name}`;
@@ -302,7 +308,7 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
     if (!real || name === "open" || sub.disposed || sub.routedHandlers.has(eventName)) return;
     const handler = (event: Event) => {
       const message = event as MessageEvent;
-      if (options.isTerminalEvent?.(sub.url, name)) closeSub(sub, false);
+      if (sub.terminalEvents.includes(name)) closeSub(sub, false);
       if (resume) {
         let frame: { data: string; cursor?: string };
         try {
@@ -406,14 +412,13 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
       window.addEventListener("pagehide", suspend);
       window.addEventListener("pageshow", restore);
     }
-    const sub = new Sub(`s${++subCounter}`, url, hooks);
+    const sub = new Sub(`s${++subCounter}`, url, options.terminalEvents?.(url) ?? [], hooks);
     subs.set(sub.id, sub);
     ensureRealOpen();
     // Routing must be registered before the subscribe POST is sent: frames can
     // start arriving on the real connection as soon as the server accepts the
     // subscription, which can race the POST's own response.
-    routeName(sub, "message");
-    routeClosed(sub);
+    routeSub(sub);
     if (connId) void postSub(sub);
     return sub;
   };

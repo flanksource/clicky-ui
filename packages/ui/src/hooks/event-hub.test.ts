@@ -101,8 +101,24 @@ afterEach(() => {
 });
 
 describe("createEventHub", () => {
+  it("retires an unobserved terminal frame after restoring the connection", async () => {
+    vi.useFakeTimers();
+    const open = createEventHub({ terminalEvents: (url) => (url === "/finite" ? ["done"] : []) });
+    const stream = open("/finite");
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(new Event("pageshow"));
+    const real = FakeRealEventSource.instances[1];
+    real.emit("__hello", helloPayload("restored"));
+    await flush();
+    real.emit("s1/done", "");
+    real.emit("s1/__closed", closedPayload(200));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(stream.readyState).toBe(2);
+    expect(fetchLog).toHaveLength(1);
+  });
+
   it("retires a finite subscription on its last frame without deleting it again", async () => {
-    const open = createEventHub({ isTerminalEvent: (url, name) => url === "/finite" && name === "done" });
+    const open = createEventHub({ terminalEvents: (url) => (url === "/finite" ? ["done"] : []) });
     const stream = open("/finite");
     const done = vi.fn(() => stream.close());
     stream.addEventListener("done", done);
