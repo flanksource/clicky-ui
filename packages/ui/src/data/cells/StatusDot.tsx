@@ -29,6 +29,9 @@ export function StatusDot({ status, size = "sm", label, title, className }: Stat
   return (
     <span
       className={cn("inline-flex items-center gap-1.5 align-middle", className)}
+      data-markdown-kind="status"
+      data-markdown-tone={status}
+      data-markdown-text={label ?? status}
       title={tooltip}
     >
       <span

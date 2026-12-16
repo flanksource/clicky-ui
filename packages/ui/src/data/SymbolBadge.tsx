@@ -1,3 +1,4 @@
+import { markdownAttributes } from "../markdown";
 import { isValidElement, type HTMLAttributes, type ReactElement } from "react";
 import { cn } from "../lib/utils";
 import { badgeVariants } from "./badge-variants";
@@ -48,7 +49,7 @@ export function SymbolBadge({
   }
   const colorClass = COLORS.get(color);
   return (
-    <span
+    <span {...markdownAttributes({ kind: "badge" })}
       {...props}
       data-symbol-style={style}
       title={title ?? (typeof children === "string" ? children : undefined)}

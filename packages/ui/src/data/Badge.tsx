@@ -1,3 +1,4 @@
+import { markdownAttributes } from "../markdown";
 import {
   Children,
   isValidElement,
@@ -529,6 +530,7 @@ function copyTextToClipboard(text: string) {
 }
 
 function renderRoot({
+  markdownTone,
   href,
   target,
   rel,
@@ -538,6 +540,7 @@ function renderRoot({
   canCopy,
   copyText,
 }: {
+  markdownTone: string | undefined;
   href: string | undefined;
   target: AnchorHTMLAttributes<HTMLAnchorElement>["target"];
   rel: string | undefined;
@@ -553,7 +556,7 @@ function renderRoot({
         href={href}
         target={target}
         rel={rel ?? (target === "_blank" ? "noopener noreferrer" : undefined)}
-        className={className}
+        {...markdownAttributes({ kind: "badge", tone: markdownTone })} className={className}
         style={style}
       >
         {content}
@@ -565,7 +568,7 @@ function renderRoot({
     return (
       <button
         type="button"
-        className={className}
+        {...markdownAttributes({ kind: "badge", tone: markdownTone })} className={className}
         style={style}
         onClick={() => copyTextToClipboard(copyText)}
       >
@@ -575,7 +578,7 @@ function renderRoot({
   }
 
   return (
-    <span className={className} style={style}>
+    <span {...markdownAttributes({ kind: "badge", tone: markdownTone })} className={className} style={style}>
       {content}
     </span>
   );
@@ -664,6 +667,7 @@ export function Badge({
     const canCopy = href == null && clickToCopy && legacyCopyText != null;
 
     return renderRoot({
+      markdownTone: status ?? tone,
       href,
       target,
       rel,
@@ -816,6 +820,7 @@ export function Badge({
     applyColorValue(borderColor, "borderColor", wrapperStyle, wrapperClasses);
 
     return renderRoot({
+      markdownTone: status ?? tone,
       href,
       target,
       rel,
@@ -861,6 +866,7 @@ export function Badge({
   }
 
   return renderRoot({
+      markdownTone: status ?? tone,
     href,
     target,
     rel,

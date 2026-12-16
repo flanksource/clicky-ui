@@ -1,3 +1,4 @@
+import { markdownAttributes } from "../markdown";
 import type { ReactNode } from "react";
 import {
   UiInfo,
@@ -104,19 +105,19 @@ export function Callout({
   const Glyph = glyph && TONE_ICONS[glyph];
 
   return (
-    <div className={cn("not-prose my-4 p-density-3", heavy ? styles.emphasis : styles.accent, className)}>
+    <div {...markdownAttributes({ kind: "callout", tone })} className={cn("not-prose my-4 p-density-3", heavy ? styles.emphasis : styles.accent, className)}>
       {Boolean(badge || labelText || source || Glyph) && (
         <div className="mb-1 flex items-baseline gap-2">
           {badge && (
             <span className={cn("rounded px-1.5 py-0.5 text-xs font-bold", styles.badge)}>{badge}</span>
           )}
           {Glyph && (
-            <span className={cn("self-center", styles.icon)}>
+            <span data-callout-icon="" className={cn("self-center", styles.icon)}>
               <Glyph className={styles.icon} size="1em" />
             </span>
           )}
           {labelText && (
-            <span className={cn("text-xs font-semibold uppercase tracking-wide", styles.label)}>
+            <span data-callout-default-label={label === undefined ? "" : undefined} className={cn("text-xs font-semibold uppercase tracking-wide", styles.label)}>
               {labelText}
             </span>
           )}
