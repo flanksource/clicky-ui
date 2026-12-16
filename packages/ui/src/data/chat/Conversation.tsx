@@ -43,31 +43,10 @@ export function Conversation({
   className,
   ...actions
 }: ConversationProps) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [pinned, setPinned] = useState(true);
+  const { scrollRef, pinned, onScroll, scrollToBottom } = useConversationScroll();
   const isWaiting =
     !suppressWaiting &&
     (status === "submitted" || (status === "streaming" && !hasVisibleAssistantResponse(messages)));
-  const errorText = error?.message || (status === "error" ? "The assistant request failed." : undefined);
-
-  const onScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setPinned(distance < 32);
-  };
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el && pinned) {
-      el.scrollTop = el.scrollHeight;
-    }
-  });
-
-  const scrollToBottom = () => {
-    const el = scrollRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  };
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -100,18 +79,7 @@ export function Conversation({
           </div>
         )}
 
-        {errorText && <ActionError
-          error={error ?? errorText}
-          context={[
-            ...(sessionId ? [["Session", sessionId] as [string, string]] : []),
-            ...(model ? [["Model", model] as [string, string]] : []),
-          ]}
-          actions={<>
-            {onSendNow && <button type="button" title="Omit unfinished tool calls for this send only" onClick={onSendNow}>Send now</button>}
-            {onClearError && <button type="button" onClick={onClearError}>Dismiss</button>}
-          </>}
-          className="m-4"
-        />}
+        <ConversationError {...{ error, status, sessionId, model, onSendNow, onClearError }} />
       </div>
 
       {!pinned && messages.length > 0 && (
@@ -126,6 +94,50 @@ export function Conversation({
       )}
     </div>
   );
+}
+
+function useConversationScroll() {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [pinned, setPinned] = useState(true);
+
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setPinned(distance < 32);
+  };
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && pinned) {
+      el.scrollTop = el.scrollHeight;
+    }
+  });
+
+  const scrollToBottom = () => {
+    const el = scrollRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
+  return { scrollRef, pinned, onScroll, scrollToBottom };
+}
+
+function ConversationError({
+  error, status, sessionId, model, onSendNow, onClearError,
+}: Omit<ConversationProps, "messages">) {
+  const errorText = error?.message || (status === "error" ? "The assistant request failed." : undefined);
+  if (!errorText) return null;
+  return <ActionError
+    error={error ?? errorText}
+    context={[
+      ...(sessionId ? [["Session", sessionId] as [string, string]] : []),
+      ...(model ? [["Model", model] as [string, string]] : []),
+    ]}
+    actions={<>
+      {onSendNow && <button type="button" title="Omit unfinished tool calls for this send only" onClick={onSendNow}>Send now</button>}
+      {onClearError && <button type="button" onClick={onClearError}>Dismiss</button>}
+    </>}
+    className="m-4"
+  />;
 }
 
 function hasVisibleAssistantResponse(messages: UIMessage[]) {

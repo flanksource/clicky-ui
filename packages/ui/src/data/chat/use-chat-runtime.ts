@@ -77,8 +77,9 @@ export function useChatRuntime(props: ChatProps) {
     defaultModel: string | undefined;
     runtime: ChatModelRuntime;
   }>();
-  const selected =
-    selection?.defaultModel === defaultModel ? selection?.runtime : undefined;
+  if (selection && selection.defaultModel !== defaultModel)
+    setSelection(undefined);
+  const selected = selection?.runtime;
   const current = selected ?? defaultRuntime;
   const runtime =
     controlledRuntime ??
@@ -87,7 +88,9 @@ export function useChatRuntime(props: ChatProps) {
       current,
       preferredModel:
         props.model ??
-        (current ? undefined : (defaultModel ?? defaultChatModelId(models))),
+        (selected || current?.id || current?.model
+          ? undefined
+          : (defaultModel ?? defaultChatModelId(models))),
       effort:
         props.reasoningEffort ??
         (selected ? undefined : props.defaultReasoningEffort),

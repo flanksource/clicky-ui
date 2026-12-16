@@ -3,6 +3,42 @@ import { describe, expect, it, vi } from "vitest";
 import { PromptInput } from "./PromptInput";
 
 describe("PromptInput", () => {
+  it("keeps a new draft with identical text after acceptance", async () => {
+    let accept!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      accept = resolve;
+    });
+    const submit = () => pending;
+    const { rerender } = render(
+      <PromptInput onSubmit={submit} draft={{ id: 1, text: "Review" }} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    rerender(
+      <PromptInput onSubmit={submit} draft={{ id: 2, text: "Review" }} />,
+    );
+    await act(async () => accept());
+    expect(screen.getByRole("textbox")).toHaveValue("Review");
+  });
+
+  it("shows synchronous errors and accepts ignored callback results on retry", () => {
+    const history: string[] = [];
+    const { rerender } = render(
+      <PromptInput
+        onSubmit={() => {
+          throw new Error("Invalid request");
+        }}
+      />,
+    );
+    const textbox = screen.getByRole("textbox");
+    fireEvent.change(textbox, { target: { value: "Review" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Invalid request");
+    expect(textbox).toHaveValue("Review");
+    rerender(<PromptInput onSubmit={(text) => history.push(text)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(textbox).toHaveValue("");
+  });
+
   it("clears a successful async void submission and keeps only newly added files", async () => {
     let accept!: () => void;
     const pending = new Promise<void>((resolve) => {
@@ -82,12 +118,14 @@ describe("PromptInput", () => {
       <PromptInput
         status="streaming"
         allowSubmitWhileStreaming
+        enableAttachments
         stopLabel="Interrupt"
         onSubmit={onSubmit}
         onStop={vi.fn()}
       />,
     );
 
+    expect(screen.getByLabelText("Attach files")).toBeEnabled();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "btw" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 

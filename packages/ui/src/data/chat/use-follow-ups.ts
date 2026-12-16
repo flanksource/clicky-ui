@@ -26,12 +26,14 @@ type Options = {
   body: Record<string, unknown> | undefined;
   status: ChatStatus;
   paused: boolean;
+  approving: boolean;
   sendMessage: (message: {
     text: string;
     files: FileUIPart[];
   }) => Promise<void>;
   stop: () => Promise<void>;
   onSession: (session: CaptainChatSession) => void;
+  onAccepted?: (() => void) | undefined;
 };
 
 function needsHydration(previous: State | undefined, next: State) {
@@ -83,7 +85,7 @@ function startPolling(poll: () => Promise<number>) {
 }
 
 function useQueueSnapshot(options: Options) {
-  const { threadId, sessionsApi, status, paused } = options;
+  const { threadId, sessionsApi, status, approving } = options;
   const { endpoint, query } = followUpEndpoint(sessionsApi, threadId);
   const [observation, setObservation] = useState<{
     endpoint: string;
@@ -95,7 +97,14 @@ function useQueueSnapshot(options: Options) {
     endpoint: string | undefined;
     error: Error;
   }>();
-  const error = failure?.endpoint === endpoint ? failure?.error : undefined;
+  const [pollFailure, setPollFailure] = useState<{
+    endpoint: string;
+    error: Error;
+  }>();
+  const actionError =
+    failure?.endpoint === endpoint ? failure?.error : undefined;
+  const pollError =
+    pollFailure?.endpoint === endpoint ? pollFailure?.error : undefined;
   const setError = useCallback(
     (error?: Error) => {
       setFailure(error ? { endpoint, error } : undefined);
@@ -136,14 +145,15 @@ function useQueueSnapshot(options: Options) {
           setError(new Error(data.state.error));
         lastError.current = data.state.error;
         setObservation({ endpoint, data });
+        setPollFailure(undefined);
         if (data.state.status !== "idle" || local) delay = 750;
-        if (paused || status !== "ready") return delay;
+        if (approving || status !== "ready") return delay;
         if (needsHydration(previous, data.state)) {
           const session = await getChatSession(sessionsApi, threadId);
           if (
             cancelled ||
             requestGeneration !== generation.current ||
-            latest.current.paused ||
+            latest.current.approving ||
             latest.current.status !== "ready"
           )
             return delay;
@@ -156,7 +166,10 @@ function useQueueSnapshot(options: Options) {
         lastState.current = data.state;
       } catch (cause) {
         if (!cancelled)
-          setError(cause instanceof Error ? cause : new Error(String(cause)));
+          setPollFailure({
+            endpoint,
+            error: cause instanceof Error ? cause : new Error(String(cause)),
+          });
       }
       return delay;
     });
@@ -171,7 +184,7 @@ function useQueueSnapshot(options: Options) {
     query,
     local,
     status,
-    paused,
+    approving,
     refresh,
     latest,
     setError,
@@ -179,7 +192,11 @@ function useQueueSnapshot(options: Options) {
 
   return {
     snapshot,
-    error,
+    error: actionError ?? pollError,
+    clearError: () => {
+      setError(undefined);
+      setPollFailure(undefined);
+    },
     setError,
     endpoint,
     query,
@@ -250,14 +267,15 @@ export function useFollowUps(options: Options) {
   return {
     messages: snapshot?.state.queued ?? [],
     connected: !!endpoint && !blocked,
-    disabledReason:
-      blocked && !active
-        ? "Resolve approvals before sending with the current request settings."
-        : undefined,
+    disabledReason: !blocked
+      ? undefined
+      : active
+        ? "Wait for the current turn to finish before sending with the current request settings."
+        : "Resolve approvals before sending with the current request settings.",
     invalidateSession,
     status: active ? ("streaming" as const) : status,
     error,
-    clearError: () => setError(undefined),
+    clearError: state.clearError,
     stop: () => {
       if (local)
         void options.stop().catch((cause: unknown) => {
@@ -297,8 +315,13 @@ export function useFollowUps(options: Options) {
           files,
           context: body?.context,
           contextItems: body?.contextItems,
+        }).then((accepted) => {
+          if (accepted && latest.current.threadId === threadId)
+            options.onAccepted?.();
+          return accepted;
         });
       void options.sendMessage({ text, files });
+      options.onAccepted?.();
     },
   };
 }
