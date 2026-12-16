@@ -18,6 +18,7 @@ import { ComboboxMoreTags, ComboboxTags } from "./ComboboxTags";
 import { useSingleRowTagCount } from "./useSingleRowTagCount";
 
 export function ComboboxControl({
+  tree,
   anchorRef,
   ariaLabel,
   ariaRequired,
@@ -56,6 +57,7 @@ export function ComboboxControl({
   tagValues,
   tags,
 }: {
+  tree: boolean;
   anchorRef: RefObject<HTMLDivElement | null>;
   ariaLabel: string | undefined;
   ariaRequired: boolean | undefined;
@@ -158,6 +160,7 @@ export function ComboboxControl({
         id={id}
         type="text"
         role="combobox"
+        aria-haspopup={tree ? "tree" : undefined}
         aria-expanded={open}
         aria-controls={listId}
         aria-activedescendant={

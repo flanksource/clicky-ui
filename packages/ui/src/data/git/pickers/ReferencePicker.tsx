@@ -12,6 +12,17 @@ export interface ReferenceChoice extends ComboboxOption { author?: string; date?
 /** How many options of a group show before its "Show more", and how many each click adds. */
 export interface ReferenceGroupLimit { group: string; limit: number; plural: string }
 
+function stripSharedFolders(options: ReferenceChoice[]) {
+  const branches = options.filter(option => option.treePath);
+  const first = branches[0]?.treePath;
+  if (!first) return;
+  let depth = 0;
+  while (branches.every(({ treePath }) => treePath && treePath.length > depth + 1 && treePath[depth] === first[depth])) depth++;
+  if (depth) {
+    for (const branch of branches) branch.treePath = branch.treePath!.slice(depth);
+  }
+}
+
 // limitGroups keeps the first `limit × pages` options of each limited group (the
 // caller orders them newest first) and reports how many each group hides. The
 // selected option always stays, so the control can show its label.
@@ -39,7 +50,6 @@ export function ReferencePicker<T>({ label, plural, option, custom, groupLimits 
 }) {
   const id = useId();
   const data = usePickerItems(props);
-  const [query, setQuery] = useState("");
   const [pages, setPages] = useState<Record<string, number>>({});
   const all = data.items.map((item) => {
     const choice = option(item);
@@ -47,7 +57,8 @@ export function ReferencePicker<T>({ label, plural, option, custom, groupLimits 
       title: [choice.title ?? choice.label, choice.description].filter(Boolean).join("\n"),
       ...(props.optionTrailing ? { trailing: props.optionTrailing(item) } : {}) };
   });
-  const { shown: options, hidden } = query.trim() || groupLimits.length === 0
+  stripSharedFolders(all);
+  const { shown: options, hidden } = groupLimits.length === 0
     ? { shown: all, hidden: {} as Record<string, number> }
     : limitGroups(all, groupLimits, pages, props.value);
   const more = groupLimits.filter((entry) => (hidden[entry.group] ?? 0) > 0);
@@ -70,29 +81,29 @@ export function ReferencePicker<T>({ label, plural, option, custom, groupLimits 
   const loading = props.loading || data.loading;
   if (props.variant === "inline") {
     const caption = selected ? selected.selectedLabel ?? selected.label : props.value || (props.placeholder ?? `Search ${plural}…`);
-    return <Combobox searchPlacement="menu" ariaLabel={label} value={props.value} options={options} menuWidth={720}
+    return <Combobox searchPlacement="menu" ariaLabel={label} value={props.value} options={all} menuWidth={720}
       className={cn("inline-block max-w-full align-middle", props.className)}
       title={error ? error.message : selected?.title ?? props.value}
       onChange={(value) => props.onChange(value, data.items.find((item) => option(item).value === value))}
       allowCustomValue={Boolean(custom)} {...(custom ? { onNew: custom } : {})}
       loading={loading} disabled={props.disabled ?? false} invalid={Boolean(error)}
-      {...(groupLimits.length > 0 ? { onInputValueChange: setQuery } : {})}
+      browse={{ options, footer }}
       triggerClassName={cn("h-6 w-auto max-w-full rounded-md border-transparent bg-primary/10 px-2 pr-6 font-mono text-xs text-primary hover:bg-primary/20",
         error && "border-destructive bg-destructive/10 text-destructive")}
       triggerContent={<span className={cn("min-w-0 truncate", !props.value && "font-sans text-muted-foreground")}>{caption}</span>}
-      footer={footer} />;
+      footer={summary} />;
   }
   return <div className={cn("min-w-0 space-y-1.5", props.className)}>
     <label htmlFor={id} className={props.showLabel === false ? "sr-only" : "block text-sm font-medium text-foreground"}>{label}</label>
     {props.help && <p id={`${id}-help`} className="text-xs text-muted-foreground">{props.help}</p>}
-    <Combobox id={id} ariaLabel={label} value={props.value} options={options}
+    <Combobox id={id} ariaLabel={label} value={props.value} options={all}
       menuWidth={720}
       onChange={(value) => props.onChange(value, data.items.find((item) => option(item).value === value))}
       allowCustomValue={Boolean(custom)} {...(custom ? { onNew: custom } : {})}
       placeholder={props.placeholder ?? `Search ${plural}…`} loading={loading} disabled={props.disabled ?? false}
       {...(props.size ? { size: props.size } : {})} invalid={Boolean(error)} describedBy={error ? `${id}-error` : props.help ? `${id}-help` : `${id}-status`}
-      {...(groupLimits.length > 0 ? { onInputValueChange: setQuery } : {})}
-      footer={footer} />
+      browse={{ options, footer }}
+      footer={summary} />
     {error ? <div id={`${id}-error`} role="alert" className="text-xs text-destructive">
       <p>{error.message}</p>{(props.load || props.onRetry) && <Button type="button" variant="ghost" size="sm" onClick={props.onRetry ?? data.retry} aria-label={`Retry ${plural}`}>Retry</Button>}
     </div> : <p id={`${id}-status`} role="status" className="text-xs text-muted-foreground">{loading ? `Loading ${plural}…` : all.length === 0 ? `No ${plural} found.` : null}</p>}

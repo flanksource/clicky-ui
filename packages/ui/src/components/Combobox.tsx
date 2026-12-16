@@ -17,6 +17,7 @@ import {
   useComboboxMenuPosition,
 } from "./useComboboxLayout";
 import { ComboboxMenu } from "./ComboboxMenu";
+import { moveInTree, useComboboxTree, type MenuOption } from "./combobox-tree";
 import type {
   ComboboxOption,
   ComboboxProps,
@@ -147,10 +148,12 @@ export function Combobox(props: ComboboxProps) {
 
   const displayValue = tags ? query : open ? query : closedLabel;
 
-  const filtered = useMemo(() => {
+  const browsing = !multiple && !query.trim() && !onSearch;
+  const browse = browsing ? props.browse : undefined;
+  const matches = useMemo(() => {
     if (onSearch) return withSelectedComboboxOptions(options, selectedValues);
     const q = query.toLowerCase().trim();
-    if (!q) return options;
+    if (!q) return browse?.options ?? options;
     return options.filter(
       (o) =>
         o.label.toLowerCase().includes(q) ||
@@ -158,7 +161,9 @@ export function Combobox(props: ComboboxProps) {
         o.group?.toLowerCase().includes(q) ||
         o.value.toLowerCase().includes(q),
     );
-  }, [onSearch, options, query, selectedValues]);
+  }, [browse, onSearch, options, query, selectedValues]);
+  const filtered = useComboboxTree(matches, selectedOption, browsing);
+  const tree = filtered[0]?.level !== undefined;
 
   useEffect(() => {
     if (!onSearch || !open) return;
@@ -352,7 +357,12 @@ export function Combobox(props: ComboboxProps) {
     setHighlighted(-1);
   }
 
-  function selectOption(opt: ComboboxOption) {
+  function selectOption(opt: MenuOption) {
+    if (opt.folder) {
+      setHighlighted(filtered.indexOf(opt));
+      opt.folder.toggle();
+      return;
+    }
     if (opt === customEntry) {
       const created = createOptionValue(opt);
       if (created !== null) emitCustomValue(created);
@@ -408,7 +418,7 @@ export function Combobox(props: ComboboxProps) {
   function scrollToHighlighted(index: number) {
     const list = listRef.current;
     if (!list) return;
-    const item = list.querySelectorAll<HTMLElement>('[role="option"]')[index];
+    const item = list.querySelectorAll<HTMLElement>('[role="option"], [role="treeitem"]')[index];
     item?.scrollIntoView?.({ block: "nearest" });
   }
 
@@ -444,6 +454,11 @@ export function Combobox(props: ComboboxProps) {
       e.preventDefault();
       if (!open) return;
       const next = highlighted > 0 ? highlighted - 1 : navOptions.length - 1;
+      setHighlighted(next);
+      scrollToHighlighted(next);
+    } else if (open && tree && highlighted >= 0 && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      const next = moveInTree(filtered, highlighted, e.key);
       setHighlighted(next);
       scrollToHighlighted(next);
     } else if (e.key === "Enter") {
@@ -491,6 +506,7 @@ export function Combobox(props: ComboboxProps) {
     <div ref={rootRef} className={cn("relative", className)}>
       {menuSearch ? (
         <ComboboxMenuTrigger
+          tree={tree}
           anchorRef={anchorRef}
           triggerRef={triggerRef}
           content={
@@ -516,6 +532,7 @@ export function Combobox(props: ComboboxProps) {
         />
       ) : (
         <ComboboxControl
+          tree={tree}
           anchorRef={anchorRef}
           ariaLabel={ariaLabel}
           ariaRequired={ariaRequired}
@@ -571,7 +588,7 @@ export function Combobox(props: ComboboxProps) {
           customEntry={customEntry}
           filtered={filtered}
           floatingZ={floatingZ}
-          footer={footer}
+          footer={browse ? browse.footer : footer}
           ariaLabel={ariaLabel}
           header={
             menuSearch || menuHeader ? (

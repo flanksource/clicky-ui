@@ -2,14 +2,15 @@ import { Fragment, type CSSProperties, type ReactNode, type RefObject } from "re
 import { createPortal } from "react-dom";
 import { FilterPill } from "../data/FilterPill";
 import { Icon, LabelIcon } from "../data/Icon";
-import { UiCheck } from "../icons";
+import { UiCheck, UiChevronRight, UiFolder } from "../icons";
+import type { MenuOption } from "./combobox-tree";
 import { cn } from "../lib/utils";
 import type { ComboboxOption, ComboboxTriStateMode } from "./combobox-types";
 import type { ComboboxMenuPosition } from "../lib/combobox";
 
 type ComboboxMenuProps = {
   customEntry: ComboboxOption | null;
-  filtered: ComboboxOption[];
+  filtered: MenuOption[];
   floatingZ: number;
   footer: ReactNode;
   header?: ReactNode;
@@ -40,7 +41,7 @@ export function ComboboxMenu(props: ComboboxMenuProps) {
   }
   const listboxProps = {
     id: listId,
-    role: "listbox",
+    role: filtered[0]?.level ? "tree" : "listbox",
     "aria-label": ariaLabel,
     "aria-multiselectable": multiple || undefined,
   };
@@ -114,7 +115,7 @@ function ComboboxMenuOptions({
         showNoResults={hasOptions && !customEntry}
       />
       {filtered.map((option, index) => (
-        <Fragment key={option.value}>
+        <Fragment key={option.folder ? `folder:${option.value}` : `option:${option.value}`}>
           {option.group != null && option.group !== filtered[index - 1]?.group && (
             <div
               role="presentation"
@@ -201,7 +202,7 @@ function comboboxMenuStyle(
 function ComboboxOptionRow({
   option, id, selected, mode, multiple, tristate, highlighted, onHighlight, onSelect, onSetMode,
 }: Pick<ComboboxMenuProps, "multiple" | "tristate" | "onSelect" | "onSetMode"> & {
-  option: ComboboxOption;
+  option: MenuOption;
   id: string | undefined;
   selected: boolean;
   mode: ComboboxTriStateMode | undefined;
@@ -211,8 +212,11 @@ function ComboboxOptionRow({
   return (
     <div
       id={id}
-      role="option"
-      aria-selected={tristate ? mode != null : selected}
+      role={option.level ? "treeitem" : "option"}
+      aria-level={option.level}
+      aria-expanded={option.folder?.expanded}
+      aria-selected={option.folder ? undefined : tristate ? mode != null : selected}
+      style={option.level ? { paddingInlineStart: `${0.375 + (option.level - 1) * 1.25}rem` } : undefined}
       aria-disabled={option.disabled}
       data-combobox-value={option.value}
       aria-label={mode && `${option.label}, ${mode === "include" ? "included" : "excluded"}`}
@@ -226,7 +230,13 @@ function ComboboxOptionRow({
       onMouseEnter={onHighlight}
       className={comboboxOptionClasses({ option, multiple, selected: selected && !tristate, highlighted })}
     >
-      {tristate ? (
+      {option.folder ? (
+        <>
+          <UiChevronRight aria-hidden className={cn("size-3.5 shrink-0", option.folder.expanded && "rotate-90")} />
+          <UiFolder aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate font-medium">{option.label}</span>
+        </>
+      ) : tristate ? (
         <ComboboxTriStateOption option={option} mode={mode} onSetMode={onSetMode} />
       ) : (
         <ComboboxOptionLabel option={option} multiple={multiple} selected={selected} />
