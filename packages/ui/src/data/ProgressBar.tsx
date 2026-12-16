@@ -1,3 +1,4 @@
+import { markdownAttributes } from "../markdown";
 import { cn } from "../lib/utils";
 import { isTailwindColorClass } from "../lib/color";
 
@@ -48,6 +49,7 @@ export function ProgressBar({
         className,
       )}
       title={tooltip}
+      {...markdownAttributes({ kind: "progress" })}
       role="progressbar"
       aria-label={label}
       aria-valuetext={`${formatValue(segments.reduce((acc, s) => acc + s.count, 0))} of ${formatValue(total)}. ${tooltip}`}
@@ -71,6 +73,7 @@ export function ProgressBar({
               width: `${pct}%`,
               ...(asClass ? {} : { backgroundColor: seg.color }),
             }}
+            {...markdownAttributes({ kind: "segment", count: seg.count })}
             title={`${formatValue(seg.count)} ${seg.label}`}
           />
         );

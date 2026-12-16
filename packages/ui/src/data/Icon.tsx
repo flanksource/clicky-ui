@@ -92,7 +92,7 @@ function renderImportedGlyph(
     .join(" ");
 
   return (
-    <ImportedIcon
+    <ImportedIcon data-markdown-text={title ?? ""}
       {...(glyphClassName ? { className: glyphClassName } : {})}
       {...(glyphWidth != null ? { width: glyphWidth } : {})}
       {...(glyphHeight != null ? { height: glyphHeight } : {})}
@@ -130,6 +130,7 @@ function renderRuntimeGlyph(
         "inline-flex shrink-0 items-center justify-center rounded-sm border border-dashed border-muted-foreground/50 text-[0.65em] leading-none text-muted-foreground",
         glyphClassName,
       )}
+      data-markdown-text={title ?? ""}
       title={title ?? name}
       role={title ? "img" : undefined}
       aria-label={title}
@@ -193,6 +194,7 @@ export function Icon({
 
   return (
     <span
+      data-markdown-text={title ?? ""}
       title={title}
       aria-label={title}
       role={title ? "img" : undefined}

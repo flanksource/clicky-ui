@@ -121,7 +121,7 @@ export function CodeBlock({
   );
   // Re-scope theme tokens (shell background/border/label) to the override so an
   // overridden block stays visually coherent with its re-highlighted code.
-  const overrideAttrs = themeOverride ? { "data-theme": themeOverride } : {};
+  const overrideAttrs = { "data-theme": themeOverride ?? undefined, "data-markdown-fence": source, "data-markdown-language": language };
 
   if (inline) {
     const html = chromaHtml || shikiHtml;

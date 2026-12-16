@@ -309,9 +309,9 @@ function MarkdownTableCell({ className, style, children }: MarkdownElementProps)
 }
 
 type MarkdownLinkProps = MarkdownElementProps & { href?: string; title?: string };
-type MarkdownImageProps = MarkdownElementProps & { src?: string; alt?: string; title?: string };
-function MarkdownImage({ src, alt, title, className, ...props }: MarkdownImageProps) {
-  return <img src={src} alt={alt ?? ""} title={title} className={className} loading="lazy" {...sourceAttributes(props)} />;
+type MarkdownImageProps = MarkdownElementProps & { width?: number; height?: number; src?: string; alt?: string; title?: string };
+function MarkdownImage({ src, width, height, alt, title, className, ...props }: MarkdownImageProps) {
+  return <img src={src} width={width} height={height} alt={alt ?? ""} title={title} className={className} loading="lazy" {...sourceAttributes(props)} />;
 }
 
 // Streamdown renders every link as a button behind an "Open external link?"
