@@ -273,7 +273,7 @@ export function Chat(props: ChatProps) {
   const { chips, draft, pickSuggestion } = useChatDraft(props, messages.length);
   const {
     usage,
-    applySession,
+    hydrateSession,
     queueApi,
     paused,
     approving,
@@ -293,7 +293,9 @@ export function Chat(props: ChatProps) {
     sendMessage,
     stop,
     body,
-    onSession: applySession,
+    onSession: hydrateSession,
+    onAccepted: onProposedPromptsConsumed,
+    approving,
     paused,
   });
   const retry =
@@ -334,7 +336,7 @@ export function Chat(props: ChatProps) {
   );
 
   const empty =
-    messages.length === 0 && emptyState ? (
+    emptyState ? (
       <div className="flex flex-col items-center gap-4">{emptyState}</div>
     ) : undefined;
 
@@ -360,7 +362,7 @@ export function Chat(props: ChatProps) {
           {...(renderToolResult ? { renderToolResult } : {})}
         />
         <div className="flex shrink-0 flex-col gap-2 p-4 pt-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          {chips && chips.length > 0 && (
+          {!!chips?.length && (
             <Suggestions suggestions={chips} onSelect={pickSuggestion} />
           )}
           <QueuedMessages
@@ -368,6 +370,9 @@ export function Chat(props: ChatProps) {
             onRemove={followUps.remove}
             onSendNow={followUps.sendNow}
           />
+          {followUps.disabledReason && (
+            <p className="text-xs text-muted-foreground">{followUps.disabledReason}</p>
+          )}
           <PromptInput
             disabled={!!followUps.disabledReason}
             disabledReason={followUps.disabledReason}
@@ -384,10 +389,7 @@ export function Chat(props: ChatProps) {
             {...(attachmentLimits ? { attachmentLimits } : {})}
             draft={draft}
             toolbar={toolbar}
-            onSubmit={(text, files) => {
-              onProposedPromptsConsumed?.();
-              return followUps.submit(text, files);
-            }}
+            onSubmit={followUps.submit}
           />
         </div>
       </div>

@@ -10,6 +10,7 @@ function setup() {
     sessionsApi: "/sessions",
     status: "ready",
     paused: false,
+    approving: false,
     body: undefined,
     stop: vi.fn(async () => {}),
     sendMessage: vi.fn(async () => {}),
@@ -54,7 +55,9 @@ it("discards outstanding reads and suspends hydration until approval settles", a
   );
   const { rerender } = renderHook(useFollowUps, { initialProps: options });
   await waitFor(() => expect(read).toHaveBeenCalledOnce());
-  await act(async () => rerender({ ...options, paused: true }));
+  await act(async () =>
+    rerender({ ...options, paused: true, approving: true }),
+  );
   await act(async () => finish(Response.json({ id: "session", messages: [] })));
   expect(read).toHaveBeenCalledOnce();
   expect(options.onSession).not.toHaveBeenCalled();
@@ -76,6 +79,24 @@ it("invalidates a session read when approval applies before the next render", as
   result.current.invalidateSession();
   await act(async () => finish(Response.json({ id: "session", messages: [] })));
   expect(options.onSession).not.toHaveBeenCalled();
+});
+
+it("refreshes a paused viewer on a new server revision", async () => {
+  const { options } = setup();
+  options.paused = true;
+  renderHook(useFollowUps, { initialProps: options });
+  await waitFor(() => expect(options.onSession).toHaveBeenCalledOnce());
+});
+
+it("clears transient poll errors on recovery", async () => {
+  const { options } = setup();
+  vi.mocked(fetch).mockRejectedValueOnce(new Error("Offline"));
+  const { result, rerender } = renderHook(useFollowUps, {
+    initialProps: options,
+  });
+  await waitFor(() => expect(result.current.error?.message).toBe("Offline"));
+  rerender({ ...options, status: "streaming" });
+  await waitFor(() => expect(result.current.error).toBeUndefined());
 });
 
 it("stops local streaming even when the server interrupt fails", async () => {

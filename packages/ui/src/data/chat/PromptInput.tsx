@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -36,11 +37,8 @@ const DEFAULT_SUBMIT_VARIANT: PromptSubmitVariant = {
 };
 
 export type PromptInputProps = {
-  /** Called with the trimmed text and any attachments when the user submits. */
-  onSubmit: (
-    text: string,
-    files: FileUIPart[],
-  ) => void | Promise<void | boolean>;
+  /** A promise resolving to false declines submission. Other results are ignored. */
+  onSubmit: (text: string, files: FileUIPart[]) => unknown;
   /** Called when the user stops an in-flight generation. */
   onStop?: (() => void) | undefined;
   /** Current chat status; drives the submit/stop button affordance. */
@@ -185,7 +183,9 @@ export function PromptInput({
           {enableAttachments && (
             <AttachmentButton
               onAdd={(p) => setFiles((f) => [...f, ...p])}
-              disabled={disabled || isGenerating}
+              disabled={
+                disabled || (isGenerating && !allowSubmitWhileStreaming)
+              }
               files={files}
               onError={setAttachmentError}
               {...(attachmentUpload ? { upload: attachmentUpload } : {})}
@@ -209,7 +209,9 @@ function usePromptDraft({
   PromptInputProps,
   "onSubmit" | "disabled" | "allowSubmitWhileStreaming"
 > & { isGenerating: boolean }) {
-  const [value, setValue] = useState("");
+  const [draft, setDraft] = useState({ value: "" });
+  const { value } = draft;
+  const setValue = useCallback((value: string) => setDraft({ value }), []);
   const [submitError, setSubmitError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [files, setFiles] = useState<FileUIPart[]>([]);
@@ -219,33 +221,24 @@ function usePromptDraft({
     (!isGenerating || !!allowSubmitWhileStreaming) &&
     (value.trim().length > 0 || files.length > 0);
 
-  const submit = () => {
+  const submit = async () => {
     const text = value.trim();
     if (!canSubmit) return;
     setSubmitError(undefined);
-    const accepted = onSubmit(text, files);
-    if (accepted instanceof Promise) {
-      setSubmitting(true);
-      void accepted
-        .then((ok) => {
-          if (ok !== false) {
-            setValue((current) => (current === value ? "" : current));
-            const submitted = new Set(files);
-            setFiles((current) =>
-              current.filter((file) => !submitted.has(file)),
-            );
-          }
-        })
-        .catch((cause: unknown) =>
-          setSubmitError(
-            cause instanceof Error ? cause.message : String(cause),
-          ),
-        )
-        .finally(() => setSubmitting(false));
-      return;
+    try {
+      const result = onSubmit(text, files);
+      if (result instanceof Promise) {
+        setSubmitting(true);
+        if ((await result) === false) return;
+      }
+      setDraft((current) => (current === draft ? { value: "" } : current));
+      const submitted = new Set(files);
+      setFiles((current) => current.filter((file) => !submitted.has(file)));
+    } catch (cause) {
+      setSubmitError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSubmitting(false);
     }
-    setValue("");
-    setFiles([]);
   };
 
   return { value, setValue, files, setFiles, canSubmit, submit, submitError };

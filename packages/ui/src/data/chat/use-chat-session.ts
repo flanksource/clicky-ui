@@ -114,6 +114,13 @@ export function useChatSession(options: SessionOptions) {
   const activeThreadRef = useLatest(threadId);
   const onMessageCountChangeRef = useLatest(onMessageCountChange);
   const onSessionHydratedRef = useLatest(onSessionHydrated);
+  const hydrateSession = useCallback(
+    (session: CaptainChatSession) => {
+      applySession(session);
+      onSessionHydratedRef.current?.(session);
+    },
+    [applySession, onSessionHydratedRef],
+  );
 
   useEffect(() => {
     if (!sessionsApi || !threadId) return;
@@ -130,8 +137,7 @@ export function useChatSession(options: SessionOptions) {
           );
         }
         if (session.queueSupported) setQueueThread(session.id);
-        applySession(session);
-        onSessionHydratedRef.current?.(session);
+        hydrateSession(session);
       })
       .catch((cause) => {
         if (cancelled) return;
@@ -142,7 +148,7 @@ export function useChatSession(options: SessionOptions) {
     return () => {
       cancelled = true;
     };
-  }, [applySession, sessionsApi, threadId, onSessionHydratedRef]);
+  }, [applySession, sessionsApi, threadId, hydrateSession]);
 
   useEffect(() => {
     onMessageCountChangeRef.current?.(
@@ -213,7 +219,7 @@ export function useChatSession(options: SessionOptions) {
       );
   return {
     usage,
-    applySession,
+    hydrateSession,
     approvalError,
     setApprovalError,
     approving,
