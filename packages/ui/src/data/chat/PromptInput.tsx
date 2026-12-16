@@ -10,10 +10,7 @@ import { cn } from "../../lib/utils";
 import { Button, type ButtonProps } from "../../components/button";
 import { Icon, type StaticIconComponent } from "../Icon";
 import { UiArrowUp, UiStop } from "../../icons";
-import {
-  AttachmentButton,
-  AttachmentList,
-} from "./Attachment";
+import { AttachmentButton, AttachmentList } from "./Attachment";
 import type {
   AttachmentLimits,
   AttachmentUploadAdapter,
@@ -40,7 +37,10 @@ const DEFAULT_SUBMIT_VARIANT: PromptSubmitVariant = {
 
 export type PromptInputProps = {
   /** Called with the trimmed text and any attachments when the user submits. */
-  onSubmit: (text: string, files: FileUIPart[]) => void | Promise<boolean>;
+  onSubmit: (
+    text: string,
+    files: FileUIPart[],
+  ) => void | Promise<void | boolean>;
   /** Called when the user stops an in-flight generation. */
   onStop?: (() => void) | undefined;
   /** Current chat status; drives the submit/stop button affordance. */
@@ -93,13 +93,18 @@ export function PromptInput({
   inputAccessory,
   className,
 }: PromptInputProps) {
-  const [value, setValue] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [files, setFiles] = useState<FileUIPart[]>([]);
   const [attachmentError, setAttachmentError] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const seededDraftId = useRef<number | null>(null);
   const isGenerating = status === "submitted" || status === "streaming";
+
+  const { value, setValue, files, setFiles, canSubmit, submit, submitError } =
+    usePromptDraft({
+      onSubmit,
+      disabled,
+      isGenerating,
+      allowSubmitWhileStreaming,
+    });
 
   // A draft replaces whatever is in the box and puts the caret at the end, so
   // the user can edit before sending. Keyed on `id` rather than `text` so the
@@ -112,33 +117,7 @@ export function PromptInput({
     if (!textarea) return;
     textarea.focus();
     textarea.setSelectionRange(draft.text.length, draft.text.length);
-  }, [draft]);
-
-  const submit = () => {
-    const text = value.trim();
-    if (
-      (!text && files.length === 0) ||
-      disabled ||
-      submitting ||
-      (isGenerating && !allowSubmitWhileStreaming)
-    )
-      return;
-    const accepted = onSubmit(text, files);
-    if (accepted instanceof Promise) {
-      setSubmitting(true);
-      void accepted
-        .then((ok) => {
-          if (ok) {
-            setValue((current) => (current === value ? "" : current));
-            setFiles((current) => (current === files ? [] : current));
-          }
-        })
-        .finally(() => setSubmitting(false));
-      return;
-    }
-    setValue("");
-    setFiles([]);
-  };
+  }, [draft, setValue]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -152,11 +131,7 @@ export function PromptInput({
     }
   };
 
-  const canSubmit =
-    !disabled && !submitting &&
-    (!isGenerating || allowSubmitWhileStreaming) &&
-    (value.trim().length > 0 || files.length > 0);
-
+  const reason = disabled ? disabledReason : undefined;
   return (
     <form
       onSubmit={handleSubmit}
@@ -165,6 +140,11 @@ export function PromptInput({
         className,
       )}
     >
+      {submitError && (
+        <p role="alert" className="text-xs text-destructive">
+          {submitError}
+        </p>
+      )}
       {enableAttachments && (
         <>
           <AttachmentList
@@ -183,37 +163,21 @@ export function PromptInput({
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={disabled && disabledReason ? disabledReason : placeholder}
-          {...(disabled && disabledReason ? { title: disabledReason } : {})}
+          placeholder={reason ?? placeholder}
+          title={reason}
           disabled={disabled}
           rows={1}
           className="max-h-48 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-sm outline-none placeholder:text-placeholder"
         />
         {inputAccessory}
-        {isGenerating && onStop && (
-          <Button
-            type="button"
-            size="icon"
-            variant="secondary"
-            aria-label={stopLabel}
-            onClick={onStop}
-          >
-            <Icon icon={UiStop} className="size-4" />
-          </Button>
-        )}
-        {(!isGenerating || allowSubmitWhileStreaming) && (
-          <Button
-            type="submit"
-            size="icon"
-            variant={submitVariant.variant}
-            aria-label="Send"
-            title={submitVariant.description}
-            data-delivery={submitVariant.kind}
-            disabled={!canSubmit}
-          >
-            <Icon icon={submitVariant.icon} className="size-4" />
-          </Button>
-        )}
+        <PromptActions
+          isGenerating={isGenerating}
+          allowSubmitWhileStreaming={allowSubmitWhileStreaming}
+          onStop={onStop}
+          stopLabel={stopLabel}
+          submitVariant={submitVariant}
+          canSubmit={canSubmit}
+        />
       </div>
 
       {(toolbar || enableAttachments) && (
@@ -233,5 +197,101 @@ export function PromptInput({
         </div>
       )}
     </form>
+  );
+}
+
+function usePromptDraft({
+  onSubmit,
+  disabled,
+  isGenerating,
+  allowSubmitWhileStreaming,
+}: Pick<
+  PromptInputProps,
+  "onSubmit" | "disabled" | "allowSubmitWhileStreaming"
+> & { isGenerating: boolean }) {
+  const [value, setValue] = useState("");
+  const [submitError, setSubmitError] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+  const [files, setFiles] = useState<FileUIPart[]>([]);
+  const canSubmit =
+    !disabled &&
+    !submitting &&
+    (!isGenerating || !!allowSubmitWhileStreaming) &&
+    (value.trim().length > 0 || files.length > 0);
+
+  const submit = () => {
+    const text = value.trim();
+    if (!canSubmit) return;
+    setSubmitError(undefined);
+    const accepted = onSubmit(text, files);
+    if (accepted instanceof Promise) {
+      setSubmitting(true);
+      void accepted
+        .then((ok) => {
+          if (ok !== false) {
+            setValue((current) => (current === value ? "" : current));
+            const submitted = new Set(files);
+            setFiles((current) =>
+              current.filter((file) => !submitted.has(file)),
+            );
+          }
+        })
+        .catch((cause: unknown) =>
+          setSubmitError(
+            cause instanceof Error ? cause.message : String(cause),
+          ),
+        )
+        .finally(() => setSubmitting(false));
+      return;
+    }
+    setValue("");
+    setFiles([]);
+  };
+
+  return { value, setValue, files, setFiles, canSubmit, submit, submitError };
+}
+
+function PromptActions({
+  isGenerating,
+  allowSubmitWhileStreaming,
+  onStop,
+  stopLabel,
+  submitVariant,
+  canSubmit,
+}: Pick<
+  PromptInputProps,
+  "onStop" | "stopLabel" | "allowSubmitWhileStreaming"
+> & {
+  isGenerating: boolean;
+  submitVariant: PromptSubmitVariant;
+  canSubmit: boolean;
+}) {
+  return (
+    <>
+      {isGenerating && onStop && (
+        <Button
+          type="button"
+          size="icon"
+          variant="secondary"
+          aria-label={stopLabel}
+          onClick={onStop}
+        >
+          <Icon icon={UiStop} className="size-4" />
+        </Button>
+      )}
+      {(!isGenerating || allowSubmitWhileStreaming) && (
+        <Button
+          type="submit"
+          size="icon"
+          variant={submitVariant.variant}
+          aria-label="Send"
+          title={submitVariant.description}
+          data-delivery={submitVariant.kind}
+          disabled={!canSubmit}
+        >
+          <Icon icon={submitVariant.icon} className="size-4" />
+        </Button>
+      )}
+    </>
   );
 }

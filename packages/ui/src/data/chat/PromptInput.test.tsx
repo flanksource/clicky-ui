@@ -1,8 +1,70 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PromptInput } from "./PromptInput";
 
 describe("PromptInput", () => {
+  it("clears a successful async void submission and keeps only newly added files", async () => {
+    let accept!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      accept = resolve;
+    });
+    const { container } = render(
+      <PromptInput
+        onSubmit={() => pending}
+        enableAttachments
+        attachmentUpload={async (file) => ({
+          type: "file",
+          filename: file.name,
+          mediaType: "text/plain",
+          attachmentId: file.name,
+          url: file.name,
+          size: file.size,
+        })}
+      />,
+    );
+    const input = container.querySelector('input[type="file"]')!;
+    fireEvent.change(input, {
+      target: { files: [new File([], "a.txt"), new File([], "b.txt")] },
+    });
+    await screen.findByText("a.txt");
+    const textbox = screen.getByRole("textbox");
+    fireEvent.change(textbox, { target: { value: "Review" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.click(screen.getAllByLabelText("Remove attachment")[1]!);
+    fireEvent.change(input, { target: { files: [new File([], "c.txt")] } });
+    await screen.findByText("c.txt");
+    await act(async () => accept());
+    expect(textbox).toHaveValue("");
+    expect(screen.queryByText("a.txt")).toBeNull();
+    expect(screen.getByText("c.txt")).toBeInTheDocument();
+  });
+
+  it("preserves the draft on a declined or rejected submission and allows retry", async () => {
+    const submit = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error("Upload failed"))
+      .mockResolvedValueOnce(true);
+    render(<PromptInput onSubmit={submit} />);
+    const textbox = screen.getByRole("textbox");
+    const send = screen.getByRole("button", { name: "Send" });
+    fireEvent.change(textbox, { target: { value: "Review" } });
+    await act(async () => {
+      fireEvent.click(send);
+    });
+    expect(textbox).toHaveValue("Review");
+    await act(async () => {
+      fireEvent.click(send);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("Upload failed");
+    expect(textbox).toHaveValue("Review");
+    await act(async () => {
+      fireEvent.click(send);
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(textbox).toHaveValue("");
+  });
+
   it("keeps the default streaming behavior stop-only", () => {
     render(
       <PromptInput status="streaming" onSubmit={vi.fn()} onStop={vi.fn()} />,
