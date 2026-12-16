@@ -4,7 +4,7 @@ import { Chat } from "./Chat";
 
 afterEach(() => vi.restoreAllMocks());
 
-it("binds polled sessions, explains blocked turns and retains proposals after queue failure", async () => {
+function setupQueue(post: () => Promise<Response>) {
   const hydrated = vi.fn();
   const consumed = vi.fn();
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
@@ -13,8 +13,7 @@ it("binds polled sessions, explains blocked turns and retains proposals after qu
         state: { status: "running", queued: [], turnId: "turn" },
         capabilities: { steer: false },
       });
-    if (String(url).endsWith("/message"))
-      return new Response("Queue unavailable", { status: 503 });
+    if (String(url).endsWith("/message")) return post();
     return Response.json(
       { id: "thread", messages: [], runtime: { model: "remote" } },
       { headers: { "X-Captain-Chat-Delivery": "queue" } },
@@ -28,6 +27,37 @@ it("binds polled sessions, explains blocked turns and retains proposals after qu
     onProposedPromptsConsumed: consumed,
     onSessionHydrated: hydrated,
   };
+  return { props, hydrated, consumed };
+}
+
+it("only consumes proposals belonging to the accepted submission", async () => {
+  let accept!: (response: Response) => void;
+  const { props, consumed } = setupQueue(
+    () =>
+      new Promise((resolve) => {
+        accept = resolve;
+      }),
+  );
+  const { rerender } = render(<Chat {...props} />);
+  await screen.findByRole("button", { name: "Stop" });
+  const textbox = screen.getByRole("textbox");
+  const send = screen.getByRole("button", { name: "Send" });
+  fireEvent.change(textbox, { target: { value: "Review" } });
+  fireEvent.click(send);
+  rerender(<Chat {...props} proposedPrompts={["Summarize"]} />);
+  accept(Response.json({ status: "queued" }));
+  await waitFor(() => expect(textbox).toHaveValue(""));
+  expect(consumed).not.toHaveBeenCalled();
+  fireEvent.change(textbox, { target: { value: "Continue" } });
+  fireEvent.click(send);
+  accept(Response.json({ status: "queued" }));
+  await waitFor(() => expect(consumed).toHaveBeenCalledOnce());
+});
+
+it("binds polled sessions, explains blocked turns and retains proposals after queue failure", async () => {
+  const { props, hydrated, consumed } = setupQueue(
+    async () => new Response("Queue unavailable", { status: 503 }),
+  );
   const { rerender } = render(<Chat {...props} permissionMode="plan" />);
   await screen.findByRole("button", { name: "Stop" });
   expect(screen.getByText(/wait for the current turn/i)).toBeVisible();

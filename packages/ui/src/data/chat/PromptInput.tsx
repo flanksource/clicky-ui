@@ -212,7 +212,11 @@ function usePromptDraft({
   const [draft, setDraft] = useState({ value: "" });
   const { value } = draft;
   const setValue = useCallback((value: string) => setDraft({ value }), []);
-  const [submitError, setSubmitError] = useState<string>();
+  const [failure, setFailure] = useState<{
+    draft: typeof draft;
+    message: string;
+  }>();
+  const submitError = failure?.draft === draft ? failure.message : undefined;
   const [submitting, setSubmitting] = useState(false);
   const [files, setFiles] = useState<FileUIPart[]>([]);
   const canSubmit =
@@ -224,7 +228,7 @@ function usePromptDraft({
   const submit = async () => {
     const text = value.trim();
     if (!canSubmit) return;
-    setSubmitError(undefined);
+    setFailure(undefined);
     try {
       const result = onSubmit(text, files);
       if (result instanceof Promise) {
@@ -235,7 +239,10 @@ function usePromptDraft({
       const submitted = new Set(files);
       setFiles((current) => current.filter((file) => !submitted.has(file)));
     } catch (cause) {
-      setSubmitError(cause instanceof Error ? cause.message : String(cause));
+      setFailure({
+        draft,
+        message: cause instanceof Error ? cause.message : String(cause),
+      });
     } finally {
       setSubmitting(false);
     }
