@@ -40,7 +40,7 @@ const DEFAULT_SUBMIT_VARIANT: PromptSubmitVariant = {
 
 export type PromptInputProps = {
   /** Called with the trimmed text and any attachments when the user submits. */
-  onSubmit: (text: string, files: FileUIPart[]) => void;
+  onSubmit: (text: string, files: FileUIPart[]) => void | Promise<boolean>;
   /** Called when the user stops an in-flight generation. */
   onStop?: (() => void) | undefined;
   /** Current chat status; drives the submit/stop button affordance. */
@@ -94,6 +94,7 @@ export function PromptInput({
   className,
 }: PromptInputProps) {
   const [value, setValue] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [files, setFiles] = useState<FileUIPart[]>([]);
   const [attachmentError, setAttachmentError] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -118,10 +119,23 @@ export function PromptInput({
     if (
       (!text && files.length === 0) ||
       disabled ||
+      submitting ||
       (isGenerating && !allowSubmitWhileStreaming)
     )
       return;
-    onSubmit(text, files);
+    const accepted = onSubmit(text, files);
+    if (accepted instanceof Promise) {
+      setSubmitting(true);
+      void accepted
+        .then((ok) => {
+          if (ok) {
+            setValue((current) => (current === value ? "" : current));
+            setFiles((current) => (current === files ? [] : current));
+          }
+        })
+        .finally(() => setSubmitting(false));
+      return;
+    }
     setValue("");
     setFiles([]);
   };
@@ -139,7 +153,7 @@ export function PromptInput({
   };
 
   const canSubmit =
-    !disabled &&
+    !disabled && !submitting &&
     (!isGenerating || allowSubmitWhileStreaming) &&
     (value.trim().length > 0 || files.length > 0);
 

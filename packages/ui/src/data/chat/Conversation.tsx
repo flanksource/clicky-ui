@@ -14,6 +14,7 @@ export type ConversationProps = MessageActionHandlers & {
   error?: Error | undefined;
   /** Clears the visible transport error. */
   onClearError?: (() => void) | undefined;
+  onSendNow?: (() => void) | undefined;
   /** Conversation/thread id, surfaced in the copyable error report. */
   sessionId?: string | undefined;
   /** Selected model id, surfaced in the copyable error report. */
@@ -34,6 +35,7 @@ export function Conversation({
   status,
   error,
   onClearError,
+  onSendNow,
   sessionId,
   model,
   suppressWaiting,
@@ -104,7 +106,10 @@ export function Conversation({
             ...(sessionId ? [["Session", sessionId] as [string, string]] : []),
             ...(model ? [["Model", model] as [string, string]] : []),
           ]}
-          actions={onClearError && <button type="button" onClick={onClearError}>Dismiss</button>}
+          actions={<>
+            {onSendNow && <button type="button" title="Omit unfinished tool calls for this send only" onClick={onSendNow}>Send now</button>}
+            {onClearError && <button type="button" onClick={onClearError}>Dismiss</button>}
+          </>}
           className="m-4"
         />}
       </div>

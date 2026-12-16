@@ -5,6 +5,8 @@ import { useLatest } from "../../hooks/use-latest";
 import { cn } from "../../lib/utils";
 import { Conversation } from "./Conversation";
 import { PromptInput } from "./PromptInput";
+import { QueuedMessages } from "./QueuedMessages";
+import { useFollowUps } from "./use-follow-ups";
 import { Suggestions } from "./Suggestion";
 import { DEFAULT_REASONING_EFFORTS } from "./effort-icons";
 import { defaultChatModelId } from "./models";
@@ -360,6 +362,35 @@ export function Chat({
       : {}),
   });
   const setMessagesRef = useLatest(setMessages);
+  const last = messages.at(-1);
+  const [queueThread, setQueueThread] = useState<string>();
+  const followUps = useFollowUps({
+    threadId,
+    sessionsApi: queueThread === threadId ? sessionsApi : null,
+    status,
+    sendMessage,
+    stop,
+    body,
+    onSession: (session) => applySession(session),
+    paused:
+      (approvalsInFlight.get(threadId) ?? 0) > 0 ||
+      !!last?.parts.some(
+        (part) => "state" in part && part.state === "approval-requested",
+      ),
+  });
+  const retry =
+    !approvalError &&
+    !followUps.error &&
+    status === "error" &&
+    last?.role === "user" &&
+    /^message \d+ part \d+: tool call ".+" is not terminal \(state "input-available"\)$/.test(
+      error?.message.trim() ?? "",
+    )
+      ? () => {
+          setMessages(messages.slice(0, -1));
+          void sendMessage(last, { body: { sendNow: true } });
+        }
+      : undefined;
   const hydratedUsageRef = useRef<ChatUsageSummary | null>(null);
   const hydratedAssistantRef = useRef<ChatUIMessage | undefined>(undefined);
 
@@ -374,6 +405,7 @@ export function Chat({
   useEffect(() => {
     if (!sessionsApi || !threadId) return;
     let cancelled = false;
+    setQueueThread(undefined);
     setApprovalError(undefined);
     hydratedUsageRef.current = null;
     hydratedAssistantRef.current = undefined;
@@ -387,6 +419,7 @@ export function Chat({
             `Captain chat session response ID "${session.id}" does not match requested session "${threadId}".`,
           );
         }
+        if (session.queueSupported) setQueueThread(session.id);
         applySession(session);
         onSessionHydratedRef.current?.(session);
       })
@@ -558,8 +591,10 @@ export function Chat({
         <Conversation
           messages={messages}
           status={status}
-          error={approvalError ?? error}
+          error={approvalError ?? followUps.error ?? error}
+          onSendNow={retry}
           onClearError={() => {
+            followUps.clearError();
             setApprovalError(undefined);
             clearError();
           }}
@@ -579,9 +614,12 @@ export function Chat({
           {chips && chips.length > 0 && (
             <Suggestions suggestions={chips} onSelect={pickSuggestion} />
           )}
+          <QueuedMessages messages={followUps.messages} onRemove={followUps.remove} onSendNow={followUps.sendNow} />
           <PromptInput
-            status={status}
-            onStop={() => void stop()}
+            allowSubmitWhileStreaming={followUps.connected}
+            submitVariant={followUps.variant}
+            status={followUps.status}
+            onStop={followUps.stop}
             placeholder={placeholder}
             enableAttachments={enableAttachments}
             attachmentUpload={resolvedAttachmentUpload}
@@ -593,7 +631,7 @@ export function Chat({
             toolbar={toolbar}
             onSubmit={(text, files) => {
               onProposedPromptsConsumed?.();
-              void sendMessage({ text, files });
+              return followUps.submit(text, files);
             }}
           />
         </div>

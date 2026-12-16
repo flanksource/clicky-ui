@@ -56,6 +56,152 @@ const RUNTIME_MODEL: ChatModel = {
   },
 };
 
+describe("Chat follow-ups", () => {
+  it("restores the server queue on refresh and removes a selected message without steering", async () => {
+    let queued = [
+      { messageId: "m1", text: "Summarize" },
+      { messageId: "m2", text: "List risks" },
+    ];
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        if (String(input).endsWith("/message")) {
+          const body = JSON.parse(String(init?.body));
+          expect(body).toMatchObject({ delivery: "cancel", messageId: "m2" });
+          queued = queued.slice(0, 1);
+          return Response.json({ status: "cancelled" });
+        }
+        if (String(input).endsWith("/chat"))
+          return Response.json({
+            capabilities: { steer: false },
+            state: { status: "running", turnId: "t1", queued },
+          });
+        return Response.json(
+          { id: "thread", messages: [] },
+          { headers: { "X-Captain-Chat-Delivery": "queue" } },
+        );
+      });
+    try {
+      render(
+        <Chat
+          threadId="thread"
+          sessionsApi="/sessions"
+          models={[]}
+          modelsApi={null}
+          transport={recordingTransport()}
+        />,
+      );
+      await screen.findByText("Queued: Summarize");
+      expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove queued message 2" }),
+      );
+      await waitFor(() =>
+        expect(screen.queryByText("Queued: List risks")).toBeNull(),
+      );
+      expect(screen.getByText("Queued: Summarize")).toBeInTheDocument();
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
+  it("offers Send now for unfinished history and retries the same user message once", async () => {
+    const sendMessages = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          'message 9 part 1: tool call "call_old" is not terminal (state "input-available")',
+        ),
+      )
+      .mockResolvedValueOnce(completeTurn())
+      .mockRejectedValueOnce(
+        new Error(
+          'message 9 part 1: tool call "call_old" is not terminal (state "approval-requested")',
+        ),
+      );
+    render(
+      <Chat
+        models={[]}
+        modelsApi={null}
+        transport={{ ...recordingTransport(), sendMessages }}
+      />,
+    );
+    sendFromComposer("Continue");
+    fireEvent.click(await screen.findByRole("button", { name: "Send now" }));
+    await waitFor(() => expect(sendMessages).toHaveBeenCalledTimes(2));
+    expect(sendMessages.mock.calls[1]?.[0]).toMatchObject({
+      trigger: "submit-message",
+      messageId: undefined,
+      messages: sendMessages.mock.calls[0]?.[0].messages,
+      body: { sendNow: true },
+    });
+    sendFromComposer("Next");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "approval-requested",
+    );
+    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    expect(sendMessages.mock.calls[2]?.[0].body?.sendNow).toBeUndefined();
+  });
+
+  it("queues by default and steers the queued id without stopping or resubmitting", async () => {
+    let queued: { messageId: string; text: string }[] = [];
+    const posted: Record<string, unknown>[] = [];
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        if (String(input).endsWith("/message")) {
+          const body = JSON.parse(String(init?.body));
+          posted.push(body);
+          queued = body.delivery === "queue" ? [body] : [];
+          return Response.json({
+            status: queued.length ? "queued" : "steered",
+          });
+        }
+        if (String(input).endsWith("/chat"))
+          return Response.json({
+            capabilities: { steer: true },
+            state: { status: "running", turnId: "turn", queued },
+          });
+        return Response.json(
+          { id: "thread", messages: [] },
+          { headers: { "X-Captain-Chat-Delivery": "queue" } },
+        );
+      });
+    const sendMessages = vi.fn();
+    try {
+      render(
+        <Chat
+          threadId="thread"
+          sessionsApi="/sessions"
+          models={[]}
+          modelsApi={null}
+          transport={recordingTransport(sendMessages)}
+        />,
+      );
+      await screen.findByRole("button", { name: "Stop" });
+      sendFromComposer("Change direction");
+      fireEvent.click(await screen.findByRole("button", { name: "Send now" }));
+      await waitFor(() => expect(posted).toHaveLength(2));
+      expect(posted[0]).toMatchObject({
+        delivery: "queue",
+        text: "Change direction",
+        messageId: expect.any(String),
+      });
+      expect(posted[1]).toMatchObject({
+        delivery: "steer",
+        messageId: posted[0]?.messageId,
+        expectedTurnId: "turn",
+      });
+      expect(
+        fetcher.mock.calls.some(([url]) => String(url).endsWith("/interrupt")),
+      ).toBe(false);
+      expect(sendMessages).not.toHaveBeenCalled();
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+});
+
 describe("Chat runtime controls", () => {
   it("does not report a model change when a shared row keeps its identity", () => {
     const apiModel: ChatModel = {

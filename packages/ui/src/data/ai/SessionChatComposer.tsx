@@ -3,6 +3,7 @@ import { Button } from "../../components/button";
 import { UiCheck } from "../../icons";
 import { DropdownMenu } from "../../overlay/DropdownMenu";
 import { PromptInput } from "../chat/PromptInput";
+import { QueuedMessages } from "../chat/QueuedMessages";
 import { CLAUDE_PERMISSION_MODE_OPTIONS } from "../chat/types";
 import { Icon } from "../Icon";
 import { sessionSubmitVariant } from "./sessionSubmitVariant";
@@ -96,21 +97,7 @@ export function SessionChatComposer({
 
   return (
     <div className={className}>
-      {queued.length > 0 && (
-        <div
-          className="mb-density-2 flex flex-wrap gap-density-1"
-          aria-label="Queued messages"
-        >
-          {queued.map((message) => (
-            <span
-              key={message.messageId}
-              className="max-w-full truncate rounded-full border border-border bg-muted px-density-2 py-1 text-xs text-muted-foreground"
-            >
-              Queued: {message.text}
-            </span>
-          ))}
-        </div>
-      )}
+      <QueuedMessages messages={queued} />
       {error && (
         <div className="mb-density-2 text-xs text-destructive">{error}</div>
       )}
