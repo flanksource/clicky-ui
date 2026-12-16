@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Button } from "../../components/button";
 import { UiCheck } from "../../icons";
 import { DropdownMenu } from "../../overlay/DropdownMenu";
-import { PromptInput } from "../chat/PromptInput";
+import { PromptInput, type PromptInputProps } from "../chat/PromptInput";
 import { QueuedMessages } from "../chat/QueuedMessages";
 import { CLAUDE_PERMISSION_MODE_OPTIONS } from "../chat/types";
 import { Icon } from "../Icon";
@@ -33,7 +33,7 @@ export type SessionChatComposerProps = {
   /** Disables the input and shows this reason in it (e.g. while the session
    *  it continues is still loading, or could not be read). */
   disabledReason?: string;
-  onSubmit: (text: string) => void;
+  onSubmit: (text: string) => ReturnType<PromptInputProps["onSubmit"]>;
   onInterrupt?: () => void;
   toolbar?: ReactNode;
   inputAccessory?: ReactNode;
@@ -48,10 +48,12 @@ export type SessionChatComposerProps = {
   onPermissionModeChange?: (mode: SpecPermissionMode) => void;
 };
 
+const EMPTY_QUEUE: SessionChatQueuedMessage[] = [];
+
 export function SessionChatComposer({
   status,
   capabilities,
-  queued = [],
+  queued = EMPTY_QUEUE,
   error,
   disabledReason,
   onSubmit,
@@ -66,34 +68,11 @@ export function SessionChatComposer({
 }: SessionChatComposerProps) {
   const active = status === "running" || status === "interrupting";
   const canSubmitWhileActive = capabilities.steer || capabilities.followUp;
+  const transitioning = status !== "idle" && status !== "running";
   const disabled =
     disabledReason !== undefined ||
-    status === "starting" ||
-    status === "interrupting" ||
-    status === "stopping" ||
+    transitioning ||
     (status === "running" && !canSubmitWhileActive);
-  const pickerReadOnly =
-    !onPermissionModeChange ||
-    status === "starting" ||
-    status === "interrupting" ||
-    status === "stopping";
-  const picker =
-    permissionMode && permissionModes && permissionModes.length > 0 ? (
-      <PermissionModePicker
-        mode={permissionMode}
-        modes={permissionModes}
-        family={permissionFamily}
-        readOnly={pickerReadOnly}
-        {...(onPermissionModeChange ? { onChange: onPermissionModeChange } : {})}
-      />
-    ) : null;
-  const composedAccessory =
-    picker || inputAccessory ? (
-      <>
-        {inputAccessory}
-        {picker}
-      </>
-    ) : undefined;
 
   return (
     <div className={className}>
@@ -104,7 +83,7 @@ export function SessionChatComposer({
       <PromptInput
         status={active ? "streaming" : "ready"}
         disabled={disabled}
-        {...(disabledReason !== undefined ? { disabledReason } : {})}
+        disabledReason={disabledReason}
         allowSubmitWhileStreaming={canSubmitWhileActive}
         stopLabel="Interrupt"
         submitVariant={sessionSubmitVariant(status, capabilities)}
@@ -112,11 +91,24 @@ export function SessionChatComposer({
           status === "idle" ? "Continue this session…" : "Add a follow-up…"
         }
         onSubmit={(text) => onSubmit(text)}
-        {...(composedAccessory ? { inputAccessory: composedAccessory } : {})}
-        {...(toolbar ? { toolbar } : {})}
-        {...(capabilities.interrupt && status === "running" && onInterrupt
-          ? { onStop: onInterrupt }
-          : {})}
+        inputAccessory={
+          <>
+            {inputAccessory}
+            <PermissionModePicker
+              mode={permissionMode}
+              modes={permissionModes}
+              family={permissionFamily}
+              readOnly={transitioning}
+              onChange={onPermissionModeChange}
+            />
+          </>
+        }
+        toolbar={toolbar}
+        onStop={
+          capabilities.interrupt && status === "running"
+            ? onInterrupt
+            : undefined
+        }
       />
     </div>
   );
@@ -129,12 +121,13 @@ function PermissionModePicker({
   readOnly,
   onChange,
 }: {
-  mode: SpecPermissionMode;
-  modes: SpecPermissionMode[];
+  mode: SpecPermissionMode | undefined;
+  modes: SpecPermissionMode[] | undefined;
   family: string | undefined;
   readOnly: boolean;
-  onChange?: (mode: SpecPermissionMode) => void;
+  onChange: SessionChatComposerProps["onPermissionModeChange"];
 }) {
+  if (!mode || !modes?.length) return null;
   const visual = permissionModeVisual(family, mode);
   const name = `Permission mode: ${visual.label}`;
   return (
@@ -148,10 +141,13 @@ function PermissionModePicker({
           variant="ghost"
           aria-label={name}
           title={name}
-          disabled={readOnly}
+          disabled={readOnly || !onChange}
           className="[&_svg]:size-5"
         >
-          <Icon icon={visual.icon} className={`size-5 ${sessionTone(visual.tone).text}`} />
+          <Icon
+            icon={visual.icon}
+            className={`size-5 ${sessionTone(visual.tone).text}`}
+          />
         </Button>
       }
       items={modes.map((candidate) => {
@@ -163,7 +159,11 @@ function PermissionModePicker({
               {option.label}
               {candidate === mode && (
                 <span data-current-mode className="ml-auto inline-flex">
-                  <Icon icon={UiCheck} title="Current mode" className="size-3.5" />
+                  <Icon
+                    icon={UiCheck}
+                    title="Current mode"
+                    className="size-3.5"
+                  />
                 </span>
               )}
             </span>
@@ -184,7 +184,6 @@ function descriptionFor(
   mode: SpecPermissionMode,
 ): string | undefined {
   if (family && family !== "claude") return undefined;
-  return CLAUDE_PERMISSION_MODE_OPTIONS.find(
-    (option) => option.value === mode,
-  )?.description;
+  return CLAUDE_PERMISSION_MODE_OPTIONS.find((option) => option.value === mode)
+    ?.description;
 }
