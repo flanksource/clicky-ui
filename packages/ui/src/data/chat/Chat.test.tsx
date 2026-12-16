@@ -93,6 +93,7 @@ describe("Chat follow-ups", () => {
       );
       await screen.findByText("Queued: Summarize");
       expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Send" })).toHaveAttribute("data-delivery", "queue");
       fireEvent.click(
         screen.getByRole("button", { name: "Remove queued message 2" }),
       );
@@ -105,45 +106,7 @@ describe("Chat follow-ups", () => {
     }
   });
 
-  it("offers Send now for unfinished history and retries the same user message once", async () => {
-    const sendMessages = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new Error(
-          'message 9 part 1: tool call "call_old" is not terminal (state "input-available")',
-        ),
-      )
-      .mockResolvedValueOnce(completeTurn())
-      .mockRejectedValueOnce(
-        new Error(
-          'message 9 part 1: tool call "call_old" is not terminal (state "approval-requested")',
-        ),
-      );
-    render(
-      <Chat
-        models={[]}
-        modelsApi={null}
-        transport={{ ...recordingTransport(), sendMessages }}
-      />,
-    );
-    sendFromComposer("Continue");
-    fireEvent.click(await screen.findByRole("button", { name: "Send now" }));
-    await waitFor(() => expect(sendMessages).toHaveBeenCalledTimes(2));
-    expect(sendMessages.mock.calls[1]?.[0]).toMatchObject({
-      trigger: "submit-message",
-      messageId: undefined,
-      messages: sendMessages.mock.calls[0]?.[0].messages,
-      body: { sendNow: true },
-    });
-    sendFromComposer("Next");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "approval-requested",
-    );
-    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
-    expect(sendMessages.mock.calls[2]?.[0].body?.sendNow).toBeUndefined();
-  });
-
-  it("queues by default and steers the queued id without stopping or resubmitting", async () => {
+  it("requests automatic steering and can promote a fallback queue entry", async () => {
     let queued: { messageId: string; text: string }[] = [];
     const posted: Record<string, unknown>[] = [];
     const fetcher = vi
@@ -152,7 +115,7 @@ describe("Chat follow-ups", () => {
         if (String(input).endsWith("/message")) {
           const body = JSON.parse(String(init?.body));
           posted.push(body);
-          queued = body.delivery === "queue" ? [body] : [];
+          queued = body.delivery === "steer" ? [] : [body];
           return Response.json({
             status: queued.length ? "queued" : "steered",
           });
@@ -179,11 +142,13 @@ describe("Chat follow-ups", () => {
         />,
       );
       await screen.findByRole("button", { name: "Stop" });
+      expect(screen.getByRole("button", { name: "Send" })).toHaveAttribute("data-delivery", "steer");
       sendFromComposer("Change direction");
       fireEvent.click(await screen.findByRole("button", { name: "Send now" }));
       await waitFor(() => expect(posted).toHaveLength(2));
+      expect(posted[0]?.delivery).toBeUndefined();
       expect(posted[0]).toMatchObject({
-        delivery: "queue",
+        expectedTurnId: "turn",
         text: "Change direction",
         messageId: expect.any(String),
       });

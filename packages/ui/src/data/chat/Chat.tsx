@@ -163,6 +163,192 @@ function useChatDraft(
   const seededInitialPromptId = useRef<number | null>(null);
   const [hadProposals, setHadProposals] = useState(false);
   if (proposedPrompts?.length && !hadProposals) setHadProposals(true);
+  const activeThreadRef = useLatest(threadId);
+  const onMessageCountChangeRef = useLatest(onMessageCountChange);
+  const onSessionHydratedRef = useLatest(onSessionHydrated);
+  const runtime = controlledRuntime ?? internalRuntime;
+
+  // Provided once here; <ToolCall> reads it from context, so no tool-render
+  // props thread through Conversation/Message.
+  const toolRegistry = useMemo(
+    () => toToolRenderRegistry(toolRenderers, tools ? { tools } : {}),
+    [toolRenderers, tools],
+  );
+
+  useEffect(() => {
+    if (!modelsProp) return;
+    setModels(modelsProp);
+  }, [modelsProp]);
+
+  // Fetch the model menu unless one was supplied or fetching is disabled.
+  useEffect(() => {
+    if (modelsProp || !modelsApi) return;
+    let cancelled = false;
+    fetch(modelsApi)
+      .then((r) =>
+        r.ok ? r.json() : Promise.reject(new Error(`models ${r.status}`)),
+      )
+      .then((data: ChatModel[]) => {
+        if (cancelled) return;
+        setModels(data);
+      })
+      .catch((err) =>
+        console.warn("clicky-ui: failed to load chat models", err),
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [modelsProp, modelsApi]);
+
+  useEffect(() => {
+    if (controlledRuntime !== undefined) return;
+    const defaultChanged =
+      Boolean(defaultModel) && defaultModel !== lastDefaultModel.current;
+    lastDefaultModel.current = defaultModel;
+    setInternalRuntime((current) =>
+      resolveChatRuntime({
+        models,
+        current,
+        preferredModel:
+          controlledModel ??
+          (defaultChanged
+            ? defaultModel
+            : (selectedChatModel(models, current)?.id ??
+              defaultModel ??
+              defaultChatModelId(models))),
+        effort: controlledEffort,
+        temperature,
+        reasoningEfforts,
+      }),
+    );
+  }, [
+    controlledEffort,
+    controlledModel,
+    controlledRuntime,
+    defaultModel,
+    models,
+    reasoningEfforts,
+    temperature,
+  ]);
+
+  const selectedModel = selectedChatModel(models, runtime);
+  const structuredRuntime = hasStructuredRuntime(runtime, selectedModel);
+  const resolvedAttachmentUpload = useMemo(
+    () =>
+      attachmentUpload ??
+      createAttachmentUploadAdapter({ endpoint: attachmentsApi }),
+    [attachmentUpload, attachmentsApi],
+  );
+
+  // A function body keeps the transport stable while always sending the latest
+  // model/effort/runtime selections.
+  const bodyRef = useLatest<Record<string, unknown>>({
+    ...body,
+    ...(structuredRuntime
+      ? { runtime }
+      : {
+          ...(runtime.model ? { model: runtime.model } : {}),
+          ...(runtime.effort ? { reasoningEffort: runtime.effort } : {}),
+          ...(runtime.temperature !== undefined
+            ? { temperature: runtime.temperature }
+            : {}),
+        }),
+    ...(budget && (budget.cost !== undefined || budget.maxTokens !== undefined)
+      ? { budget }
+      : {}),
+    ...(permissionMode ? { permissionMode } : {}),
+    ...(threadId ? { threadId } : {}),
+  });
+
+  const resolvedTransport = useMemo<ChatTransport<UIMessage>>(
+    () =>
+      transport ??
+      new DefaultChatTransport({ api, body: () => bodyRef.current }),
+    [transport, api],
+  );
+
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    regenerate,
+    status,
+    error,
+    clearError,
+    stop,
+  } = useChat<ChatUIMessage>({
+    transport: resolvedTransport,
+    ...(threadId ? { id: threadId } : {}),
+    ...(initialMessages
+      ? { messages: initialMessages as ChatUIMessage[] }
+      : {}),
+  });
+  const setMessagesRef = useLatest(setMessages);
+  const last = messages.at(-1);
+  const [queueThread, setQueueThread] = useState<string>();
+  const followUps = useFollowUps({
+    threadId,
+    sessionsApi: queueThread === threadId ? sessionsApi : null,
+    status,
+    sendMessage,
+    stop,
+    body,
+    onSession: (session) => applySession(session),
+    paused:
+      (approvalsInFlight.get(threadId) ?? 0) > 0 ||
+      !!last?.parts.some(
+        (part) => "state" in part && part.state === "approval-requested",
+      ),
+  });
+  const hydratedUsageRef = useRef<ChatUsageSummary | null>(null);
+  const hydratedAssistantRef = useRef<ChatUIMessage | undefined>(undefined);
+
+  const applySession = useCallback((session: CaptainChatSession) => {
+    const snapshot = usageSnapshotFromSession(session);
+    hydratedUsageRef.current = snapshot;
+    hydratedAssistantRef.current = [...session.messages].reverse().find((message) => message.role === "assistant") as ChatUIMessage | undefined;
+    setUsage(snapshot);
+    setMessagesRef.current(session.messages as ChatUIMessage[]);
+  }, []);
+
+  useEffect(() => {
+    if (!sessionsApi || !threadId) return;
+    let cancelled = false;
+    setQueueThread(undefined);
+    setApprovalError(undefined);
+    hydratedUsageRef.current = null;
+    hydratedAssistantRef.current = undefined;
+    setUsage(null);
+    setMessagesRef.current([]);
+    void getChatSession(sessionsApi, threadId)
+      .then((session) => {
+        if (cancelled) return;
+        if (session.id !== threadId) {
+          throw new Error(
+            `Captain chat session response ID "${session.id}" does not match requested session "${threadId}".`,
+          );
+        }
+        if (session.queueSupported) setQueueThread(session.id);
+        applySession(session);
+        onSessionHydratedRef.current?.(session);
+      })
+      .catch((cause) => {
+        if (cancelled) return;
+        setApprovalError(
+          cause instanceof Error ? cause : new Error(String(cause)),
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [applySession, sessionsApi, threadId]);
+
+  useEffect(() => {
+    onMessageCountChangeRef.current?.(
+      messages.filter((message) => !isForkSeedMessage(message)).length,
+    );
+  }, [messages]);
+
   // An initial prompt is a draft, not a turn: it lands in the composer and
   // waits for the user to send it. Unlike a send it needs no live transport and
   // no hydrated session, so it seeds immediately.
@@ -354,7 +540,6 @@ export function Chat(props: ChatProps) {
           messages={messages}
           status={status}
           error={approvalError ?? followUps.error ?? error}
-          onSendNow={retry}
           onClearError={() => {
             followUps.clearError();
             setApprovalError(undefined);
@@ -372,17 +557,8 @@ export function Chat(props: ChatProps) {
           {!!chips?.length && (
             <Suggestions suggestions={chips} onSelect={pickSuggestion} />
           )}
-          <QueuedMessages
-            messages={followUps.messages}
-            onRemove={followUps.remove}
-            onSendNow={followUps.sendNow}
-          />
-          {followUps.disabledReason && (
-            <p className="text-xs text-muted-foreground">{followUps.disabledReason}</p>
-          )}
+          <QueuedMessages messages={followUps.messages} onRemove={followUps.remove} onSendNow={followUps.sendNow} />
           <PromptInput
-            disabled={!!followUps.disabledReason}
-            disabledReason={followUps.disabledReason}
             allowSubmitWhileStreaming={followUps.connected}
             submitVariant={followUps.variant}
             status={followUps.status}
@@ -396,7 +572,10 @@ export function Chat(props: ChatProps) {
             {...(attachmentLimits ? { attachmentLimits } : {})}
             draft={draft}
             toolbar={toolbar}
-            onSubmit={followUps.submit}
+            onSubmit={(text, files) => {
+              onProposedPromptsConsumed?.();
+              return followUps.submit(text, files);
+            }}
           />
         </div>
       </div>
