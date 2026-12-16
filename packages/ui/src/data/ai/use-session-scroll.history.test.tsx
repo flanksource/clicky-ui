@@ -27,6 +27,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   for (const [name, descriptor] of Object.entries(descriptors)) {
     if (descriptor) Object.defineProperty(name === "scrollTop" ? Element.prototype : HTMLElement.prototype, name, descriptor);
   }
@@ -56,6 +57,38 @@ function renderScroll(initial: Omit<SessionScrollOptions, keyof typeof base>) {
 }
 
 describe("useSessionScroll history paging", () => {
+  it("fills a tall viewport in local batches and stops at overflow or the start of history", () => {
+    let resize!: () => void;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+      observe() {}
+      disconnect() {}
+    });
+    const onReachStart = vi.fn();
+    const { scroller, state } = renderScroll({ total: 150, onReachStart });
+    let viewport = 0;
+    Object.defineProperty(scroller, "clientHeight", { get: () => viewport });
+    act(resize);
+    expect(state().startIndex).toBe(90);
+
+    viewport = layout.height;
+    act(resize);
+    expect(state().startIndex).toBe(50);
+    layout.height += 400;
+    act(resize);
+    expect(state().startIndex).toBe(50);
+    expect(state().following).toBe(true);
+
+    viewport = layout.height;
+    act(resize);
+    act(resize);
+    act(resize);
+    expect(state().startIndex).toBe(0);
+    expect(onReachStart).not.toHaveBeenCalled();
+  });
+
   it("asks for history once every local row is rendered and the reader reaches the top", () => {
     const onReachStart = vi.fn();
     const { scroller, scrollUpToTop } = renderScroll({ total: 10, firstKey: "e-50", onReachStart });

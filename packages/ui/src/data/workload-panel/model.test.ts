@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { gcStatistics, memorySegments, validateWorkloadPanel } from "./model";
+import { formatWorkloadValue, gcStatistics, memorySegments, validateWorkloadPanel } from "./model";
 import { workloadPanelExample } from "./fixtures";
 
 describe("workload panel calculations", () => {
+  it.each([
+    [0, "0"], [0.0000146, "0.000015"], [0.0674, "0.067"], [0.25, "0.25"],
+    [1.246, "1.25"], [12.345, "12.3"], [441.183, "441"], [5225.624, "5226"],
+    [32000, "32000"],
+  ])("formats %s at workload scale", (input, expected) => {
+    expect(formatWorkloadValue(input)).toBe(expected);
+  });
   it("uses the supplied observation window for GC overhead", () => {
     expect(
       gcStatistics(

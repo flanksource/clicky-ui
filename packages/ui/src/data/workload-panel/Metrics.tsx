@@ -8,7 +8,7 @@ import {
 import { formatBytes, formatDuration } from "../../lib/format";
 import { MultiGaugeBar } from "../MultiGaugeBar";
 import { MetricTile } from "../diagnostics/MetricTile";
-import { gcStatistics } from "./model";
+import { formatWorkloadValue, gcStatistics } from "./model";
 import { WorkloadMemoryLegend, WorkloadMemoryStack } from "./MemoryStack";
 import type {
   WorkloadJvmStatistics,
@@ -46,15 +46,13 @@ export function ResourceMetrics({
             average={reading.average}
             max={reading.limit}
             {...(!bytes ? { unit: "cores" } : {})}
-            formatValue={
-              bytes ? formatBytes : (value) => String(Number(value.toFixed(2)))
-            }
+            formatValue={bytes ? formatBytes : formatWorkloadValue}
             markers={[
               ...(reading.request === undefined
                 ? []
                 : [
                     {
-                      label: "Request",
+                      label: "Req",
                       value: reading.request,
                       tone: "info" as const,
                     },

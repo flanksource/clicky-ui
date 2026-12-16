@@ -419,6 +419,7 @@ export {
 export { seriesStats, type SeriesStats } from "./data/gauge-stats";
 export { WorkloadCard, type WorkloadCardProps, type WorkloadCardSize, type WorkloadCardVariant } from "./data/WorkloadCard";
 export { WorkloadPanel } from "./data/workload-panel/WorkloadPanel";
+export { formatWorkloadValue } from "./data/workload-panel/model";
 export { WorkloadMemoryStack, WorkloadMemoryLegend, type WorkloadMemoryStackProps } from "./data/workload-panel/MemoryStack";
 export type { WorkloadPanelProps, WorkloadResourceStatistics, WorkloadMemoryPart, WorkloadMemoryRegions, WorkloadJvmStatistics, WorkloadGcStatistics, WorkloadThreadStatistics } from "./data/workload-panel/types";
 export {

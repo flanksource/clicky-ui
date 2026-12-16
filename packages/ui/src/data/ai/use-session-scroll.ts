@@ -316,6 +316,10 @@ export function useSessionScroll(
     if (!enabled || !scrollEl || !contentEl || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (followingRef.current) scrollToBottom();
+      // Until the rows overflow, there is no scroll event to request the next batch.
+      if (scrollEl.clientHeight > 0 && scrollEl.scrollHeight <= scrollEl.clientHeight) {
+        growOlderRef.current();
+      }
     });
     observer.observe(contentEl);
     observer.observe(scrollEl);

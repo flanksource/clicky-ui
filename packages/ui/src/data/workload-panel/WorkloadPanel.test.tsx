@@ -4,6 +4,17 @@ import { WorkloadPanel } from "./WorkloadPanel";
 import { workloadPanelExample } from "./fixtures";
 
 describe("WorkloadPanel", () => {
+  it("keeps small CPU readings visible and abbreviates the request legend", () => {
+    render(<WorkloadPanel {...workloadPanelExample} cpu={{
+      average: 0.000146, request: 0.25, p90: 0.01368, p95: 0.9124, limit: 1,
+    }} />);
+    expect(screen.getByText("Req")).toBeInTheDocument();
+    expect(screen.queryByText("Limit")).toBeNull();
+    expect(screen.getByRole("img", {
+      name: /CPU usage.*Average 0.00015.*Req 0.25.*P90 0.014.*P95 0.91.*Limit 1/,
+    })).toBeInTheDocument();
+  });
+
   it("combines one container's resources, memory regions, GC distribution and threads without a query provider", () => {
     render(<WorkloadPanel {...workloadPanelExample} />);
     const panel = screen.getByRole("region", {
@@ -13,12 +24,12 @@ describe("WorkloadPanel", () => {
     expect(within(panel).getByText("Running")).toBeInTheDocument();
     expect(
       within(panel).getByRole("img", {
-        name: /CPU usage.*Average 1.24.*Request 2.*P90 2.4.*P95 3.2.*Limit 4/,
+        name: /CPU usage.*Average 1.24.*Req 2.*P90 2.4.*P95 3.2.*Limit 4/,
       }),
     ).toBeInTheDocument();
     expect(
       within(panel).getByRole("img", {
-        name: /Memory usage.*Average 3.6 GB.*Request 4 GB/,
+        name: /Memory usage.*Average 3.6 GB.*Req 4 GB/,
       }),
     ).toBeInTheDocument();
     expect(

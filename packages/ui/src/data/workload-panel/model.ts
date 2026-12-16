@@ -6,6 +6,17 @@ import type {
   WorkloadResourceStatistics,
 } from "./types";
 
+const fractional = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 2 });
+const units = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
+const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0, useGrouping: false });
+
+/** Keep small readings visible and preserve all integer places on large scales. */
+export function formatWorkloadValue(value: number): string {
+  nonNegative({ value });
+  if (value < 1) return fractional.format(value);
+  return (value < 100 ? units : whole).format(value);
+}
+
 export const memoryRegions = [
   { key: "eden", label: "Eden", color: "var(--clicky-info-500)", heap: true },
   {
