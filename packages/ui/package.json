@@ -74,6 +74,11 @@
       "import": "./dist/components.js",
       "require": "./dist/components.cjs"
     },
+    "./markdown": {
+      "types": "./dist/markdown.d.ts",
+      "import": "./dist/markdown.js",
+      "require": "./dist/markdown.cjs"
+    },
     "./data": {
       "types": "./dist/data.d.ts",
       "import": "./dist/data.js",

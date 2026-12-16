@@ -51,10 +51,16 @@ export function StackedStatusBar({
     return <div className="rounded border border-dashed p-3 text-xs text-muted-foreground">No status data</div>;
   }
   return (
-    <div className="flex h-2 overflow-hidden rounded bg-muted" aria-label={ariaLabel}>
+    <div className="flex h-2 overflow-hidden rounded bg-muted" aria-label={ariaLabel}
+      data-markdown-kind="progress"
+      role="progressbar"
+      aria-valuenow={total}
+      aria-valuemax={total}
+      aria-valuetext={visible.map(s => `${s.label} ${s.count}`).join(", ")}>
       {visible.map((s) => (
         <div
           key={s.key}
+          data-markdown-count={s.count}
           className={s.className}
           title={`${s.label}: ${s.count}`}
           style={{ width: `${Math.max(1, (s.count / total) * 100)}%` }}

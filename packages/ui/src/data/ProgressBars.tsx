@@ -170,6 +170,8 @@ function ProgressBarsTrack({
 }) {
   const isCell = variant === "cell";
   const vertical = orientation === "vertical";
+  const capacity = model.hasUsage && model.limitUnits;
+  const withinLimit = capacity && model.usageUnits <= capacity;
   const isDense = model.barCount > 4;
   const trackLayout = vertical ? "items-end" : "flex-col justify-center";
   const trackWidth = vertical ? undefined : isCell ? "w-10" : "w-16";
@@ -186,6 +188,12 @@ function ProgressBarsTrack({
       className={cn("flex shrink-0", trackLayout, trackWidth, trackHeight)}
       aria-hidden={isCell ? "true" : undefined}
       data-orientation={orientation}
+      data-markdown-kind={withinLimit ? "progress" : undefined}
+      data-markdown-text={capacity && !withinLimit ? `${Math.round(100 * model.usageUnits / capacity)}%` : undefined}
+      role={withinLimit ? "meter" : undefined}
+      aria-label={withinLimit ? barLabel : undefined}
+      aria-valuenow={withinLimit ? model.usageUnits : undefined}
+      aria-valuemax={withinLimit ? capacity : undefined}
       data-bar-count={model.barCount}
       data-bar-density={isDense ? "compact" : "default"}
     >

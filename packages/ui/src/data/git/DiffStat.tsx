@@ -40,6 +40,7 @@ export function DiffStat({
     <span
       role="img"
       aria-label={label}
+      data-markdown-text={label}
       title={label}
       className={cn(
         "inline-flex items-center gap-1 whitespace-nowrap tabular-nums",
