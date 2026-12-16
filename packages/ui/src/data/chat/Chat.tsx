@@ -300,6 +300,19 @@ function useChatDraft(
         (part) => "state" in part && part.state === "approval-requested",
       ),
   });
+  const retry =
+    !approvalError &&
+    !followUps.error &&
+    status === "error" &&
+    last?.role === "user" &&
+    /^message \d+ part \d+: tool call ".+" is not terminal \(state "input-available"\)$/.test(
+      error?.message.trim() ?? "",
+    )
+      ? () => {
+          setMessages(messages.slice(0, -1));
+          void sendMessage(last, { body: { sendNow: true } });
+        }
+      : undefined;
   const hydratedUsageRef = useRef<ChatUsageSummary | null>(null);
   const hydratedAssistantRef = useRef<ChatUIMessage | undefined>(undefined);
 
@@ -540,6 +553,7 @@ export function Chat(props: ChatProps) {
           messages={messages}
           status={status}
           error={approvalError ?? followUps.error ?? error}
+          onSendNow={retry}
           onClearError={() => {
             followUps.clearError();
             setApprovalError(undefined);

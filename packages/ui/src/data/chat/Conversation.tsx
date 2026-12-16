@@ -79,7 +79,18 @@ export function Conversation({
           </div>
         )}
 
-        <ConversationError {...{ error, status, sessionId, model, onSendNow, onClearError }} />
+        {errorText && <ActionError
+          error={error ?? errorText}
+          context={[
+            ...(sessionId ? [["Session", sessionId] as [string, string]] : []),
+            ...(model ? [["Model", model] as [string, string]] : []),
+          ]}
+          actions={<>
+            {onSendNow && <button type="button" title="Omit unfinished tool calls for this send only" onClick={onSendNow}>Send now</button>}
+            {onClearError && <button type="button" onClick={onClearError}>Dismiss</button>}
+          </>}
+          className="m-4"
+        />}
       </div>
 
       {!pinned && messages.length > 0 && (

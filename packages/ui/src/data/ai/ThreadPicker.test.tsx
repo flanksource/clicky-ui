@@ -79,6 +79,23 @@ describe("ThreadPicker renaming", () => {
     expect(await screen.findAllByText("FY25 dimension cleanup")).toHaveLength(2);
   });
 
+  it("applies a remote rename and restores it when a later save fails", async () => {
+    const fetchMock = mockFetch();
+    render(<ThreadPicker threadId="t-001" onSelect={vi.fn()} onNew={vi.fn()} api="/api/v1/sessions" />);
+    await openMenu();
+    act(() => {
+      window.dispatchEvent(new CustomEvent("clicky:session-title", { detail: { id: "t-001", title: "Remote title" } }));
+    });
+    expect(await screen.findAllByText("Remote title")).toHaveLength(2);
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    fireEvent.click(screen.getAllByLabelText("Rename conversation")[0]!);
+    const input = screen.getByLabelText("Conversation title");
+    fireEvent.change(input, { target: { value: "Unsaved" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("403");
+    expect(screen.getAllByText("Remote title")).toHaveLength(2);
+  });
+
   it("leaves the title alone when the edit is cancelled", async () => {
     const fetchMock = mockFetch();
     render(

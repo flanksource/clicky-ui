@@ -70,6 +70,7 @@ export function ThreadPicker({
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; title: string }>();
+  const [renameError, setRenameError] = useState<string>();
   const loadRequest = useRef(0);
   const canRename = source ? Boolean(source.rename) : Boolean(api);
 
@@ -107,10 +108,21 @@ export function ThreadPicker({
     };
   }, [fetchThreads, refreshToken]);
 
+  useEffect(() => {
+    if (source || !versioned) return;
+    const onTitle = (event: Event) => {
+      const { id, title } = (event as CustomEvent<{ id: string; title: string }>).detail;
+      setThreads((rows) => rows.map((row) => row.id === id ? { ...row, title } : row));
+    };
+    window.addEventListener("clicky:session-title", onTitle);
+    return () => window.removeEventListener("clicky:session-title", onTitle);
+  }, [versioned, source]);
+
   const commitRename = useCallback(async () => {
     if (!renaming) return;
     const { id, title } = renaming;
     setRenaming(undefined);
+    setRenameError(undefined);
     const trimmed = title.trim();
     const previous = threads.find((t) => t.id === id)?.title ?? null;
     if (!trimmed || trimmed === previous) return;
@@ -121,20 +133,24 @@ export function ThreadPicker({
       if (source) {
         await source.rename?.(id, trimmed);
       } else {
-        const res = await fetch(`${api}/${id}`, {
+        const res = await fetch(`${listApi}/${id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ title: trimmed }),
         });
         if (!res.ok) throw new Error(`rename failed with status ${res.status}`);
+        if (versioned) {
+          const saved: ThreadSummary = await res.json();
+          setThreads((rows) => rows.map((row) => row.id === id ? { ...row, title: saved.title ?? null } : row));
+        }
       }
     } catch (err) {
-      console.warn("clicky-ui: failed to rename thread", err);
+      setRenameError(err instanceof Error ? err.message : String(err));
       setThreads((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, title: previous } : t)),
+        prev.map((t) => (t.id === id && t.title === trimmed ? { ...t, title: previous } : t)),
       );
     }
-  }, [api, renaming, source, threads]);
+  }, [listApi, renaming, source, threads, versioned]);
 
   const handleDelete = useCallback(
     async (id: string) => {
@@ -142,7 +158,7 @@ export function ThreadPicker({
         if (source) {
           await source.remove?.(id);
         } else {
-          await fetch(`${api}/${id}`, { method: "DELETE" });
+          await fetch(`${listApi}/${id}`, { method: "DELETE" });
         }
         setThreads((prev) => prev.filter((t) => t.id !== id));
         if (id === threadId) onNew();
@@ -150,7 +166,7 @@ export function ThreadPicker({
         console.warn("clicky-ui: failed to delete thread", err);
       }
     },
-    [source, api, threadId, onNew],
+    [source, listApi, threadId, onNew],
   );
 
   const current = threads.find((t) => t.id === threadId);
@@ -177,6 +193,7 @@ export function ThreadPicker({
     >
       {(closeMenu) => (
         <div className="py-1">
+          {renameError && <div role="alert" className="px-3 text-xs text-destructive">{renameError}</div>}
           <button
             type="button"
             className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-popover-foreground hover:bg-accent"
