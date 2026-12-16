@@ -10,7 +10,8 @@ function dateLabel(date?: string): string {
 
 function branchOption(item: GitBranchOption, prefix: string): ReferenceChoice {
   const value = item.name.startsWith(prefix) ? item.name : `${prefix}${item.name}`;
-  return { value, label: item.name.replace(/^refs\/(heads|tags)\//, ""),
+  const label = value.slice(prefix.length);
+  return { value, label, ...(prefix === "refs/heads/" ? { treePath: label.split("/") } : {}),
     description: [item.author, dateLabel(item.date), item.sha.slice(0, 7), item.subject].filter(Boolean).join(" · "),
     icon: item.author ? <Avatar alt={item.author} size="xs" variant="solid" /> : <UiGitBranch />,
     title: [value, item.sha, item.subject].filter(Boolean).join("\n"),

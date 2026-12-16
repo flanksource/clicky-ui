@@ -1,5 +1,7 @@
 # Git pickers
 
+Branch menus group slash-separated names into folders and hide the leading folders shared by all loaded branches. Use Left and Right to navigate folders and Enter to toggle a folder or select a branch. Search shows full branch names across all loaded pages. Clearing search restores the tree. Tags stay flat and selected branches keep their full names.
+
 Controlled Git connection, repository, branch, ref, commit, pipeline, execution and file controls use the shared Combobox. Branch values remain qualified (`refs/heads/main`), commit values retain the full SHA, and selected commits display their short SHA with author and date metadata. The OIPA iconography reference pickers provide the visual baseline.
 
 Menus prefer a 720px width while closed controls retain their layout width. Near a viewport edge, menus shift and shrink to stay visible; mobile menus use the available viewport width. Names and metadata share a single row, with full details available in the option tooltip. Metadata remains searchable. The underlying Combobox exposes `menuWidth` for a preferred popup width and per-option `descriptionLayout: "inline"` for this presentation; its default description layout remains stacked.

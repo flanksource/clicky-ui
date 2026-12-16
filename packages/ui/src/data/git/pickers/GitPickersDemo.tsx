@@ -7,6 +7,9 @@ const sha = "ca13cb2938c401821f792ae9c8d4e4b6d12adfb0";
 const branches = [
   { name: "refs/heads/main", sha, author: "Alex Morgan", subject: "Update authorization workbook", date: "2026-10-20T09:30:00Z" },
   { name: "refs/heads/feature/validate-authorization-workbook-before-release", sha: "de92bf0938c401821f792ae9c8d4e4b6d12adfb1", author: "Taylor Example", subject: "Validate every authorization rule before publishing the updated workbook", date: "2026-10-21T10:00:00Z" },
+  { name: "feature/auth/login", sha, author: "Alex Morgan", subject: "Add login validation" },
+  { name: "feature/auth/logout", sha, author: "Taylor Example", subject: "Clear session on logout" },
+  { name: "fix/workbook/export", sha, author: "Alex Morgan", subject: "Preserve workbook formatting" },
 ];
 const pipelines = [{ id: "42", name: "Validate configuration", path: ".github/workflows/validate.yml" }];
 const executions = [{ id: "123", pipeline: "42", number: "123", name: "Validate configuration", branch: "refs/heads/main", sha,

@@ -7,6 +7,8 @@ export type ComboboxOption = {
   value: string;
   /** Full label used for searching and in the open option menu. */
   label: string;
+  /** Folder segments and leaf caption for single-select browsing. Search uses the full label. */
+  treePath?: readonly string[];
   /** Secondary text rendered below the label and included in local filtering. */
   description?: string;
   /** Places metadata beside the label on a single line rather than below it. */
@@ -136,6 +138,8 @@ type ComboboxBaseProps = ClearableFieldProps & {
 };
 
 export type ComboboxSingleProps = ComboboxBaseProps & {
+  /** Optional paged subset and footer shown only while the search is empty. */
+  browse?: { options: ComboboxOption[]; footer: ReactNode };
   /** Places the filter in the popup and uses a button for the closed control. Custom entries appear only when no options match; dismissal discards the search. */
   searchPlacement?: "control" | "menu";
   /** Replaces the closed caption when searchPlacement is menu. */

@@ -10,6 +10,7 @@ import { cn } from "../lib/utils";
 import { FieldClearButton, type ClearableFieldProps } from "./field-clear-button";
 
 export function ComboboxMenuTrigger({
+  tree,
   anchorRef,
   triggerRef,
   content,
@@ -24,6 +25,7 @@ export function ComboboxMenuTrigger({
   onClear,
   clearLabel,
 }: {
+  tree: boolean;
   anchorRef: RefObject<HTMLDivElement | null>;
   triggerRef: RefObject<HTMLButtonElement | null>;
   content: ReactNode;
@@ -42,7 +44,7 @@ export function ComboboxMenuTrigger({
         type="button"
         role="combobox"
         aria-label={ariaLabel}
-        aria-haspopup="listbox"
+        aria-haspopup={tree ? "tree" : "listbox"}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         title={title}
