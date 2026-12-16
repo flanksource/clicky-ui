@@ -19,6 +19,7 @@ export type CaptainChatCost = {
 };
 
 export type CaptainChatSession = {
+  queueSupported?: boolean;
   id: string;
   revision?: number;
   messages: UIMessage[];
@@ -62,7 +63,9 @@ export async function getChatSession(
   if (!response.ok) {
     throw await responseError("Chat session request", response);
   }
-  return parseSession(await response.json());
+  const session = parseSession(await response.json());
+  if (response.headers.get("X-Captain-Chat-Delivery") === "queue") session.queueSupported = true;
+  return session;
 }
 
 export async function forkChatSession(
@@ -115,7 +118,15 @@ export async function postToolApproval(
   return parseSession(await response.json());
 }
 
-function sessionEndpoint(sessionsApi: string, sessionId: string): string {
+export async function interruptChatSession(sessionsApi: string, sessionId: string) {
+  const response = await fetch(`${sessionEndpoint(sessionsApi, sessionId)}/interrupt`, {
+    method: "POST",
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) throw await responseError("Interrupt", response);
+}
+
+export function sessionEndpoint(sessionsApi: string, sessionId: string): string {
   return `${stripTrailingSlashes(sessionsApi)}/${encodeURIComponent(sessionId)}`;
 }
 

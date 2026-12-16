@@ -27,91 +27,111 @@ const pendingMessage: UIMessage = {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Chat approval waiting", () => {
-  it("keeps waiting suppressed until every approval in the active thread settles", async () => {
-    const responses: Array<(response: Response) => void> = [];
-    let resolveTurn!: (stream: ReadableStream<UIMessageChunk>) => void;
-    const transport: ChatTransport<UIMessage> = {
-      sendMessages: () =>
-        new Promise((resolve) => {
-          resolveTurn = resolve;
-        }),
-      reconnectToStream: async () => null,
-    };
-    const second: UIMessage = {
-      id: "pending-second",
-      role: "assistant",
-      parts: [
-        {
-          type: "dynamic-tool",
-          toolCallId: "edit-second",
-          toolName: "editRecord",
-          state: "approval-requested",
-          input: {},
-          approval: { id: "decision-second" },
-        },
-      ],
-    };
-    vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
-      String(input).includes("/approvals/")
-        ? new Promise((resolve) => {
-            responses.push(resolve);
-          })
-        : Promise.resolve(
-            Response.json({
-              id: "thread-a",
-              messages: [pendingMessage, second],
-            }),
-          ),
-    );
-    render(
-      <Chat
-        models={[]}
-        modelsApi={null}
-        sessionsApi="/api/chat/sessions"
-        transport={transport}
-        threadId="thread-a"
-      />,
-    );
-    const buttons = await screen.findAllByRole("button", { name: "Approve" });
-    fireEvent.click(buttons[0]!);
-    fireEvent.click(buttons[1]!);
-    await waitFor(() => expect(responses).toHaveLength(2));
-    fireEvent.change(screen.getByRole("textbox"), {
-      target: { value: "Continue" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(resolveTurn).toBeTypeOf("function"));
-    expect(
-      screen.queryByText("Waiting for response..."),
-    ).not.toBeInTheDocument();
-    await act(async () =>
-      responses[0]!(
-        Response.json({ error: "First decision failed" }, { status: 500 }),
-      ),
-    );
-    expect(
-      screen.queryByText("Waiting for response..."),
-    ).not.toBeInTheDocument();
-    await act(async () =>
-      responses[1]!(
-        Response.json({ error: "Second decision failed" }, { status: 500 }),
-      ),
-    );
-    expect(
-      await screen.findByText("Waiting for response..."),
-    ).toBeInTheDocument();
-    await act(async () =>
-      resolveTurn(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue({ type: "start" });
-            controller.enqueue({ type: "finish" });
-            controller.close();
+  it.each(["success", "failure"])(
+    "queues until every approval settles with %s",
+    async (outcome) => {
+      const responses: Array<(response: Response) => void> = [];
+      let resolveTurn!: (stream: ReadableStream<UIMessageChunk>) => void;
+      const transport: ChatTransport<UIMessage> = {
+        sendMessages: () =>
+          new Promise((resolve) => {
+            resolveTurn = resolve;
+          }),
+        reconnectToStream: async () => null,
+      };
+      const second: UIMessage = {
+        id: "pending-second",
+        role: "assistant",
+        parts: [
+          {
+            type: "dynamic-tool",
+            toolCallId: "edit-second",
+            toolName: "editRecord",
+            state: "approval-requested",
+            input: {},
+            approval: { id: "decision-second" },
           },
-        }),
-      ),
-    );
-  });
+        ],
+      };
+      let queued: { messageId: string; text: string }[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.includes("/approvals/"))
+          return new Promise<Response>((resolve) => responses.push(resolve));
+        if (url.endsWith("/message")) {
+          queued.push(JSON.parse(String(init?.body)));
+          return Response.json({ status: "queued" });
+        }
+        if (url.endsWith("/chat"))
+          return Response.json({
+            capabilities: { steer: false },
+            state: { status: "idle", queued },
+          });
+        return Response.json(
+          { id: "thread-a", messages: [pendingMessage, second] },
+          { headers: { "X-Captain-Chat-Delivery": "queue" } },
+        );
+      });
+      render(
+        <Chat
+          models={[]}
+          modelsApi={null}
+          sessionsApi="/api/chat/sessions"
+          transport={transport}
+          threadId="thread-a"
+        />,
+      );
+      const buttons = await screen.findAllByRole("button", { name: "Approve" });
+      fireEvent.click(buttons[0]!);
+      fireEvent.click(buttons[1]!);
+      await waitFor(() => expect(responses).toHaveLength(2));
+      fireEvent.change(screen.getByRole("textbox"), {
+        target: { value: "Continue" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(await screen.findByText("Queued: Continue")).toBeInTheDocument();
+      expect(resolveTurn).toBeUndefined();
+      expect(
+        screen.queryByText("Waiting for response..."),
+      ).not.toBeInTheDocument();
+      await act(async () =>
+        responses[0]!(
+          outcome === "success"
+            ? Response.json({ id: "thread-a", messages: [second] })
+            : Response.json(
+                { error: "First decision failed" },
+                { status: 500 },
+              ),
+        ),
+      );
+      expect(
+        screen.queryByText("Waiting for response..."),
+      ).not.toBeInTheDocument();
+      await act(async () => {
+        if (outcome === "success") queued = [];
+        responses[1]!(
+          outcome === "success"
+            ? Response.json({ id: "thread-a", messages: [] })
+            : Response.json(
+                { error: "Second decision failed" },
+                { status: 500 },
+              ),
+        );
+      });
+      if (outcome === "failure") {
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+          "Second decision failed",
+        );
+        expect(screen.getByText("Queued: Continue")).toBeInTheDocument();
+        expect(resolveTurn).toBeUndefined();
+        return;
+      }
+      await waitFor(() =>
+        expect(screen.queryByText("Queued: Continue")).not.toBeInTheDocument(),
+      );
+      expect(resolveTurn).toBeUndefined();
+    },
+  );
 
   it.each(["success", "failure"])(
     "keeps a new thread waiting while an old approval settles with %s",
