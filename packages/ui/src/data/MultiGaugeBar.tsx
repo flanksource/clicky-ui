@@ -6,6 +6,8 @@ export interface GaugeMarker {
   label: string;
   value: number;
   id?: string;
+  /** Keep the pointer and accessible value when the scale already labels it. */
+  hideFromLegend?: boolean;
   /**
    * Ranges outline zero to value; pointers mark observations and ceilings; ticks are thin lines
    * across the track for thresholds (warn/breach) and need no band beside the track.
@@ -18,6 +20,8 @@ export interface MultiGaugeBarProps {
   icon?: ReactNode;
   average?: number;
   averageId?: string;
+  /** Override Avg for point-in-time readings such as disk space used. */
+  valueLabel?: string;
   /** Configured ceiling in the same units. Observations above it remain visible. */
   max?: number;
   markers?: readonly GaugeMarker[];
@@ -29,6 +33,8 @@ export interface MultiGaugeBarProps {
   /** `sm` draws a thin 8px track without the inline usage text; values stay in the summary. */
   size?: "md" | "sm";
   /** Side of the track the pointer markers sit on; `bottom` flips them to point up at the track. */
+  /** Show the quarter-scale labels below the track. */
+  showTicks?: boolean;
   markerSide?: "top" | "bottom";
   className?: string;
 }
@@ -51,12 +57,14 @@ export function MultiGaugeBar({
   icon,
   average,
   averageId,
+  valueLabel,
   max,
   markers = [],
   formatValue = String,
   unit,
   variant = "default",
   size = "md",
+  showTicks = true,
   markerSide = "top",
   className,
 }: MultiGaugeBarProps) {
@@ -100,7 +108,8 @@ export function MultiGaugeBar({
   // after the fill's end, re-measured whenever the fill or the value resizes.
   const fillRef = useRef<HTMLDivElement>(null);
   const usageRef = useRef<HTMLSpanElement>(null);
-  const [usageFits, setUsageFits] = useState(true);
+  // Static reports have no layout pass. Start on the wider side of the track.
+  const [usageFits, setUsageFits] = useState(usagePosition >= 50);
   useLayoutEffect(() => {
     const fill = fillRef.current;
     const usage = usageRef.current;
@@ -113,7 +122,8 @@ export function MultiGaugeBar({
     observer.observe(usage);
     return () => observer.disconnect();
   }, [usageLabel, usagePosition]);
-  const summary = `${label}${unit ? ` (${unit})` : ""}. ${average === undefined ? "Average not collected" : `Average ${formatValue(average)}`}. ${markers.map((marker) => `${marker.label} ${formatValue(marker.value)}`).join(". ")}. Scale 0 to ${formatValue(ceiling)}`;
+  const reading = valueLabel ?? "Average";
+  const summary = `${label}${unit ? ` (${unit})` : ""}. ${average === undefined ? `${reading} not collected` : `${reading} ${formatValue(average)}`}. ${markers.map((marker) => `${marker.label} ${formatValue(marker.value)}`).join(". ")}. Scale 0 to ${formatValue(ceiling)}`;
   return (
     <div
       className={cn(
@@ -237,7 +247,7 @@ export function MultiGaugeBar({
                 )}
               </span>
             ))}
-          {variant === "default" && (
+          {variant === "default" && showTicks && (
             <div
               className={cn(
                 "relative h-5 text-xs text-muted-foreground",
@@ -270,23 +280,30 @@ export function MultiGaugeBar({
         </span>
       </div>
       {variant === "default" && (
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+        <div data-gauge-legend="" className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-muted-foreground">
           {average === undefined ? (
-            <span>Avg not collected</span>
+            <span>{valueLabel ?? "Avg"} not collected</span>
           ) : (
-            <span className="inline-flex items-center gap-1.5">
+            <span
+              title={`${valueLabel ?? "Avg"} ${formatValue(average)}`}
+              className="inline-flex items-center gap-0.5 whitespace-nowrap"
+            >
               <span
                 className="h-3 w-1 rounded-full bg-[var(--clicky-success-500)]"
                 aria-hidden="true"
               />
-              <span>Avg</span>{" "}
+              <span>{valueLabel ?? "Avg"}</span>{" "}
               <span className="font-medium text-foreground">
                 {formatValue(average)}
               </span>
             </span>
           )}
-          {markers.map((marker, index) => (
-            <span key={index} className="inline-flex items-center gap-1.5">
+          {markers.filter((marker) => !marker.hideFromLegend).map((marker, index) => (
+            <span
+              key={index}
+              title={`${marker.label} ${formatValue(marker.value)}`}
+              className="inline-flex items-center gap-0.5 whitespace-nowrap"
+            >
               {marker.shape === "tick" ? (
                 <span
                   className={cn(

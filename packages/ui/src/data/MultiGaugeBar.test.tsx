@@ -1,8 +1,57 @@
 import { render } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MultiGaugeBar } from "./MultiGaugeBar";
 
 describe("MultiGaugeBar", () => {
+  it("can omit the scale ticks while retaining the maximum and observation legend", () => {
+    const { container, getByText } = render(
+      <MultiGaugeBar
+        label="CPU"
+        max={16}
+        showTicks={false}
+        markers={[{ label: "P95", value: 15 }]}
+      />,
+    );
+    expect(container.querySelector("[data-gauge-tick]")).toBeNull();
+    expect(container.querySelector("[data-gauge-max]")).toHaveTextContent("16");
+    expect(getByText("P95")).toBeInTheDocument();
+  });
+
+  it("labels a snapshot and retains a capacity marker without a duplicate legend entry", () => {
+    const { container, getByRole, getByText, queryByText } = render(
+      <MultiGaugeBar
+        label="Disk"
+        average={64}
+        valueLabel="Used"
+        max={100}
+        markers={[
+          { label: "Data", value: 60 },
+          { label: "Limit", value: 100, hideFromLegend: true },
+        ]}
+      />,
+    );
+    expect(queryByText("Limit")).toBeNull();
+    expect(getByText("Used").parentElement).toHaveTextContent("Used 64");
+    expect(getByText("Used").parentElement).toHaveAttribute("title", "Used 64");
+    expect(getByText("Data").parentElement).toHaveAttribute("title", "Data 60");
+    expect(getByText("Data")).toBeInTheDocument();
+    expect(container.querySelector('[data-gauge-marker="Limit"]')).toHaveAttribute("title", "Limit: 100");
+    expect(getByRole("img")).toHaveAccessibleName(/Used 64.*Limit 100/);
+  });
+  it.each([
+    [0, "outside", "0%"],
+    [2, "outside", "2%"],
+    [97, "inside", "0%"],
+  ])("places the static label on the wider side at %i%%", (average, side, left) => {
+    const container = document.createElement("div");
+    container.innerHTML = renderToStaticMarkup(
+      <MultiGaugeBar label="CPU" average={average} max={100} />,
+    );
+    const usage = container.querySelector("[data-gauge-usage]");
+    expect(usage).toHaveAttribute("data-gauge-usage", side);
+    expect(usage).toHaveStyle({ left });
+  });
   it("shows usage inside the bar, the maximum at its end, and markers on one scale", () => {
     const { container, getByText } = render(
       <MultiGaugeBar
