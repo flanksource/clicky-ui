@@ -3,6 +3,27 @@ import { describe, expect, it, vi } from "vitest";
 import { PromptInput } from "./PromptInput";
 
 describe("PromptInput", () => {
+  it("clears a submission error when editing or reseeding the draft", () => {
+    const submit = () => {
+      throw new Error("Invalid request");
+    };
+    const { rerender } = render(<PromptInput onSubmit={submit} />);
+    const textbox = screen.getByRole("textbox");
+    const send = screen.getByRole("button", { name: "Send" });
+    fireEvent.change(textbox, { target: { value: "Review" } });
+    fireEvent.click(send);
+    expect(screen.getByRole("alert")).toHaveTextContent("Invalid request");
+    fireEvent.change(textbox, { target: { value: "Explain" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(send);
+    expect(screen.getByRole("alert")).toHaveTextContent("Invalid request");
+    rerender(
+      <PromptInput onSubmit={submit} draft={{ id: 1, text: "Explain" }} />,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(textbox).toHaveValue("Explain");
+  });
+
   it("keeps a new draft with identical text after acceptance", async () => {
     let accept!: () => void;
     const pending = new Promise<void>((resolve) => {

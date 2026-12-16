@@ -193,7 +193,12 @@ function useChatDraft(
     onProposedPromptsConsumed?.();
   };
 
-  return { chips, draft, pickSuggestion };
+  const currentProposals = useLatest(proposedPrompts);
+  const consumeProposals = () => {
+    if (currentProposals.current === proposedPrompts)
+      onProposedPromptsConsumed?.();
+  };
+  return { chips, draft, pickSuggestion, consumeProposals };
 }
 
 function useChatTransport(
@@ -245,7 +250,6 @@ export function Chat(props: ChatProps) {
     onPermissionModeChange,
     onBudgetChange,
     onOpenToolPreferences,
-    onProposedPromptsConsumed,
     enableAttachments = false,
     attachmentsApi = "/api/attachments",
     attachmentUpload,
@@ -270,7 +274,10 @@ export function Chat(props: ChatProps) {
   const chat = useChatTransport(props, body);
   const { messages, status, error, sendMessage, stop, clearError, regenerate } =
     chat;
-  const { chips, draft, pickSuggestion } = useChatDraft(props, messages.length);
+  const { chips, draft, pickSuggestion, consumeProposals } = useChatDraft(
+    props,
+    messages.length,
+  );
   const {
     usage,
     hydrateSession,
@@ -294,7 +301,7 @@ export function Chat(props: ChatProps) {
     stop,
     body,
     onSession: hydrateSession,
-    onAccepted: onProposedPromptsConsumed,
+    onAccepted: consumeProposals,
     approving,
     paused,
   });
