@@ -91,9 +91,6 @@ export function PromptInput({
   inputAccessory,
   className,
 }: PromptInputProps) {
-  const [value, setValue] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [files, setFiles] = useState<FileUIPart[]>([]);
   const [attachmentError, setAttachmentError] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const seededDraftId = useRef<number | null>(null);
@@ -118,50 +115,21 @@ export function PromptInput({
     if (!textarea) return;
     textarea.focus();
     textarea.setSelectionRange(draft.text.length, draft.text.length);
-  }, [draft]);
-
-  const submit = () => {
-    const text = value.trim();
-    if (
-      (!text && files.length === 0) ||
-      disabled ||
-      submitting ||
-      (isGenerating && !allowSubmitWhileStreaming)
-    )
-      return;
-    const accepted = onSubmit(text, files);
-    if (accepted instanceof Promise) {
-      setSubmitting(true);
-      void accepted
-        .then((ok) => {
-          if (ok) {
-            setValue((current) => (current === value ? "" : current));
-            setFiles((current) => (current === files ? [] : current));
-          }
-        })
-        .finally(() => setSubmitting(false));
-      return;
-    }
-    setValue("");
-    setFiles([]);
-  };
+  }, [draft, setValue]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    submit();
+    void submit();
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      submit();
+      void submit();
     }
   };
 
-  const canSubmit =
-    !disabled && !submitting &&
-    (!isGenerating || allowSubmitWhileStreaming) &&
-    (value.trim().length > 0 || files.length > 0);
+  const reason = disabled ? disabledReason : undefined;
 
   return (
     <form
