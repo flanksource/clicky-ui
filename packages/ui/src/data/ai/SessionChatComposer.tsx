@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Button } from "../../components/button";
 import { UiCheck } from "../../icons";
 import { DropdownMenu } from "../../overlay/DropdownMenu";
-import { PromptInput } from "../chat/PromptInput";
+import { PromptInput, type PromptInputProps } from "../chat/PromptInput";
 import { QueuedMessages } from "../chat/QueuedMessages";
 import { CLAUDE_PERMISSION_MODE_OPTIONS } from "../chat/types";
 import { Icon } from "../Icon";
