@@ -182,6 +182,7 @@
     "./oxlint-plugins": "./oxlint-plugins/clicky-ui.js",
     "./json-schema-form.schema.json": "./schemas/json-schema-form.schema.json",
     "./styles.css": "./dist/styles.css",
+    "./theme.css": "./dist/styles/theme.css",
     "./page-styles": {
       "types": "./dist/page-styles.d.ts",
       "import": "./dist/page-styles.js",
