@@ -194,24 +194,22 @@ export function useDemoCommentStore(initial: Comment[] = sampleComments) {
     onRequestRevision: (id, feedback) =>
       decideProposal(id, "revision_requested", feedback),
     loadProposalDiff: async () => sampleProposalDiff,
-    onCreate: ({ body, anchor, facets }) =>
-      setComments((prev) => [
-        ...prev,
-        {
-          id: nextId(),
-          body,
-          createdAt: nowIso(),
-          author: ME,
-          status: "open",
-          anchor: anchor ?? null,
-          ...(facets ? { facets } : {}),
-        },
-      ]),
-    onReply: ({ parentId, body }) =>
-      setComments((prev) => [
-        ...prev,
-        { id: nextId(), body, createdAt: nowIso(), author: ME, parentId },
-      ]),
+    onCreate: ({ body, anchor, facets }) => {
+      const comment: Comment = {
+        id: nextId(),
+        body,
+        createdAt: nowIso(),
+        author: ME,
+        status: "open",
+        anchor: anchor ?? null,
+        ...(facets ? { facets } : {}),
+      };
+      setComments((prev) => [...prev, comment]);
+    },
+    onReply: ({ parentId, body }) => {
+      const reply = { id: nextId(), body, createdAt: nowIso(), author: ME, parentId };
+      setComments((prev) => [...prev, reply]);
+    },
     onUpdateStatus: (id, status) =>
       setComments((prev) =>
         prev.map((c) => (c.id === id ? { ...c, status } : c)),
