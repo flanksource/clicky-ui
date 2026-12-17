@@ -45,6 +45,11 @@ describe("theme.css", () => {
     expect(css).toContain("--clicky-primary-blue:");
   });
 
+  it("carries the runtime-only colours clicky's Go renderers emit", async () => {
+    const css = await buildWithTheme([]);
+    for (const utility of ["text-fuchsia-950", "bg-amber-50", "text-white"]) expect(css).toContain(`.${utility} {`);
+  });
+
   it("lets a later host @theme override a token", async () => {
     const css = await buildWithTheme(["bg-primary"], "@theme { --color-primary: #047857; }");
     expect(css).toContain("--color-primary: #047857");
