@@ -96,6 +96,19 @@ describe("ProposalCard", () => {
     );
   });
 
+  it("applies a file suggestion without offering Git staging", async () => {
+    const cbs = callbacks();
+    renderCard(cbs, {
+      kind: "file",
+      base: "original-checksum",
+      files: sampleProposal.files,
+      state: "proposed",
+    });
+    expect(screen.queryByRole("button", { name: "More ways to apply" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(cbs.onApplyProposal).toHaveBeenCalledWith(COMMENT_ID, "apply"));
+  });
+
   it("stages from the split button menu", async () => {
     const cbs = callbacks();
     renderCard(cbs);
