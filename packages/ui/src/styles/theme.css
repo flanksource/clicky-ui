@@ -1,0 +1,6 @@
+/* Uncompiled theme for hosts that run their own Tailwind v4 build, published as
+ * `@flanksource/clicky-ui/theme.css`. The precompiled `styles.css` cannot serve
+ * them: its @theme is already resolved, so a host that scans clicky-ui sources
+ * gets no utility for a token it does not declare itself. */
+@import "./clicky-tokens.css";
+@import "./tokens.css";

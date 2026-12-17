@@ -4,7 +4,7 @@
  * the resolved utility-class rules alongside the tokens, so consumers don't
  * need to add their own `@source` directive pointing at our node_modules. */
 @import "tailwindcss";
-@import "./clicky-tokens.css";
+@import "./theme.css";
 @source "../**/*.{ts,tsx}";
 
 /* Colour utilities that only ever appear at runtime, in markup no build-time
@@ -21,5 +21,3 @@
  * consumers already import. */
 @source inline("{text,bg}-{red,orange,amber,yellow,lime,green,emerald,teal,cyan,sky,blue,indigo,violet,purple,fuchsia,pink,rose,slate,gray,zinc,neutral,stone}-{50,{100..900..100},950}");
 @source inline("{text,bg}-{black,white}");
-
-@import "./tokens.css";
