@@ -119,7 +119,7 @@ export const sampleComments: Comment[] = [
   },
 ];
 
-export const sampleProposal: CommentProposal = {
+export const sampleProposal = {
   ref: "refs/gavel/comments/c1/c1r3",
   base: "5b41c876e0d2f4a9c3b1d7e8f6a5b4c3d2e1f0a9",
   commit: "9f3e1a7c2d4b6a8e0c1d3f5a7b9c2e4d6f8a0b1c",
@@ -128,7 +128,7 @@ export const sampleProposal: CommentProposal = {
     { path: "src/rollup/currency.test.ts", additions: 20, deletions: 0 },
   ],
   state: "proposed",
-};
+} satisfies CommentProposal;
 
 export const sampleProposalDiff: GitDiffPayload = {
   diff: [
@@ -169,20 +169,20 @@ export function useDemoCommentStore(initial: Comment[] = sampleComments) {
     feedback?: string,
   ) =>
     setComments((prev) =>
-      prev.map((c) =>
-        c.id === id && c.proposal
-          ? {
-              ...c,
-              proposal: {
-                ...c.proposal,
-                state,
-                decidedBy: ME,
-                decidedAt: nowIso(),
-                ...(feedback ? { feedback } : {}),
-              },
-            }
-          : c,
-      ),
+      prev.map((c) => {
+        if (c.id !== id || !c.proposal) return c;
+        const proposal = {
+          ...c.proposal,
+          decidedBy: ME,
+          decidedAt: nowIso(),
+          ...(feedback ? { feedback } : {}),
+        };
+        if (proposal.kind === "file") {
+          if (state === "staged") throw new Error("File suggestions cannot be staged");
+          return { ...c, proposal: { ...proposal, state } };
+        }
+        return { ...c, proposal: { ...proposal, state } };
+      }),
     );
 
   const callbacks: CommentCallbacks = {
