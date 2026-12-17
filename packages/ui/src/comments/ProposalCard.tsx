@@ -165,62 +165,12 @@ function ApplyProposal({ busy, file, apply }: {
   );
 }
 
-/**
- * Review a suggested change on a comment or reply. Git proposals also support staging.
- */
-export function ProposalCard({
-  commentId,
-  proposal,
-  callbacks = {},
-  className,
-}: ProposalCardProps) {
-  const { onApplyProposal, onRejectProposal, onRequestRevision, loadProposalDiff } = callbacks;
-  const [form, setForm] = useState<Form | null>(null);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState<Busy | null>(null);
-  const [error, setError] = useState<{ error: unknown; title: string } | null>(null);
-  const busyRef = useRef(false);
-  const formId = useId();
-
+function ProposalSummary({ proposal }: { proposal: CommentProposal }) {
   const chip = STATE_CHIP[proposal.state];
   const additions = proposal.files.reduce((sum, file) => sum + file.additions, 0);
   const deletions = proposal.files.reduce((sum, file) => sum + file.deletions, 0);
-  const actionable =
-    proposal.state === "proposed" &&
-    Boolean(onApplyProposal || onRejectProposal || onRequestRevision);
-
-  async function run(kind: Busy, failure: string, action: () => void | Promise<void>) {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(kind);
-    setError(null);
-    try {
-      await action();
-      setForm(null);
-      setText("");
-    } catch (cause) {
-      setError({ error: cause, title: failure });
-    } finally {
-      busyRef.current = false;
-      setBusy(null);
-    }
-  }
-
-  function openForm(next: Form) {
-    setError(null);
-    setText("");
-    setForm(form === next ? null : next);
-  }
-
-  const reason = text.trim();
-
   return (
-    <div
-      data-testid="proposal-card"
-      data-proposal-state={proposal.state}
-      aria-busy={busy !== null}
-      className={cn("space-y-2 rounded-md border border-border bg-card p-2.5 text-xs", className)}
-    >
+    <>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {proposal.kind !== "file" && <Icon icon={UiGitCommit} className="size-3.5 text-muted-foreground" />}
         <span className="font-semibold text-foreground">Proposed change</span>
@@ -250,6 +200,86 @@ export function ProposalCard({
           </li>
         ))}
       </ul>
+    </>
+  );
+}
+
+function ProposalFeedback({ form, busy, onCancel, onSubmit }: {
+  form: Form;
+  busy: Busy | null;
+  onCancel: () => void;
+  onSubmit: (reason: string) => void;
+}) {
+  const formId = useId();
+  const [text, setText] = useState("");
+  const reason = text.trim();
+  const reject = form === "reject";
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={formId} className="block font-medium text-foreground">
+        {reject ? "Reason (optional)" : "Revision feedback"}
+      </label>
+      <textarea id={formId} className={TEXTAREA_CLASS} value={text} disabled={busy !== null} placeholder={reject ? undefined : "What should change?"} onChange={(e) => setText(e.target.value)} />
+      <div className="flex gap-2">
+        <Button size="sm" {...(reject ? { variant: "destructive" as const } : {})} loading={busy === form} disabled={busy !== null || (!reject && !reason)} onClick={() => onSubmit(reason)}>
+          {reject ? "Reject proposal" : "Send feedback"}
+        </Button>
+        <Button size="sm" variant="ghost" disabled={busy !== null} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Review a suggested change on a comment or reply. Git proposals also support staging.
+ */
+export function ProposalCard({
+  commentId,
+  proposal,
+  callbacks = {},
+  className,
+}: ProposalCardProps) {
+  const { onApplyProposal, onRejectProposal, onRequestRevision, loadProposalDiff } = callbacks;
+  const [form, setForm] = useState<Form | null>(null);
+  const [busy, setBusy] = useState<Busy | null>(null);
+  const [error, setError] = useState<{ error: unknown; title: string } | null>(null);
+  const busyRef = useRef(false);
+
+  const actionable =
+    proposal.state === "proposed" &&
+    Boolean(onApplyProposal || onRejectProposal || onRequestRevision);
+
+  async function run(kind: Busy, failure: string, action: () => void | Promise<void>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(kind);
+    setError(null);
+    try {
+      await action();
+      setForm(null);
+    } catch (cause) {
+      setError({ error: cause, title: failure });
+    } finally {
+      busyRef.current = false;
+      setBusy(null);
+    }
+  }
+
+  function openForm(next: Form) {
+    setError(null);
+    setForm(form === next ? null : next);
+  }
+
+  return (
+    <div
+      data-testid="proposal-card"
+      data-proposal-state={proposal.state}
+      aria-busy={busy !== null}
+      className={cn("space-y-2 rounded-md border border-border bg-card p-2.5 text-xs", className)}
+    >
+      <ProposalSummary proposal={proposal} />
 
       {loadProposalDiff && <ProposalDiff commentId={commentId} loadProposalDiff={loadProposalDiff} />}
 
@@ -277,38 +307,20 @@ export function ProposalCard({
             )}
           </div>
 
-          {form === "reject" && onRejectProposal && (
-            <div className="space-y-1.5">
-              <label htmlFor={formId} className="block font-medium text-foreground">
-                Reason (optional)
-              </label>
-              <textarea id={formId} className={TEXTAREA_CLASS} value={text} disabled={busy !== null} onChange={(e) => setText(e.target.value)} />
-              <div className="flex gap-2">
-                <Button size="sm" variant="destructive" loading={busy === "reject"} disabled={busy !== null} onClick={() => void run("reject", "Couldn't reject proposal", () => onRejectProposal(commentId, reason || undefined))}>
-                  Reject proposal
-                </Button>
-                <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setForm(null)}>
-                  Cancel
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {form === "revise" && onRequestRevision && (
-            <div className="space-y-1.5">
-              <label htmlFor={formId} className="block font-medium text-foreground">
-                Revision feedback
-              </label>
-              <textarea id={formId} className={TEXTAREA_CLASS} value={text} disabled={busy !== null} placeholder="What should change?" onChange={(e) => setText(e.target.value)} />
-              <div className="flex gap-2">
-                <Button size="sm" loading={busy === "revise"} disabled={busy !== null || !reason} onClick={() => void run("revise", "Couldn't request revisions", () => onRequestRevision(commentId, reason))}>
-                  Send feedback
-                </Button>
-                <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setForm(null)}>
-                  Cancel
-                </Button>
-              </div>
-            </div>
+          {form && (
+            <ProposalFeedback
+              key={form}
+              form={form}
+              busy={busy}
+              onCancel={() => setForm(null)}
+              onSubmit={(reason) => {
+                if (form === "reject" && onRejectProposal) {
+                  void run("reject", "Couldn't reject proposal", () => onRejectProposal(commentId, reason || undefined));
+                } else if (form === "revise" && onRequestRevision) {
+                  void run("revise", "Couldn't request revisions", () => onRequestRevision(commentId, reason));
+                }
+              }}
+            />
           )}
         </div>
       )}
