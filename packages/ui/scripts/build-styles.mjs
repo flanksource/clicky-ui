@@ -2,7 +2,7 @@
 // to dist/styles.css. We invoke the v4 CLI by absolute path because pnpm
 // links the v3 `tailwindcss` bin first when both v3 and v4 are installed
 // in the workspace, so `pnpm exec tailwindcss` resolves to v3.
-// theme.css and the token files it imports are copied uncompiled to dist/styles.
+// theme.css and the files it imports are copied uncompiled to dist/styles.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
@@ -30,6 +30,6 @@ for (const [input, output] of builds) {
 }
 
 mkdirSync(resolve(pkgDir, "dist/styles"), { recursive: true });
-for (const file of ["theme.css", "clicky-tokens.css", "tokens.css"]) {
+for (const file of ["theme.css", "clicky-tokens.css", "tokens.css", "runtime-colors.css"]) {
   copyFileSync(resolve(pkgDir, "src/styles", file), resolve(pkgDir, "dist/styles", file));
 }

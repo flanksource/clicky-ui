@@ -382,7 +382,7 @@ The preset wires up:
 }
 ```
 
-Do not import both `styles.css` and `theme.css`.
+`theme.css` also generates the Tailwind text and background colours that Clicky's Go renderers emit at runtime, which no source scan can find. Do not import both `styles.css` and `theme.css`.
 
 ## Theming
 
