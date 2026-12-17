@@ -31,7 +31,7 @@ import { useEvaluator, type Evaluator } from "./useEvaluator.ts";
 import { useParsedInput } from "./useParsedInput.ts";
 import { useSampleRuns } from "./useSampleRuns.ts";
 import { VerticalSplit } from "./VerticalSplit.tsx";
-import { rowsToPaneHeight } from "./verticalSplitModel";
+import { PANE_FOOTER_HEIGHT, rowsToPaneHeight } from "./verticalSplitModel";
 
 /** What the author is editing. Hosts persist this wherever suits them. */
 export interface PlaygroundState {
@@ -233,7 +233,7 @@ export function ExpressionPlayground({
           top={
             <EditorPane
               label="Expression"
-              actions={<RunControls evaluator={runner} label={showingSamples ? "Run all" : "Run"} />}
+              footer={<RunControls evaluator={runner} label={showingSamples ? "Run all" : "Run"} />}
               hint={
                 <ExamplePicker examples={forLanguage} onPick={({ source, input }) => update({ source, input })} />
               }
@@ -542,11 +542,13 @@ function EditorPane({
   label,
   hint,
   actions,
+  footer,
   children,
 }: {
   label: string;
   hint?: React.ReactNode;
   actions?: React.ReactNode;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -563,6 +565,14 @@ function EditorPane({
       <div className="min-h-0 flex-1 [&_[data-slot=monaco-editor]]:h-full [&_[data-slot=monaco-editor]]:rounded-none [&_[data-slot=monaco-editor]]:border-0 [&_[data-slot=monaco-editor]]:border-t">
         {children}
       </div>
+      {footer ? (
+        <footer
+          style={{ height: PANE_FOOTER_HEIGHT }}
+          className="flex shrink-0 items-center border-t border-border px-4"
+        >
+          {footer}
+        </footer>
+      ) : null}
     </section>
   );
 }

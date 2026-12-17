@@ -88,6 +88,21 @@ afterEach(() => {
 });
 
 describe("ExpressionPlayground custom languages", () => {
+  it("places the Run button directly under the expression editor, above the Input panel", () => {
+    playground({ languages: [formulaLanguage()] });
+
+    const runButton = screen.getAllByRole("button", { name: /^Run/ })[0]!;
+    const expressionPane = sourceEditor().closest("section")!;
+    const inputPane = screen.getByLabelText("editor inmemory://expressions/input.yaml").closest("section")!;
+    const headerOf = (section: HTMLElement) => section.querySelector("header")!;
+
+    expect([
+      headerOf(expressionPane).contains(runButton),
+      Boolean(sourceEditor().compareDocumentPosition(runButton) & Node.DOCUMENT_POSITION_FOLLOWING),
+      Boolean(runButton.compareDocumentPosition(inputPane) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ]).toEqual([false, true, true]);
+  });
+
   it("edits in the host's Monaco language and evaluates with the host language's own evaluator", async () => {
     const language = formulaLanguage();
     const hostEvaluate = vi.fn(async () => response({ result: "wrong evaluator" }));
