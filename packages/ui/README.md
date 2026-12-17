@@ -360,6 +360,30 @@ The preset wires up:
 - Spacing utilities (`gap-density-2`, `p-density-4`, etc.) scaled by the active density.
 - Semantic colour tokens, including `text-negative` for negative money amounts (distinct from `destructive`).
 
+## Theme source for Tailwind v4 hosts
+
+`styles.css` is precompiled. An application that runs its own Tailwind v4 build and scans Clicky UI's classes should import `theme.css` instead, so every token the components use (including `bg-table-header` and the density-driven table padding) compiles in the host:
+
+```css
+/* src/index.css */
+@import "tailwindcss";
+@import "@flanksource/clicky-ui/theme.css";
+@source "../node_modules/@flanksource/clicky-ui/dist";
+
+/* Optional: host values declared after the import win. */
+@theme {
+  --color-primary: var(--color-emerald-700);
+}
+
+/* Component surfaces and `body` read the raw variables, so map those too. */
+:root,
+[data-theme] {
+  --primary: var(--color-primary);
+}
+```
+
+`theme.css` also generates the Tailwind text and background colours that Clicky's Go renderers emit at runtime, which no source scan can find. Do not import both `styles.css` and `theme.css`.
+
 ## Theming
 
 ```tsx

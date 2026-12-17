@@ -350,14 +350,13 @@ export function literalSegments(expression: string): Array<string | number> | un
       continue;
     }
     if (rest.startsWith("[")) {
-      const close = rest.indexOf("]");
-      if (close < 0) return undefined;
-      const inner = rest.slice(1, close).trim();
-      if (/^\d+$/.test(inner)) segments.push(Number(inner));
-      else if (/^"(?:[^"\\]|\\.)*"$/.test(inner)) segments.push(JSON.parse(inner) as string);
-      else if (/^'[^']*'$/.test(inner)) segments.push(inner.slice(1, -1));
-      else return undefined;
-      rest = rest.slice(close + 1);
+      const match = /^\[\s*(\d+|"(?:[^"\\]|\\.)*"|'[^']*')\s*\]/.exec(rest);
+      if (!match) return undefined;
+      const inner = match[1]!;
+      if (inner.startsWith('"')) segments.push(JSON.parse(inner) as string);
+      else if (inner.startsWith("'")) segments.push(inner.slice(1, -1));
+      else segments.push(Number(inner));
+      rest = rest.slice(match[0].length);
       continue;
     }
     return undefined;

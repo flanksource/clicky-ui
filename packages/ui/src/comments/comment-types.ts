@@ -162,23 +162,23 @@ export type CommentProposalFile = {
 };
 
 /**
- * A patch an agent proposes in a reply, held by the host as `commit` on `ref`
- * (off `base`). Only a `proposed` one can be acted on; the diff is fetched on
+ * A Git patch or a file suggestion based on a source checksum.
+ * Only a `proposed` one can be acted on. The diff is fetched on
  * demand via `CommentCallbacks.loadProposalDiff`.
  */
 export type CommentProposal = {
-  ref: string;
   base: string;
-  commit: string;
   files: CommentProposalFile[];
-  state: CommentProposalState;
   /** Who applied, staged, rejected or asked for revisions. */
   decidedBy?: CommentAuthor;
   /** ISO-8601 time of that decision. */
   decidedAt?: string;
   /** The rejection reason or revision request. */
   feedback?: string;
-};
+} & (
+  | { kind?: "git"; ref: string; commit: string; state: CommentProposalState }
+  | { kind: "file"; state: Exclude<CommentProposalState, "staged"> }
+);
 
 /** A single comment. Replies set `parentId`; roots leave it null. */
 export type Comment = {

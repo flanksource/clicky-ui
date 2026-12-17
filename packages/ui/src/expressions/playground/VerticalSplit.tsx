@@ -1,12 +1,15 @@
 import {
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import { EDITOR_LINE_HEIGHT, rowsToPaneHeight } from "./verticalSplitModel";
+import { EDITOR_LINE_HEIGHT, PANE_FOOTER_HEIGHT, rowsToPaneHeight } from "./verticalSplitModel";
+
+const DIVIDER_HEIGHT = 6;
+const STORAGE_PREFIX = "v2:";
 
 export interface VerticalSplitProps {
   top: ReactNode;
@@ -38,33 +41,44 @@ export function VerticalSplit({
   storageKey,
 }: VerticalSplitProps) {
   const container = useRef<HTMLDivElement>(null);
-  const [topHeight, setTopHeight] = useState(
-    () => readStored(storageKey) ?? defaultTopHeight,
-  );
+  const [savedSize, setSavedSize] = useState(() => readStored(storageKey));
+  const [containerHeight, setContainerHeight] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  // Only follow the language's default while the reader has not chosen a size:
-  // a dragged divider is a decision, and switching language should not undo it.
-  const hasStoredSize = useRef(readStored(storageKey) !== null);
-  useEffect(() => {
-    if (!hasStoredSize.current) setTopHeight(defaultTopHeight);
-  }, [defaultTopHeight]);
+  useLayoutEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const measure = () => setContainerHeight(element.getBoundingClientRect().height);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    // Persist the preferred height so opening in a short container does not
+    // erase the saved editor space when the container grows again.
+    if (storageKey && savedSize?.legacy) {
+      persistHeight(storageKey, savedSize.height);
+    }
+  }, [storageKey, savedSize]);
 
   const clamp = useCallback(
     (height: number) => {
-      const available = container.current?.getBoundingClientRect().height ?? 0;
-      const upperBound = Math.max(minTop, available - minBottom);
-      return Math.round(Math.max(minTop, Math.min(upperBound, height)));
+      const upperBound = containerHeight === null
+        ? Infinity
+        : Math.max(0, Math.floor(containerHeight - DIVIDER_HEIGHT - minBottom));
+      return Math.min(upperBound, Math.max(minTop, Math.round(height)));
     },
-    [minTop, minBottom],
+    [containerHeight, minTop, minBottom],
   );
+  const topHeight = clamp(savedSize?.height ?? defaultTopHeight);
 
   const commit = useCallback(
     (height: number) => {
       const next = clamp(height);
-      setTopHeight(next);
-      hasStoredSize.current = true;
-      if (storageKey) window.localStorage.setItem(storageKey, String(next));
+      setSavedSize({ height: next, legacy: false });
+      if (storageKey) persistHeight(storageKey, next);
     },
     [clamp, storageKey],
   );
@@ -125,7 +139,8 @@ export function VerticalSplit({
         tabIndex={0}
         onPointerDown={onPointerDown}
         onKeyDown={onKeyDown}
-        className={`group relative h-1.5 shrink-0 cursor-row-resize bg-border transition-colors hover:bg-primary/40 focus-visible:bg-primary/60 focus-visible:outline-none ${
+        style={{ height: DIVIDER_HEIGHT }}
+        className={`group relative shrink-0 cursor-row-resize bg-border transition-colors hover:bg-primary/40 focus-visible:bg-primary/60 focus-visible:outline-none ${
           dragging ? "bg-primary/60" : ""
         }`}
       >
@@ -139,10 +154,22 @@ export function VerticalSplit({
   );
 }
 
-function readStored(key: string | undefined): number | null {
+function persistHeight(key: string, height: number) {
+  try {
+    window.localStorage.setItem(key, STORAGE_PREFIX + height);
+  } catch (error) {
+    // The current split remains usable even when the browser cannot save it.
+    if (!(error instanceof DOMException && error.name === "QuotaExceededError")) throw error;
+  }
+}
+
+function readStored(key: string | undefined): { height: number; legacy: boolean } | null {
   if (!key || typeof window === "undefined") return null;
   const raw = window.localStorage.getItem(key);
   if (raw === null) return null;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) ? parsed : null;
+  const legacy = !raw.startsWith(STORAGE_PREFIX);
+  const parsed = Number.parseInt(legacy ? raw : raw.slice(STORAGE_PREFIX.length), 10);
+  return Number.isFinite(parsed)
+    ? { height: parsed + (legacy ? PANE_FOOTER_HEIGHT : 0), legacy }
+    : null;
 }
