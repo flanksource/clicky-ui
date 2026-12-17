@@ -1,6 +1,6 @@
 import type { ParsedThreadFrame } from "./jvm-stacktrace";
 import type { FrameSource } from "./FrameSourceWindow.utils";
-import { StackFrameRow, type StackFrameActions } from "./StackFrameRow";
+import { StackFrameRow, type StackFrameActions, type StackFramePartRenderer } from "./StackFrameRow";
 
 // JvmFrameSourceResolver returns a source window for a frame, or undefined when
 // no source is available (a missing class must never blank out the frame). Used
@@ -11,12 +11,26 @@ export type JvmFrameSourceResolver = (frame: ParsedThreadFrame) => FrameSource |
 
 export type JvmStackTraceProps = {
   frames: ParsedThreadFrame[];
+  /** Show short method names with the full path on hover, preserving source and monitor rows. */
+  compact?: boolean;
   hideRuntimeOnly?: boolean;
   className?: string;
   /** Optional resolver that supplies inline source under each frame. */
   resolveSource?: JvmFrameSourceResolver;
   /** Trailing per-frame actions, revealed on hover/focus. */
   frameActions?: StackFrameActions;
+};
+
+const compactPart: StackFramePartRenderer = (part, frame) => {
+  if (part === "class") return null;
+  if (part === "location") {
+    return <span className="ml-auto font-mono text-[11px] text-muted-foreground">{frame.location}</span>;
+  }
+  return (
+    <span className="min-w-0 break-all font-mono text-xs font-medium" title={frame.functionName}>
+      {frame.displayName || frame.functionName}
+    </span>
+  );
 };
 
 // JvmStackTrace renders a parsed thread dump: frames plus the lock/monitor
@@ -26,6 +40,7 @@ export type JvmStackTraceProps = {
 // StackFrameRow, so they match an exception stack trace exactly.
 export function JvmStackTrace({
   frames,
+  compact = false,
   hideRuntimeOnly = false,
   className,
   resolveSource,
@@ -49,6 +64,7 @@ export function JvmStackTrace({
             key={`${frame.functionName}-${index}`}
             frame={withSource}
             index={index}
+            {...(compact ? { renderFramePart: compactPart } : {})}
             {...(frameActions ? { frameActions } : {})}
           />
         );

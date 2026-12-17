@@ -7,3 +7,4 @@
  * This entry is the published surface over that.
  */
 export * from "./expressions/lang/index.ts";
+export { goTemplatePathFor } from "./expressions/goTemplatePath.ts";
