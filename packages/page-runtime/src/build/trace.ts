@@ -50,8 +50,8 @@ export const REQUIRE_CONDITIONS = ["browser", "require", "default"];
 export const EMPTY_MODULE = "export default {};\n";
 const JS_EXTENSIONS = new Set([".js", ".mjs", ".cjs"]);
 const NEW_URL = /new URL\(\s*(['"])(\.{1,2}\/[^'"]+)\1\s*,\s*import\.meta\.url\s*\)/g;
-/** Matches comments, and captures strings so that a glob such as "../**\/*.ts" is not read as a comment. */
-const CSS_COMMENT_OR_STRING = /\/\*[\s\S]*?\*\/|("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')/g;
+/** Matches comments, and captures the tokens that may hold comment or quote characters: escapes, strings and unquoted url(). */
+const CSS_COMMENT_OR_LITERAL = /\/\*[\s\S]*?(?:\*\/|$)|(\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|url\(\s*(?!["'\s])[^)]*\))/g;
 // A quoted reference runs to its closing quote: font URLs carry `;` (wght@400;600).
 const CSS_IMPORT = /@import\s+(?:url\(\s*)?(?:(['"])(.*?)\1|([^'")\s;]+))/g;
 const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g;
@@ -348,7 +348,7 @@ export class ClosureTracer {
   private addCss(path: string, url: string, pkg: PackageId): void {
     const code = readFileSync(path, "utf8");
     this.files.set(url, { url, path, kind: "css", integrity: integrityOf(code), bareImports: [] });
-    const rules = code.replace(CSS_COMMENT_OR_STRING, (_match, literal?: string) => literal ?? " ");
+    const rules = code.replace(CSS_COMMENT_OR_LITERAL, (_match, literal?: string) => literal ?? " ");
     const imports = new Set([...rules.matchAll(CSS_IMPORT)].map((match) => match[2] ?? match[3] ?? ""));
     for (const reference of imports) {
       if (/^https?:/.test(reference)) this.external.push({ url, reference });
