@@ -167,14 +167,15 @@ export function useDemoCommentStore(initial: Comment[] = sampleComments) {
     id: string,
     state: CommentProposalState,
     feedback?: string,
-  ) =>
+  ) => {
+    const decidedAt = nowIso();
     setComments((prev) =>
       prev.map((c) => {
         if (c.id !== id || !c.proposal) return c;
         const proposal = {
           ...c.proposal,
           decidedBy: ME,
-          decidedAt: nowIso(),
+          decidedAt,
           ...(feedback ? { feedback } : {}),
         };
         if (proposal.kind === "file") {
@@ -184,6 +185,7 @@ export function useDemoCommentStore(initial: Comment[] = sampleComments) {
         return { ...c, proposal: { ...proposal, state } };
       }),
     );
+  };
 
   const callbacks: CommentCallbacks = {
     onApplyProposal: (id, mode) =>

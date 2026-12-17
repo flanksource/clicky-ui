@@ -115,11 +115,58 @@ function useProposalDiff(
   return { expanded, diff, toggle };
 }
 
+function ProposalDiff({ commentId, loadProposalDiff }: {
+  commentId: string;
+  loadProposalDiff: NonNullable<CommentProposalCallbacks["loadProposalDiff"]>;
+}) {
+  const { expanded, diff, toggle } = useProposalDiff(commentId, loadProposalDiff);
+  return (
+    <div className="overflow-hidden rounded-md border border-border">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={toggle}
+        className="flex w-full items-center gap-1 px-2 py-1 text-left font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Icon icon={expanded ? UiChevronDown : UiChevronRight} className="size-3.5" />
+        {expanded ? "Hide diff" : "Show diff"}
+      </button>
+      {expanded && (
+        <GitDiffPanel
+          loading={diff.status === "loading" || diff.status === "idle"}
+          payload={diff.status === "ready" ? diff.payload : null}
+          error={diff.status === "error" ? diff.message : ""}
+          maxHeightClassName="max-h-80"
+        />
+      )}
+    </div>
+  );
+}
+
+function ApplyProposal({ busy, file, apply }: {
+  busy: Busy | null;
+  file: boolean;
+  apply: (mode: "apply" | "stage") => void;
+}) {
+  const props = {
+    loading: busy === "apply" || busy === "stage",
+    disabled: busy !== null,
+    onClick: () => apply("apply"),
+  };
+  if (file) return <Button size="sm" {...props}>Apply</Button>;
+  return (
+    <SplitButton
+      {...props}
+      size="sm"
+      label="Apply"
+      title="More ways to apply"
+      items={[{ label: "Stage", onSelect: () => apply("stage") }]}
+    />
+  );
+}
+
 /**
- * An agent's proposed patch on a reply: state, changed files, a lazily loaded
- * diff, and — while still `proposed` — Apply / Stage / Reject / Ask for
- * revisions. Props-only: every decision and the diff fetch go through
- * `callbacks`, and a failed decision is shown here, not swallowed.
+ * Review a suggested change on a comment or reply. Git proposals also support staging.
  */
 export function ProposalCard({
   commentId,
@@ -128,7 +175,6 @@ export function ProposalCard({
   className,
 }: ProposalCardProps) {
   const { onApplyProposal, onRejectProposal, onRequestRevision, loadProposalDiff } = callbacks;
-  const { expanded, diff, toggle } = useProposalDiff(commentId, loadProposalDiff);
   const [form, setForm] = useState<Form | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<Busy | null>(null);
@@ -205,57 +251,18 @@ export function ProposalCard({
         ))}
       </ul>
 
-      {loadProposalDiff && (
-        <div className="overflow-hidden rounded-md border border-border">
-          <button
-            type="button"
-            aria-expanded={expanded}
-            onClick={toggle}
-            className="flex w-full items-center gap-1 px-2 py-1 text-left font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Icon icon={expanded ? UiChevronDown : UiChevronRight} className="size-3.5" />
-            {expanded ? "Hide diff" : "Show diff"}
-          </button>
-          {expanded && (
-            <GitDiffPanel
-              loading={diff.status === "loading" || diff.status === "idle"}
-              payload={diff.status === "ready" ? diff.payload : null}
-              error={diff.status === "error" ? diff.message : ""}
-              maxHeightClassName="max-h-80"
-            />
-          )}
-        </div>
-      )}
+      {loadProposalDiff && <ProposalDiff commentId={commentId} loadProposalDiff={loadProposalDiff} />}
 
       <ProposalDecision proposal={proposal} />
 
       {actionable && (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            {onApplyProposal && proposal.kind === "file" && (
-              <Button
-                size="sm"
-                loading={busy === "apply"}
-                disabled={busy !== null}
-                onClick={() => void run("apply", "Couldn't apply proposal", () => onApplyProposal(commentId, "apply"))}
-              >
-                Apply
-              </Button>
-            )}
-            {onApplyProposal && proposal.kind !== "file" && (
-              <SplitButton
-                size="sm"
-                label="Apply"
-                title="More ways to apply"
-                loading={busy === "apply" || busy === "stage"}
-                disabled={busy !== null}
-                onClick={() => void run("apply", "Couldn't apply proposal", () => onApplyProposal(commentId, "apply"))}
-                items={[
-                  {
-                    label: "Stage",
-                    onSelect: () => void run("stage", "Couldn't stage proposal", () => onApplyProposal(commentId, "stage")),
-                  },
-                ]}
+            {onApplyProposal && (
+              <ApplyProposal
+                busy={busy}
+                file={proposal.kind === "file"}
+                apply={(mode) => void run(mode, mode === "apply" ? "Couldn't apply proposal" : "Couldn't stage proposal", () => onApplyProposal(commentId, mode))}
               />
             )}
             {onRejectProposal && (
