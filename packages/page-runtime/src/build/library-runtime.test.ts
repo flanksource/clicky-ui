@@ -244,6 +244,18 @@ describe("buildLibraryRuntime", () => {
     expect((await checkFragment({ libraryDir: options.libraryDir })).join("\n")).toContain("dist/page.css: missing or mismatched integrity");
   });
 
+  it("ignores @import and url() text inside CSS comments", async () => {
+    const theme = "/* a remote @import is invalid; don't use url(./missing.svg) */\n@source \"../**/*.ts\";\n@import \"./tokens.css\";";
+    const options = await fixture({
+      "package.json": JSON.stringify({ name: "example-library", version: "1.2.3", type: "module", exports: { "./theme.css": "./dist/theme.css" } }),
+      "dist/theme.css": theme,
+      "dist/tokens.css": ":root { --a: 1; }",
+    });
+    const { fragment } = await buildLibraryRuntime(options);
+    expect(Object.keys(fragment.integrity).sort()).toEqual(["example-library@1.2.3/dist/theme.css", "example-library@1.2.3/dist/tokens.css"]);
+    expect(fragment.integrity["example-library@1.2.3/dist/theme.css"]).toBe(`sha384-${createHash("sha384").update(theme).digest("base64")}`);
+  });
+
   it("rejects an unconvertible CommonJS module by package name", async () => {
     const options = await fixture({
       "dist/index.js": 'import "broken-cjs";',
