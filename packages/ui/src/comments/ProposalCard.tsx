@@ -176,11 +176,13 @@ export function ProposalCard({
       className={cn("space-y-2 rounded-md border border-border bg-card p-2.5 text-xs", className)}
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Icon icon={UiGitCommit} className="size-3.5 text-muted-foreground" />
+        {proposal.kind !== "file" && <Icon icon={UiGitCommit} className="size-3.5 text-muted-foreground" />}
         <span className="font-semibold text-foreground">Proposed change</span>
-        <code className="font-mono text-[10px] text-muted-foreground" title={proposal.commit}>
-          {proposal.commit.slice(0, 7)}
-        </code>
+        {proposal.kind !== "file" && (
+          <code className="font-mono text-[10px] text-muted-foreground" title={proposal.commit}>
+            {proposal.commit.slice(0, 7)}
+          </code>
+        )}
         <Badge variant="soft" tone={chip.tone} size="xs">
           {chip.label}
         </Badge>
@@ -230,7 +232,17 @@ export function ProposalCard({
       {actionable && (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            {onApplyProposal && (
+            {onApplyProposal && proposal.kind === "file" && (
+              <Button
+                size="sm"
+                loading={busy === "apply"}
+                disabled={busy !== null}
+                onClick={() => void run("apply", "Couldn't apply proposal", () => onApplyProposal(commentId, "apply"))}
+              >
+                Apply
+              </Button>
+            )}
+            {onApplyProposal && proposal.kind !== "file" && (
               <SplitButton
                 size="sm"
                 label="Apply"
@@ -298,7 +310,7 @@ export function ProposalCard({
         <ActionError
           error={error.error}
           title={error.title}
-          context={[["Comment", commentId], ["Proposal", proposal.commit]]}
+          context={[["Comment", commentId], proposal.kind === "file" ? ["Base", proposal.base] : ["Proposal", proposal.commit]]}
         />
       )}
     </div>
