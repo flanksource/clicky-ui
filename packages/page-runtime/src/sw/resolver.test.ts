@@ -144,6 +144,19 @@ describe("resolvePage", () => {
     expect(lock.map.scopes["/npm/extra@1.0.0/"]?.helper).toBe("/npm/helper@1.0.0/index.js");
     expect(lock.listings?.["extra@1.0.0"]).toMatch(/^sha384-/);
   });
+  it("accepts a declared base-set package whose range the shared runtime satisfies", async () => {
+    const { fetcher } = registryFixture();
+    const lock = await resolvePage({ page: "report.tsx", profile: PROFILE, manifest: { dependencies: { react: "^18.2.0" } }, fetch: fetcher, now: Date.parse("2026-01-10") });
+    expect({ version: lock.versions.react, import: lock.map.imports.react }).toEqual({ version: "18.3.1", import: "/npm/@flanksource/clicky-ui@0.3.0/runtime/react@18.3.1/index.js" });
+  });
+  it("rejects a declared base-set package whose range the shared runtime does not satisfy", async () => {
+    const { fetcher } = registryFixture();
+    await expect(resolvePage({ page: "report.tsx", profile: PROFILE, manifest: { dependencies: { react: "^19" } }, fetch: fetcher, now: Date.parse("2026-01-10") })).rejects.toThrow("report.tsx: react ^19 (package.json) rejects 18.3.1 (shared runtime)");
+  });
+  it("rejects a declared base-set package the shared runtime does not provide", async () => {
+    const { fetcher } = registryFixture();
+    await expect(resolvePage({ page: "report.tsx", profile: PROFILE, manifest: { dependencies: { jotai: "^2" } }, fetch: fetcher, now: Date.parse("2026-01-10") })).rejects.toThrow("report.tsx: jotai ^2 (package.json) rejects missing (shared runtime)");
+  });
   it("rejects additional peers that disagree with the composed React", async () => {
     const { fetcher } = registryFixture({ additional: true, incompatiblePeer: true });
     await expect(resolvePage({ page: "report.tsx", profile: { ...PROFILE, policy: { dependencies: "any" } }, manifest: { dependencies: { extra: "^1" } }, fetch: fetcher, now: Date.parse("2026-01-10") })).rejects.toThrow(/extra@1.0.0 peer react \^19.*18.3.1/);
