@@ -34,6 +34,16 @@ it("keeps locations and monitor annotations in compact stacks without repeating 
   expect(screen.getByText("monitor A")).toBeInTheDocument();
 });
 
+it("preserves a frame's row when an earlier runtime frame is hidden", () => {
+  const frames = [frame({ runtime: true, location: "App.java:41" }), frame({})];
+  const { rerender } = render(<JvmStackTrace frames={frames} />);
+  const location = screen.getByText("App.java:42");
+
+  rerender(<JvmStackTrace frames={frames} hideRuntimeOnly />);
+
+  expect(screen.getByText("App.java:42")).toBe(location);
+});
+
 describe("JvmStackTrace resolveSource", () => {
   it("renders inline source under a frame when the resolver returns a window", () => {
     const frames = [frame({})];

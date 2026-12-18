@@ -51,14 +51,15 @@ describe("goTemplatePathFor", () => {
     expect(goTemplatePathFor(column)).toBe("{{ data.JSON .payload }}");
   });
 
-  it("agrees with the tree that builds the nodes", async () => {
-    const tree = createLazyJSONPathTree({ payload: JSON.stringify({ policy: { number: "P-1" } }) });
-    const [payload] = await tree.loadChildren(tree.roots[0]!);
-    const [policy] = await tree.loadChildren(payload!);
+  it("preserves closing brackets in tree keys and encoded origins", async () => {
+    const tree = createLazyJSONPathTree({ "a]b": 1, "encoded]column": JSON.stringify({ "x]y": 2 }) });
+    const [value, payload] = await tree.loadChildren(tree.roots[0]!);
+    const [nested] = await tree.loadChildren(payload!);
 
-    expect([goTemplatePathFor(payload!), goTemplatePathFor(policy!)]).toEqual([
-      "{{ data.JSON .payload }}",
-      "{{ (data.JSON .payload).policy }}",
+    expect([value, payload, nested].map((entry) => goTemplatePathFor(entry!))).toEqual([
+      '{{ index . "a]b" }}',
+      '{{ data.JSON (index . "encoded]column") }}',
+      '{{ index (data.JSON (index . "encoded]column")) "x]y" }}',
     ]);
   });
 });

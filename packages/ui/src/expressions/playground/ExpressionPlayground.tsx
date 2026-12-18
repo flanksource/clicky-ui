@@ -20,16 +20,16 @@ import type { EvalRequest, EvalResponse, Example, FormatPath, PlaygroundSample, 
 import { LANGUAGES, languageById } from "./languages.ts";
 import type { PlaygroundLanguage } from "./languages.ts";
 import { GraphPanel } from "./panels/GraphPanel.tsx";
-import { ResultView, type ResultViewId } from "./panels/ResultView.tsx";
+import { ResultView } from "./panels/ResultView.tsx";
 import { ReferencePanel } from "./panels/ReferencePanel.tsx";
 import { SpecPanel } from "./panels/SpecPanel.tsx";
 import { TokensPanel } from "./panels/TokensPanel.tsx";
 import { RunControls } from "./RunControls.tsx";
 import { SampleNavigator } from "./SampleNavigator.tsx";
 import { registerRunAction } from "./runAction.ts";
-import { useEvaluator, type Evaluator } from "./useEvaluator.ts";
+import type { Evaluator } from "./useEvaluator.ts";
 import { useParsedInput } from "./useParsedInput.ts";
-import { useSampleRuns } from "./useSampleRuns.ts";
+import { usePlaygroundRunner } from "./usePlaygroundRunner.ts";
 import { VerticalSplit } from "./VerticalSplit.tsx";
 import { PANE_FOOTER_HEIGHT, rowsToPaneHeight } from "./verticalSplitModel";
 
@@ -183,30 +183,9 @@ export function ExpressionPlayground({
   const outputTab = isAvailableTab(selectedTab, language, hostTabs) ? selectedTab : "result";
   if (outputTab !== selectedTab) setOutputTab(outputTab);
 
-  // A language's own evaluator beats the playground-wide one, which beats the
-  // Go server's.
-  const evaluateWith = language.evaluate ?? evaluate;
-  const evaluator = useEvaluator(apiBase, {
-    language: language.evalLanguage,
-    source: state.source,
-    input: state.input,
-  }, {
-    ...(executionMode ? { mode: executionMode } : {}),
-    ...(evaluateWith ? { evaluate: evaluateWith } : {}),
+  const { evaluator, sampleRuns, runner, resultView, setResultView, showingSamples } = usePlaygroundRunner({
+    apiBase, language, source: state.source, input: state.input, samples, outputTab, evaluate, executionMode,
   });
-
-  const [resultView, setResultView] = useState<ResultViewId>("input");
-  const sampleRuns = useSampleRuns(
-    apiBase,
-    { language: language.evalLanguage, source: state.source, samples },
-    evaluateWith ? { evaluate: evaluateWith } : undefined,
-  );
-  // Run, its shortcut and the Monaco action all drive whichever result view is
-  // showing, so "run" never means evaluating something the author cannot see.
-  const showingSamples = samples.length > 1 && outputTab === "result" && resultView === "samples";
-  const runner: Evaluator = showingSamples
-    ? { ...evaluator, explicit: true, autoRun: false, run: sampleRuns.run, pending: sampleRuns.pending, stale: sampleRuns.stale }
-    : evaluator;
 
   const parsedInput = useParsedInput(state.input);
   const { activeSpec, registerLanguages: registerGomplate } = usePlaygroundCatalogue({ apiBase, spec, environment: parsedInput.value });

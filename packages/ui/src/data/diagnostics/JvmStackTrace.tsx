@@ -51,17 +51,23 @@ export function JvmStackTrace({
     : frames;
 
   if (visibleFrames.length === 0) return null;
+  const occurrences = new Map<string, number>();
 
   return (
     <div className={className}>
       {visibleFrames.map((frame, index) => {
+        const identity = JSON.stringify([
+          frame.kind, frame.functionName, frame.file, frame.line, frame.location, frame.annotationText,
+        ]);
+        const occurrence = (occurrences.get(identity) ?? 0) + 1;
+        occurrences.set(identity, occurrence);
         const resolved = resolveSource?.(frame);
         // `line` stays the frame's own — see the note in RenderedStackTrace.
         const { line: _ignored, ...source } = resolved ?? {};
         const withSource = resolved ? { ...frame, ...source } : frame;
         return (
           <StackFrameRow
-            key={`${frame.functionName}-${index}`}
+            key={`${identity}:${occurrence}`}
             frame={withSource}
             index={index}
             {...(compact ? { renderFramePart: compactPart } : {})}
