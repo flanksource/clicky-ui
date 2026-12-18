@@ -132,10 +132,13 @@ export async function resolvePage(options: ResolveOptions): Promise<PageLock> {
   const facetRange = facet.dependencies?.["@flanksource/clicky-ui"] ?? facet.peerDependencies?.["@flanksource/clicky-ui"];
   if (!facetRange || !satisfiesVersion(versions["@flanksource/clicky-ui"]!, facetRange)) throw new Error(`${facet.name}@${facet.version} declares @flanksource/clicky-ui ${facetRange ?? "missing"} (package.json), rejects ${versions["@flanksource/clicky-ui"]} (folder/page override)`);
   const pinned = profile.runtimeExports ? applyRuntimeExports(await fetchJson(fetcher, options.runtimeExportsUrl ?? new URL("/runtime-exports.json", profile.packageOrigin).href), composed, versions) : {};
-  const additional = Object.entries(requests).filter(([name]) => !Object.hasOwn(pinned, name) && !Object.hasOwn(profile.managed, name) && !manifests.some((m) => m.name === name) && !links.some(link => link.build.library === name));
+  const declared = Object.entries(requests).filter(([name]) => !Object.hasOwn(pinned, name) && !Object.hasOwn(profile.managed, name) && !manifests.some((m) => m.name === name) && !links.some(link => link.build.library === name));
+  for (const [name, range] of declared.filter(([name]) => BASE_PACKAGES.includes(name))) {
+    if (!versions[name] || !satisfiesVersion(versions[name], range)) throw new Error(`${options.page}: ${name} ${range} (package.json) rejects ${versions[name] ?? "missing"} (shared runtime)`);
+  }
+  const additional = declared.filter(([name]) => !BASE_PACKAGES.includes(name));
   const listings: Record<string, string> = {};
   for (const [name, range] of additional) {
-    if (BASE_PACKAGES.includes(name)) throw new Error(`${options.page}: ${name} is part of the shared runtime set and cannot be declared as a dependency`);
     if (!allowsDependency(profile.policy, name)) throw new DependencyPolicyError(options.page, name, profile.policy.dependencies);
     const imports = await addEsmPackage({ name, range, profile, now, fetcher, versions, composed, listings, visiting: new Set(), links });
     Object.assign(composed.map.imports, imports);
