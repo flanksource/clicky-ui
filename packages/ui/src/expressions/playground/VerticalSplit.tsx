@@ -59,7 +59,7 @@ export function VerticalSplit({
     // Persist the preferred height so opening in a short container does not
     // erase the saved editor space when the container grows again.
     if (storageKey && savedSize?.legacy) {
-      window.localStorage.setItem(storageKey, STORAGE_PREFIX + savedSize.height);
+      persistHeight(storageKey, savedSize.height);
     }
   }, [storageKey, savedSize]);
 
@@ -78,7 +78,7 @@ export function VerticalSplit({
     (height: number) => {
       const next = clamp(height);
       setSavedSize({ height: next, legacy: false });
-      if (storageKey) window.localStorage.setItem(storageKey, STORAGE_PREFIX + next);
+      if (storageKey) persistHeight(storageKey, next);
     },
     [clamp, storageKey],
   );
@@ -152,6 +152,15 @@ export function VerticalSplit({
       <div className="min-h-0 flex-1 overflow-hidden">{bottom}</div>
     </div>
   );
+}
+
+function persistHeight(key: string, height: number) {
+  try {
+    window.localStorage.setItem(key, STORAGE_PREFIX + height);
+  } catch (error) {
+    // The current split remains usable even when the browser cannot save it.
+    if (!(error instanceof DOMException && error.name === "QuotaExceededError")) throw error;
+  }
 }
 
 function readStored(key: string | undefined): { height: number; legacy: boolean } | null {

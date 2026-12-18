@@ -41,4 +41,16 @@ describe("VerticalSplit", () => {
     renderSplit(400);
     expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "126");
   });
+
+  it("renders the migrated height when storage has no room to save it", () => {
+    localStorage.setItem(legacyKey, "85");
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Storage quota exceeded", "QuotaExceededError");
+    });
+
+    renderSplit(400);
+
+    expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "126");
+    expect(localStorage.getItem(legacyKey)).toBe("85");
+  });
 });
