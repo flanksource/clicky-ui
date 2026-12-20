@@ -1,4 +1,5 @@
 import { RuntimeBar, type RuntimeBarProps } from "../runtime/RuntimeBar";
+import type { ChatModel } from "../chat/types";
 import type { RuntimeBarAction } from "../runtime/RuntimeBarActions";
 import {
   runtimeFieldSupport,
@@ -18,6 +19,7 @@ import type {
   AISpecRuntimeValue,
 } from "./SpecRuntimeEditor.model";
 import { workspacesFromSandboxCatalog } from "./sandbox-workspaces";
+import { withIsolatorAvailability } from "./SpecRuntimeEditor/workspace-availability";
 import type {
   SpecRuntimeSandboxCatalog,
   SpecSectionId,
@@ -47,10 +49,13 @@ export type SpecRuntimeBarProps = Pick<
   hosted?: boolean | undefined;
 };
 
+const EMPTY_FIELDS: RuntimeBarAction[] = [];
+const EMPTY_MODELS: ChatModel[] = [];
+
 export function SpecRuntimeBar({
   value,
   onChange,
-  models = [],
+  models = EMPTY_MODELS,
   families: catalog,
   effectiveMode,
   effectiveModel,
@@ -61,7 +66,7 @@ export function SpecRuntimeBar({
   variant = "run",
   sections,
   inheritedCommits,
-  fields: hostFields = [],
+  fields: hostFields = EMPTY_FIELDS,
   sandboxCatalog,
   hosted = false,
 }: SpecRuntimeBarProps) {
@@ -85,6 +90,7 @@ export function SpecRuntimeBar({
   const change = (next: AISpecRuntimeValue) => {
     if (!readOnly) onChange(next);
   };
+  const visibleSections = sections && new Set(sections);
   const fields = runtimeSpecFields({
     value,
     onChange: change,
@@ -96,8 +102,8 @@ export function SpecRuntimeBar({
     inheritedCommits,
   }).filter(
     (field) =>
-      !sections ||
-      sections.includes(
+      !visibleSections ||
+      visibleSections.has(
         field.id === "permissions.mode"
           ? "permissions"
           : field.id === "workflow.commits"
@@ -115,7 +121,7 @@ export function SpecRuntimeBar({
         onChange={change}
         models={models}
         families={families}
-        workspaces={workspacesFromSandboxCatalog(sandboxCatalog)}
+        workspaces={withIsolatorAvailability(workspacesFromSandboxCatalog(sandboxCatalog), value)}
         hosted={hosted}
         effectiveMode={effectiveMode}
         effectiveModel={effectiveModel}

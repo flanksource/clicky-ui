@@ -23,6 +23,15 @@ describe("union branch matching", () => {
 });
 
 describe("carryOverToBranch", () => {
+  it.each(["suite", null, 5])("keeps only compatible nullable values (%j)", (name) => {
+    const target: JsonSchemaProperty = {
+      type: "object",
+      properties: { kind: { const: "lint" }, name: { type: ["string", "null"] } },
+    };
+    expect(carryOverToBranch(target, { kind: "test", name })).toEqual(
+      typeof name === "number" ? { kind: "lint" } : { kind: "lint", name },
+    );
+  });
   it("keeps only the fields the target branch itself declares", () => {
     const lint: JsonSchemaProperty = { type: "object", properties: { kind: { const: "lint" }, name: { type: "string" } } };
 

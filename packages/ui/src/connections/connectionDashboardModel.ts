@@ -1,6 +1,4 @@
 import type { ReactNode } from "react";
-import type { StaticIconComponent } from "../data/Icon";
-import { UiBox, UiDatabase, UiFolder, UiGlobe, UiSparkles } from "../icons";
 import { stripTrailingSlashes } from "../lib/string";
 
 /**
@@ -93,23 +91,6 @@ export type ConnectionActionsRenderer = (
 
 /** The react-query key prefix every dashboard listing is cached under. */
 export const CONNECTION_DASHBOARD_QUERY_KEY = "connection-dashboard";
-
-export const CONNECTION_LAYER_LABELS: Record<string, string> = {
-  db: "Database",
-  global: "Global files",
-  app: "Application files",
-  cwd: "Project files",
-  virtual: "Virtual",
-};
-
-/** Generated icon per storage layer, beside its label in the layer filter and on each row. */
-export const CONNECTION_LAYER_ICONS: Record<string, StaticIconComponent> = {
-  db: UiDatabase,
-  global: UiGlobe,
-  app: UiBox,
-  cwd: UiFolder,
-  virtual: UiSparkles,
-};
 
 export function groupConnectionDashboardLanes(
   connections: ConnectionDashboardItem[],

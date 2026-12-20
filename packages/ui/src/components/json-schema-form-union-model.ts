@@ -172,11 +172,14 @@ export function matchesUnionBranch(schema: JsonSchemaProperty, value: unknown): 
   }
   if (schema.const !== undefined) return schema.const === value;
   if (schema.enum) return schema.enum.includes(value);
+  if (Array.isArray(schema.type)) {
+    return schema.type.some((type) => matchesUnionBranch({ ...schema, type }, value));
+  }
   if (schema.type === "null") return value === null;
   if (schema.type === "array") return Array.isArray(value);
   const nested = flattenBranches([schema]);
   if (nested[0] !== schema) return nested.some((branch) => matchesUnionBranch(branch, value));
-  if (schema.type === "object" || branchType(schema) === "object") {
+  if (schema.type === "object" || (schema.type === undefined && branchType(schema) === "object")) {
     if (!isPlainObject(value)) return false;
     const { properties, required, closed } = branchProperties(schema);
     if (closed && Object.keys(value).some((key) => !Object.hasOwn(properties, key))) return false;

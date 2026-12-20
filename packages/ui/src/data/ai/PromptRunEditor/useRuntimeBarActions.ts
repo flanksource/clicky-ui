@@ -38,6 +38,7 @@ export function useRuntimeBarActions({
     advancedLabel = "Advanced",
   } = props;
   const spec = value.spec ?? {};
+  const visibleSections = specSections && new Set(specSections);
   const presetMenu = useRuntimePresetMenu({
     value: { spec, presets: value.presets ?? [] },
     presets: presets ?? [],
@@ -69,7 +70,7 @@ export function useRuntimeBarActions({
           : field.id === "workflow.commits"
             ? "commit"
             : "workspace";
-      return !specSections || specSections.includes(section);
+      return !visibleSections || visibleSections.has(section);
     }),
     menu: [
       ...(presets !== undefined || onCreatePreset ? presetMenu.menu : []),

@@ -1,9 +1,10 @@
 import {
   sandboxOf,
-  withoutWorkspaceSandbox,
   workspaceForSandbox,
   type RuntimeBarWorkspace,
 } from "../../runtime/RuntimeBar.workspace";
+import { runtimeModeFromModel, selectionForRuntime, type SpecRuntimeFamily } from "../../runtime/runtime-mode";
+import type { ChatModel } from "../../chat/types";
 import type { AISpecRuntimeValue } from "../SpecRuntimeEditor.model";
 import { workspaceIsolates } from "../SpecRuntimeEditor/update";
 
@@ -124,41 +125,43 @@ export function withSingleRuntime(
 export function withRecentRuntime(
   value: AIPromptRunValue,
   runtime: AISpecRuntimeModel,
-  workspaces: RuntimeBarWorkspace[] = [],
 ): AIPromptRunValue {
   const single = modelModeOf(value) === "single";
-  const next = withRuntimeRows(
+  return withRuntimeRows(
     value,
     single ? [runtime] : [...runtimeRows(value), runtime],
   );
-  // The spec-wide workspace must still serve the mode the single run now uses;
-  // otherwise the pair is invalid, so the workspace is dropped with the old mode.
-  const workspace = workspaceForSandbox(workspaces, sandboxOf(next.spec ?? {}));
-  const mode = next.spec?.mode;
-  if (
-    single &&
-    workspace?.modes?.length &&
-    mode &&
-    !workspace.modes.includes(mode) &&
-    next.spec
-  ) {
-    return { ...next, spec: withoutWorkspaceSandbox(next.spec) };
-  }
-  return next;
 }
 
-/** Workspaces the spec's checkout or worktree already isolates are listed but disabled. */
-export function withIsolatorAvailability(
-  workspaces: RuntimeBarWorkspace[],
-  spec: AIPromptRunSpec | undefined,
-): RuntimeBarWorkspace[] {
-  if (!spec || !workspaceIsolates(spec)) return workspaces;
-  return workspaces.map((workspace) => ({
-    ...workspace,
-    unavailableReason:
-      workspace.unavailableReason ??
-      `${workspace.label ?? workspace.name} materializes its own working tree, so it cannot be combined with the checkout or worktree set in Workspace. Register exactly one isolator.`,
-  }));
+/** Validates the spec-wide workspace against every comparison row at handoff. */
+export function runtimeWorkspaceError({
+  value,
+  effective,
+  workspaces,
+  families,
+  models,
+}: {
+  value: AIPromptRunValue;
+  effective: AISpecRuntimeValue;
+  workspaces: RuntimeBarWorkspace[];
+  families: SpecRuntimeFamily[];
+  models: ChatModel[];
+}): string | undefined {
+  const workspace = workspaceForSandbox(workspaces, sandboxOf(effective));
+  if (!workspace) return undefined;
+  const label = workspace.label ?? workspace.name;
+  if (workspaceIsolates(effective)) {
+    return `${label} cannot be combined with a checkout or worktree.`;
+  }
+  if (!workspace.modes?.length) return undefined;
+  const supported = new Set(workspace.modes);
+  for (const [index, runtime] of runtimeRows(value).entries()) {
+    const model = runtime.model || effective.model;
+    const mode = runtime.mode?.trim() || runtimeModeFromModel(runtime.model) || effective.mode?.trim() ||
+      runtimeModeFromModel(model) || selectionForRuntime(families, undefined, runtime.id || model, models).mode;
+    if (!supported.has(mode)) return `${label} does not support runtime ${index + 1} in ${mode} mode.`;
+  }
+  return undefined;
 }
 
 export const RECENT_RUNTIME_LIMIT = 5;

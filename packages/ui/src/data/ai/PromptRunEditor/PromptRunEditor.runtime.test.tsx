@@ -53,6 +53,50 @@ function openMenu(name: string) {
 }
 
 describe("PromptRunEditor runtime bar", () => {
+  const sandboxCatalog = {
+    kinds: [{ kind: "substrate", modes: ["cli"], backends: [{ name: "beta" }] }],
+  } satisfies PromptRunEditorProps["sandboxCatalog"];
+
+  it("blocks workspaces for a checkout inherited from the resolved spec", () => {
+    render(<Harness sandboxCatalog={sandboxCatalog} resolution={{
+      spec: { mode: "api", setup: { checkout: { mode: "remote" } } },
+      constraints: {},
+      trace: [],
+    }} />);
+    fireEvent.click(screen.getByTitle("Runtime mode — API"));
+    expect(screen.getByRole("menuitem", { name: "beta" })).toBeDisabled();
+  });
+
+  it("rejects incompatible comparison modes and recent runtimes while keeping the shared workspace", () => {
+    const initial: AIPromptRunValue = {
+      spec: { mode: "cli", sandbox: { mode: "substrate", backend: "beta" } },
+      runtimes: [{ mode: "cli" }, { mode: "cli" }],
+    };
+    render(<Harness initial={initial} sandboxCatalog={sandboxCatalog} recentRuntimes={[{ mode: "api" }]} />);
+    expect(screen.getByText("Run workspace · beta")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("group", { name: "Runtime 2" })).getByTitle("Runtime mode — CLI"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "API" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("beta does not support runtime 2 in api mode");
+    fireEvent.click(screen.getByRole("button", { name: /Default model.*API/ }));
+    expect(screen.getByRole("alert")).toHaveTextContent("beta does not support runtime 3 in api mode");
+    expect(currentValue()).toEqual(initial);
+  });
+
+  it("shows an inherited workspace and checks the mode of a model-only recent runtime", () => {
+    const initial = { spec: {} };
+    render(<Harness initial={initial} sandboxCatalog={sandboxCatalog}
+      resolution={{
+        spec: { mode: "cli", sandbox: { mode: "substrate", backend: "beta" } },
+        constraints: {},
+        trace: [],
+      }}
+      recentRuntimes={[{ model: "api:claude-sonnet-4-6" }]}
+    />);
+    expect(screen.getByTitle("Runtime mode — beta")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /api:claude-sonnet-4-6/ }));
+    expect(screen.getByRole("alert")).toHaveTextContent("beta does not support runtime 1 in api mode");
+    expect(currentValue()).toEqual(initial);
+  });
   it("uses the resolved model's permission catalog for an unspecified identity", () => {
     render(
       <Harness

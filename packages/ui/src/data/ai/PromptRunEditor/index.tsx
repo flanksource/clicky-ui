@@ -14,13 +14,15 @@ import {
   SpecRuntimeEditor,
   type SpecRuntimeEditorProps,
 } from "../SpecRuntimeEditor";
-import { authoredRuntimeSpec } from "../../../lib/runtime-profile-model";
+import { mergeRuntimeSpec, presetsOf } from "../../../lib/runtime-profile-model";
+import { withIsolatorAvailability } from "../SpecRuntimeEditor/workspace-availability";
 import {
   modelModeOf,
   withModelMode,
-  withIsolatorAvailability,
+  runtimeWorkspaceError,
   withRecentRuntime,
   type AISpecRuntimeModel,
+  type AIPromptRunValue,
   type PromptRunModelMode,
 } from "./model";
 import { Block, PromptBlocks } from "./PromptBlocks";
@@ -45,19 +47,10 @@ function resolveRunRuntime({
   value,
   presets,
   resolution,
-}: PromptRunEditorProps) {
-  return (
-    resolution?.spec ??
-    authoredRuntimeSpec(
-      {
-        id: "selection",
-        name: "Selection",
-        spec: value.spec ?? {},
-        presets: value.presets ?? [],
-      },
-      presets ?? [],
-    )
-  );
+}: PromptRunEditorProps): NonNullable<AIPromptRunValue["spec"]> {
+  const layers = presetsOf({ presets: value.presets ?? [] }, presets ?? []).found;
+  const inherited = layers.reduce((spec, preset) => mergeRuntimeSpec(spec, preset.spec), {});
+  return mergeRuntimeSpec(resolution?.spec ?? inherited, value.spec ?? {});
 }
 
 function specEditorPropsOf(
@@ -120,7 +113,7 @@ function RuntimeBlock({
   } = props;
   const workspaces = withIsolatorAvailability(
     workspacesFromSandboxCatalog(sandboxCatalog),
-    value.spec,
+    runRuntime,
   );
   return (
     <Block title="Runtime">
@@ -140,7 +133,7 @@ function RuntimeBlock({
         models={models}
         families={families}
         onSelect={(runtime) =>
-          onChange(withRecentRuntime(value, runtime, workspaces))
+          onChange(withRecentRuntime(value, runtime))
         }
       />
       {children}
@@ -245,17 +238,29 @@ function SpecModal({
 // request without making hosts project that contract into editor-specific state.
 // Hosts should mount it with a `key` per prompt/todo so internal draft state
 // (raw-JSON text, modal open, active tab) resets on selection change.
-export function PromptRunEditor(props: PromptRunEditorProps) {
-  const { value, onChange, header, footer, className, specTabs, specSections } =
-    props;
+export function PromptRunEditor(input: PromptRunEditorProps) {
+  const { value, header, footer, className, specTabs, specSections } = input;
   if (specTabs && specSections) {
     throw new Error(
       "PromptRunEditor: pass either specSections or specTabs, not both",
     );
   }
   const [specOpen, setSpecOpen] = useState(false);
-  const models = props.models ?? EMPTY_MODELS;
-  const families = props.families ?? SPEC_RUNTIME_FAMILIES;
+  const [workspaceError, setWorkspaceError] = useState<string>();
+  const models = input.models ?? EMPTY_MODELS;
+  const families = input.families ?? SPEC_RUNTIME_FAMILIES;
+  const workspaces = workspacesFromSandboxCatalog(input.sandboxCatalog);
+  const onChange = (next: AIPromptRunValue) => {
+    const effective = resolveRunRuntime({
+      ...input,
+      value: next,
+      resolution: resolutionForEdit(input, next),
+    });
+    const error = runtimeWorkspaceError({ value: next, effective, models, families, workspaces });
+    setWorkspaceError(error);
+    if (!error) input.onChange(next);
+  };
+  const props = { ...input, onChange };
   const tools = props.tools ?? EMPTY_TOOLS;
   const runRuntime = resolveRunRuntime(props);
   const { actions, dialogs } = useRuntimeBarActions({
@@ -290,6 +295,7 @@ export function PromptRunEditor(props: PromptRunEditorProps) {
         runRuntime={runRuntime}
         actions={actions}
       />
+      {workspaceError && <p role="alert" className="text-sm text-destructive">{workspaceError}</p>}
       <PromptAndSpec
         props={props}
         models={models}
@@ -308,4 +314,19 @@ export function PromptRunEditor(props: PromptRunEditorProps) {
       )}
     </div>
   );
+}
+
+function resolutionForEdit(input: PromptRunEditorProps, next: AIPromptRunValue) {
+  const resolved = input.resolution;
+  if (!resolved || next.presets !== input.value.presets) return undefined;
+  const previous = input.value.spec;
+  const inherited = resolveRunRuntime({ ...input, resolution: undefined, value: { ...next, spec: {} } });
+  const spec = { ...resolved.spec };
+  for (const key of ["sandbox", "mode", "model", "setup"] as const) {
+    if (previous?.[key] !== undefined && next.spec?.[key] === undefined) {
+      delete spec[key];
+      Object.assign(spec, { [key]: inherited[key] });
+    }
+  }
+  return { ...resolved, spec };
 }

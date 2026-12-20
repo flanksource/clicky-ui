@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatModel } from "../chat/types";
 import { RuntimeBar, type RuntimeBarValue } from "./RuntimeBar";
-import type { RuntimeBarWorkspace } from "./RuntimeBar.workspace";
+import type { RuntimeBarSandbox, RuntimeBarWorkspace } from "./RuntimeBar.workspace";
 import type { SpecRuntimeFamily } from "./runtime-mode";
 
 const FAMILIES: SpecRuntimeFamily[] = [
@@ -18,7 +18,7 @@ const FAMILIES: SpecRuntimeFamily[] = [
   },
 ];
 const MODELS: ChatModel[] = [
-  { id: "sonnet", label: "Sonnet", provider: "anthropic" },
+  { id: "sonnet", label: "Sonnet", provider: "anthropic", reasoning: false },
 ];
 const WORKSPACES: RuntimeBarWorkspace[] = [
   { name: "beta", modes: ["agent", "cli"] },
@@ -26,7 +26,7 @@ const WORKSPACES: RuntimeBarWorkspace[] = [
 ];
 
 function renderBar(
-  value: RuntimeBarValue,
+  value: RuntimeBarValue & { sandbox?: RuntimeBarSandbox },
   extra: { hosted?: boolean; workspaces?: RuntimeBarWorkspace[] } = {},
 ) {
   const onChange = vi.fn();
@@ -95,6 +95,14 @@ describe("RuntimeBar substrate workspaces", () => {
   it("names a substrate backend the host did not list instead of hiding it", () => {
     renderBar({ mode: "cli", sandbox: { mode: "substrate", backend: "gone" } });
     expect(screen.getByTitle("Runtime mode — gone")).toBeInTheDocument();
+  });
+
+  it("keeps the authored workspace when the host offers no workspace choices", () => {
+    const sandbox = { mode: "substrate", backend: "beta" };
+    const onChange = renderBar({ mode: "cli", sandbox }, { workspaces: [] });
+    fireEvent.click(screen.getByTitle("Runtime mode — beta"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Agent" }));
+    expect(onChange).toHaveBeenCalledWith({ mode: "agent", sandbox });
   });
 
   it("offers only the API and workspaces when hosted", () => {

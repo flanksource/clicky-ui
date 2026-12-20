@@ -5,11 +5,10 @@ import { Icon } from "../data/Icon";
 import { UiLayers } from "../icons";
 import { useRouter } from "../rpc/router";
 import { ConnectionStorageStatus } from "./ConnectionStorageStatus";
+import { connectionLayerDisplay } from "./connectionLayerDisplay";
 import { cn } from "../lib/utils";
 import {
   groupConnectionDashboardLanes,
-  CONNECTION_LAYER_ICONS,
-  CONNECTION_LAYER_LABELS,
   type ConnectionDashboardItem,
   type ConnectionLinkRenderer,
   type ConnectionActionsRenderer,
@@ -79,12 +78,12 @@ export function ConnectionDashboardSurface(
                 icon: <Icon icon={UiLayers} className="size-4" />,
               },
               ...layers.map((value) => {
-                const icon = CONNECTION_LAYER_ICONS[value];
+                const display = connectionLayerDisplay.get(value);
                 return {
                   value,
-                  label: CONNECTION_LAYER_LABELS[value] ?? value,
-                  ...(icon
-                    ? { icon: <Icon icon={icon} className="size-4" /> }
+                  label: display?.label ?? value,
+                  ...(display
+                    ? { icon: <Icon icon={display.icon} className="size-4" /> }
                     : {}),
                 };
               }),
