@@ -6,20 +6,18 @@ import { JsonSchemaForm } from "../components/JsonSchemaForm";
 import { ConnectionCreateDialogProvider } from "../components/form-connection-context";
 import type { FieldOption, JsonSchemaObject, LookupFetcher } from "../components/json-schema-form-types";
 import { Icon } from "../data/Icon";
-import { UiHardDrive, UiNetwork } from "../icons";
+import { UiNetwork } from "../icons";
 import { connectionSchemaFixture } from "../test/connections.test-utils";
 import { ConnectionPicker } from "./ConnectionPicker";
 import { CreateConnectionDialog } from "./CreateConnectionDialog";
 
 const API_BASE = "/api/v1";
-const disk = <Icon icon={UiHardDrive} />;
-
-/** The rows a connection lookup returns: type icon, endpoint description, trait badges and the type as the group. */
+/** The rows a connection lookup returns: the type's icon name, endpoint description, trait badges and the type as the group. */
 const FLEET: FieldOption[] = [
-  { value: "connection://pg/main", label: "main", group: "Postgres", icon: disk, description: "db.internal:5432 · app", badges: [{ label: "svc", icon: <Icon icon={UiNetwork} />, tone: "teal" }] },
-  { value: "connection://cache/sessions", label: "sessions", group: "Redis", icon: disk, description: "valkey.cache.svc:6379", badges: [{ label: "svc", icon: <Icon icon={UiNetwork} />, tone: "teal" }] },
-  { value: "connection://pg/warehouse", label: "warehouse", group: "Postgres", icon: disk, description: "warehouse.analytics:5432 · orders", badges: [{ label: "proxy", tone: "violet" }] },
-  { value: "connection://ledger", label: "ledger", group: "SQL Server", icon: disk, description: "ledger.finance:1433", badges: [{ label: "via main", tone: "indigo" }] },
+  { value: "connection://pg/main", label: "main", group: "Postgres", icon: "postgres", description: "db.internal:5432 · app", badges: [{ label: "svc", icon: <Icon icon={UiNetwork} />, tone: "teal" }] },
+  { value: "connection://cache/sessions", label: "sessions", group: "Redis", icon: "redis", description: "valkey.cache.svc:6379", badges: [{ label: "svc", icon: <Icon icon={UiNetwork} />, tone: "teal" }] },
+  { value: "connection://pg/warehouse", label: "warehouse", group: "Postgres", icon: "postgres", description: "warehouse.analytics:5432 · orders", badges: [{ label: "proxy", tone: "violet" }] },
+  { value: "connection://ledger", label: "ledger", group: "SQL Server", icon: "sqlserver", description: "ledger.finance:1433", badges: [{ label: "via main", tone: "indigo" }] },
 ];
 
 function Controlled({ options, ...props }: { options: FieldOption[] } & Partial<Parameters<typeof ConnectionPicker>[0]>) {
