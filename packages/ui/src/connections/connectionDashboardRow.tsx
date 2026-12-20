@@ -165,8 +165,8 @@ function HealthDot({
 }
 
 function LayerIcon({ layer }: { layer: string }) {
-  const name = CONNECTION_LAYER_ICONS[layer];
-  return name ? <Icon name={name} className="size-3" /> : null;
+  const icon = CONNECTION_LAYER_ICONS[layer];
+  return icon ? <Icon icon={icon} className="size-3" /> : null;
 }
 
 function EndpointLine({

@@ -19,7 +19,27 @@ export type RuntimeBarWorkspace = {
   icon?: StaticIconComponent | undefined;
   /** Runtime modes the backend serves; absent means every mode. */
   modes?: string[] | undefined;
+  /** Why the workspace cannot be picked right now; it is listed but disabled. */
+  unavailableReason?: string | undefined;
 };
+
+/** The workspace with its catalog compatibility folded into `unavailableReason`. */
+export function withCatalogAvailability(
+  workspace: RuntimeBarWorkspace,
+  available: SpecRuntimeModeOption[],
+): RuntimeBarWorkspace {
+  if (
+    workspace.unavailableReason ||
+    !workspace.modes?.length ||
+    workspace.modes.some((id) => available.some((entry) => entry.id === id))
+  ) {
+    return workspace;
+  }
+  return {
+    ...workspace,
+    unavailableReason: `${workspace.label ?? workspace.name} serves ${workspace.modes.join(", ")}, none of which the runtime catalog offers.`,
+  };
+}
 
 // The read shape of a value's `sandbox`. It is not a field of RuntimeBarValue:
 // each host's spec types its own sandbox, usually with a narrower mode union,
@@ -67,6 +87,14 @@ export function workspaceModeOption(
       (workspace.name
         ? `Run in the ${workspace.name} substrate workspace`
         : "Run in the default substrate workspace"),
+    ...(workspace.unavailableReason
+      ? {
+          availability: {
+            state: "unsupported" as const,
+            reason: workspace.unavailableReason,
+          },
+        }
+      : {}),
   };
 }
 

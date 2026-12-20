@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import type { StaticIconComponent } from "../data/Icon";
+import { UiBox, UiDatabase, UiFolder, UiGlobe, UiSparkles } from "../icons";
 import { stripTrailingSlashes } from "../lib/string";
 
 /**
@@ -100,13 +102,13 @@ export const CONNECTION_LAYER_LABELS: Record<string, string> = {
   virtual: "Virtual",
 };
 
-/** Runtime icon name per storage layer, beside its label in the layer filter and on each row. */
-export const CONNECTION_LAYER_ICONS: Record<string, string> = {
-  db: "database",
-  global: "globe",
-  app: "box",
-  cwd: "folder",
-  virtual: "sparkles",
+/** Generated icon per storage layer, beside its label in the layer filter and on each row. */
+export const CONNECTION_LAYER_ICONS: Record<string, StaticIconComponent> = {
+  db: UiDatabase,
+  global: UiGlobe,
+  app: UiBox,
+  cwd: UiFolder,
+  virtual: UiSparkles,
 };
 
 export function groupConnectionDashboardLanes(

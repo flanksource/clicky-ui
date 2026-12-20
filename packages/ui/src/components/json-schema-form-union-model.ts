@@ -48,7 +48,12 @@ export function carryOverToBranch(target: JsonSchemaProperty, value: unknown): u
   const { properties } = branchProperties(target);
   const consts = Object.entries(properties).filter(([, prop]) => prop.const !== undefined).map(([key, prop]) => [key, prop.const]);
   const kept = isPlainObject(value)
-    ? Object.entries(value).filter(([key]) => Object.hasOwn(properties, key) && properties[key]?.const === undefined)
+    ? Object.entries(value).filter(([key, item]) => {
+        const prop = Object.hasOwn(properties, key) ? properties[key] : undefined;
+        if (prop === undefined || prop.const !== undefined) return false;
+        const typed = prop.type !== undefined || prop.enum !== undefined || prop.oneOf !== undefined || prop.anyOf !== undefined;
+        return !typed || matchesUnionBranch(prop, item);
+      })
     : [];
   return { ...Object.fromEntries(consts), ...Object.fromEntries(kept) };
 }

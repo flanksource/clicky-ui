@@ -1,6 +1,8 @@
 import { useEffect, useMemo, type ReactNode } from "react";
 import { Button } from "../components/button";
 import { Combobox } from "../components/Combobox";
+import { Icon } from "../data/Icon";
+import { UiLayers } from "../icons";
 import { useRouter } from "../rpc/router";
 import { ConnectionStorageStatus } from "./ConnectionStorageStatus";
 import { cn } from "../lib/utils";
@@ -71,14 +73,21 @@ export function ConnectionDashboardSurface(
             allowCustomValue={false}
             placeholder="All layers"
             options={[
-              { value: "", label: "All layers", icon: "layers" },
-              ...layers.map((value) => ({
-                value,
-                label: CONNECTION_LAYER_LABELS[value] ?? value,
-                ...(CONNECTION_LAYER_ICONS[value]
-                  ? { icon: CONNECTION_LAYER_ICONS[value] }
-                  : {}),
-              })),
+              {
+                value: "",
+                label: "All layers",
+                icon: <Icon icon={UiLayers} className="size-4" />,
+              },
+              ...layers.map((value) => {
+                const icon = CONNECTION_LAYER_ICONS[value];
+                return {
+                  value,
+                  label: CONNECTION_LAYER_LABELS[value] ?? value,
+                  ...(icon
+                    ? { icon: <Icon icon={icon} className="size-4" /> }
+                    : {}),
+                };
+              }),
             ]}
             onChange={(value) => {
               if (value) location.searchParams.set("connection-layer", value);

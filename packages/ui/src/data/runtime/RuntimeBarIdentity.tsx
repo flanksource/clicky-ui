@@ -4,6 +4,7 @@ import { cn } from "../../lib/utils";
 import { Icon } from "../Icon";
 import type { ChatModel } from "../chat/types";
 import { runtimeFamilyBrand } from "./RuntimeBar.model";
+import { availabilityText, isUnavailable } from "./availability";
 import {
   RuntimeSegment,
   RuntimeSegmentCaption,
@@ -63,6 +64,9 @@ export function RuntimeBarIdentity({
           items={props.modes.map((mode) => ({
             label: mode.label,
             ...(mode.icon ? { icon: mode.icon } : {}),
+            ...(isUnavailable(mode.availability)
+              ? { disabled: true, title: availabilityText(mode.availability)! }
+              : {}),
             onSelect: () => props.onModeChange(mode.id),
           }))}
         >

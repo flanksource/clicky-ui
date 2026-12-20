@@ -18,6 +18,7 @@ import { authoredRuntimeSpec } from "../../../lib/runtime-profile-model";
 import {
   modelModeOf,
   withModelMode,
+  withIsolatorAvailability,
   withRecentRuntime,
   type AISpecRuntimeModel,
   type PromptRunModelMode,
@@ -117,6 +118,10 @@ function RuntimeBlock({
     reasoningEfforts = DEFAULT_REASONING_EFFORTS,
     recentRuntimes = EMPTY_RECENT_RUNTIMES,
   } = props;
+  const workspaces = withIsolatorAvailability(
+    workspacesFromSandboxCatalog(sandboxCatalog),
+    value.spec,
+  );
   return (
     <Block title="Runtime">
       <RuntimeRows
@@ -127,14 +132,16 @@ function RuntimeBlock({
         reasoningEfforts={reasoningEfforts}
         effectiveRuntime={runRuntime}
         actions={actions}
-        workspaces={workspacesFromSandboxCatalog(sandboxCatalog)}
+        workspaces={workspaces}
         hosted={hosted}
       />
       <RecentRuntimes
         runtimes={recentRuntimes}
         models={models}
         families={families}
-        onSelect={(runtime) => onChange(withRecentRuntime(value, runtime))}
+        onSelect={(runtime) =>
+          onChange(withRecentRuntime(value, runtime, workspaces))
+        }
       />
       {children}
     </Block>

@@ -15,6 +15,7 @@ import {
   HOSTED_RUNTIME_MODES,
   sandboxOf,
   withoutWorkspaceSandbox,
+  withCatalogAvailability,
   withWorkspaceSandbox,
   workspaceForSandbox,
   workspaceModeOption,
@@ -152,7 +153,9 @@ export function RuntimeBar<T extends RuntimeBarValue>({
     ...(hosted
       ? modes.filter((entry) => HOSTED_RUNTIME_MODES.includes(entry.id))
       : modes),
-    ...workspaces.map(workspaceModeOption),
+    ...workspaces.map((entry) =>
+      workspaceModeOption(withCatalogAvailability(entry, modes)),
+    ),
   ];
 
   const applyMode = (familyId: string, modeId: string) => {
@@ -165,6 +168,7 @@ export function RuntimeBar<T extends RuntimeBarValue>({
     if (backend !== undefined && !target) {
       throw new Error(`Unknown substrate workspace ${JSON.stringify(backend)}`);
     }
+    if (target?.unavailableReason) throw new Error(target.unavailableReason);
     const base = target
       ? withWorkspaceSandbox(value, target.name)
       : workspace
@@ -173,8 +177,12 @@ export function RuntimeBar<T extends RuntimeBarValue>({
     const runtimeMode = target
       ? workspaceRuntimeMode(target, mode.id, modes)
       : modeId;
+    // Keep inheriting only when the stored mode already is the displayed one;
+    // a catalog fallback must be written so the pair the workspace serves is saved.
     const next =
-      target && runtimeMode === mode.id
+      target &&
+      runtimeMode === mode.id &&
+      (specMode === undefined || specMode === mode.id)
         ? base
         : withRuntimeMode({
             value: base,

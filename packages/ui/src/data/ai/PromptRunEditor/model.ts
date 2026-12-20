@@ -1,4 +1,11 @@
+import {
+  sandboxOf,
+  withoutWorkspaceSandbox,
+  workspaceForSandbox,
+  type RuntimeBarWorkspace,
+} from "../../runtime/RuntimeBar.workspace";
 import type { AISpecRuntimeValue } from "../SpecRuntimeEditor.model";
+import { workspaceIsolates } from "../SpecRuntimeEditor/update";
 
 export type AIPromptRunSpec = AISpecRuntimeValue & {
   messages?: unknown[];
@@ -117,13 +124,41 @@ export function withSingleRuntime(
 export function withRecentRuntime(
   value: AIPromptRunValue,
   runtime: AISpecRuntimeModel,
+  workspaces: RuntimeBarWorkspace[] = [],
 ): AIPromptRunValue {
-  return withRuntimeRows(
+  const single = modelModeOf(value) === "single";
+  const next = withRuntimeRows(
     value,
-    modelModeOf(value) === "single"
-      ? [runtime]
-      : [...runtimeRows(value), runtime],
+    single ? [runtime] : [...runtimeRows(value), runtime],
   );
+  // The spec-wide workspace must still serve the mode the single run now uses;
+  // otherwise the pair is invalid, so the workspace is dropped with the old mode.
+  const workspace = workspaceForSandbox(workspaces, sandboxOf(next.spec ?? {}));
+  const mode = next.spec?.mode;
+  if (
+    single &&
+    workspace?.modes?.length &&
+    mode &&
+    !workspace.modes.includes(mode) &&
+    next.spec
+  ) {
+    return { ...next, spec: withoutWorkspaceSandbox(next.spec) };
+  }
+  return next;
+}
+
+/** Workspaces the spec's checkout or worktree already isolates are listed but disabled. */
+export function withIsolatorAvailability(
+  workspaces: RuntimeBarWorkspace[],
+  spec: AIPromptRunSpec | undefined,
+): RuntimeBarWorkspace[] {
+  if (!spec || !workspaceIsolates(spec)) return workspaces;
+  return workspaces.map((workspace) => ({
+    ...workspace,
+    unavailableReason:
+      workspace.unavailableReason ??
+      `${workspace.label ?? workspace.name} materializes its own working tree, so it cannot be combined with the checkout or worktree set in Workspace. Register exactly one isolator.`,
+  }));
 }
 
 export const RECENT_RUNTIME_LIMIT = 5;
