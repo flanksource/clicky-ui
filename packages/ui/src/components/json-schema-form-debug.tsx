@@ -13,14 +13,18 @@ export type { FieldDebugInfo };
 // withFieldDebug decorates a field's label/value nodes: the badge beside the
 // label (or atop the value when the field has no label), and the value marked
 // `data-debug-field` / `data-debug-hidden` and dimmed when the form would hide it.
-export function withFieldDebug(nodes: { label: ReactNode; value: ReactNode }, info: FieldDebugInfo): { label: ReactNode; value: ReactNode } {
+export function withFieldDebug(nodes: { label: ReactNode; value: ReactNode }, info: FieldDebugInfo & { inheritColumns: boolean }): { label: ReactNode; value: ReactNode } {
   const hidden = info.hiddenReason !== undefined;
   const badge = <FieldDebugBadge {...info} />;
   const value = (
     <div
       data-debug-field={info.fieldKey}
       {...(hidden ? { "data-debug-hidden": info.hiddenReason } : {})}
-      className={cn("min-w-0", hidden && "rounded-md opacity-60 outline-dashed outline-1 outline-offset-2 outline-muted-foreground/60")}
+      className={cn(
+        "min-w-0",
+        info.inheritColumns && "col-span-full grid grid-cols-subgrid",
+        hidden && "rounded-md opacity-60 outline-dashed outline-1 outline-offset-2 outline-muted-foreground/60",
+      )}
     >
       {nodes.label === null ? badge : null}
       {nodes.value}

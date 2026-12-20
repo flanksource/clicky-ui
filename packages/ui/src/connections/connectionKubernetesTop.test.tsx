@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { JsonSchemaForm } from "../components/JsonSchemaForm";
 import type { JsonSchemaObject } from "../components/json-schema-form-types";
@@ -33,9 +33,11 @@ const follows = (before: Element, after: Element) =>
 function renderConnectionForm({
   extensionSchema,
   kubernetes,
+  inline = false,
 }: {
   extensionSchema: JsonSchemaObject;
   kubernetes?: "form" | "external";
+  inline?: boolean;
 }) {
   const requested: string[] = [];
   const fetcher = (async (url: string) => {
@@ -58,13 +60,30 @@ function renderConnectionForm({
       onRootChange={() => {}}
       pre={extensions.pre}
       post={extensions.post}
-      showPreferencesMenu={false}
+      inline={inline}
+      showPreferencesMenu={inline}
+      preferencesStorageKey="connection-placement"
     />,
   );
   return requested;
 }
 
 describe("connection kubernetes selection placement", () => {
+  it("keeps Kubernetes outside the name row and renders each inline field once in debug mode", () => {
+    renderConnectionForm({ extensionSchema: connectionSchema, inline: true });
+    const name = screen.getByRole("textbox", { name: "Name" });
+    const namespace = screen.getByRole("combobox", { name: "Namespace" });
+    const group = screen.getByRole("group", { name: "Kubernetes" });
+    expect(group.closest(".grid-cols-subgrid")).toBeNull();
+    expect(name.closest(".grid-cols-subgrid")).not.toBe(namespace.closest(".grid-cols-subgrid"));
+    fireEvent.click(screen.getByRole("button", { name: "Form display options" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Show hidden fields/ }));
+    expect(screen.getAllByText("Namespace")).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "Default index" }).closest('[data-debug-field="properties"]'))
+      .toHaveClass("grid-cols-subgrid");
+    expect(screen.getAllByRole("combobox", { name: "Kubecontext" })).toHaveLength(1);
+  });
+
   it("puts the kubeconfig file and a kubecontext dropdown above the name, once, and loads the contexts", async () => {
     const requested = renderConnectionForm({ extensionSchema: connectionSchema });
 

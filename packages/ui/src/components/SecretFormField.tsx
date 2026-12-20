@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EndpointSelector } from "./EndpointSelector";
+import { SecretFieldLabelContext } from "./form-layout-context";
 import {
   parseEndpointValue,
   serializeEndpointValue,
@@ -172,15 +173,18 @@ export function SecretFormField({
   }
 
   return (
-    <SecretKeySelector
-      value={secretValue}
-      onChange={changeSecret}
-      loadResources={loadResources}
-      loadKeyPreview={loadKeyPreview}
-      {...(loadHelmValues ? { loadHelmValues } : {})}
-      loadServiceAccounts={loadServiceAccounts}
-      onePassword={onePassword}
-      {...(secretSources ? { sources: secretSources } : {})}
-    />
+    <SecretFieldLabelContext.Provider value={field.label}>
+      <SecretKeySelector
+        value={secretValue}
+        maskLiteral={field.schema.format === "password"}
+        onChange={changeSecret}
+        loadResources={loadResources}
+        loadKeyPreview={loadKeyPreview}
+        {...(loadHelmValues ? { loadHelmValues } : {})}
+        loadServiceAccounts={loadServiceAccounts}
+        onePassword={onePassword}
+        {...(secretSources ? { sources: secretSources } : {})}
+      />
+    </SecretFieldLabelContext.Provider>
   );
 }

@@ -1,4 +1,5 @@
-import { createElement, useEffect, useMemo, useState } from "react";
+import { createElement, useContext, useEffect, useMemo, useState } from "react";
+import { SecretFieldLabelContext } from "./form-layout-context";
 import {
   K8SSecret,
   K8SConfigmap,
@@ -82,6 +83,7 @@ export type SecretKeySelectorProps = {
    * given.
    */
   allowLiteral?: boolean | undefined;
+  maskLiteral?: boolean;
   /**
    * When true, a chosen name absent from the loaded resources, or a key absent
    * from the chosen keyed resource's keys, is flagged invalid (once the load
@@ -109,9 +111,11 @@ export function SecretKeySelector({
   onePassword,
   sources,
   allowLiteral = true,
+  maskLiteral = false,
   strict = false,
   className,
 }: SecretKeySelectorProps) {
+  const literalLabel = useContext(SecretFieldLabelContext);
   const selectedSource = value?.kind;
   const sourceList = useMemo<SecretValueSource[]>(() => {
     const choices: SecretValueSource[] =
@@ -316,9 +320,10 @@ export function SecretKeySelector({
         {isLiteral ? (
           <TextField
             value={literalValue}
+            masked={maskLiteral}
             onChange={setLiteral}
             placeholder="Static value…"
-            ariaLabel="Static value"
+            ariaLabel={literalLabel}
           />
         ) : isOnePassword ? (
           onePassword ? (
@@ -402,11 +407,13 @@ export function SecretKeySelector({
 }
 
 function TextField({
+  masked = false,
   value,
   onChange,
   placeholder,
   ariaLabel,
 }: {
+  masked?: boolean;
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
@@ -415,7 +422,8 @@ function TextField({
   return (
     <div className={VALUE_FIELD} data-slot="secret-value-fields">
       <input
-        type="text"
+        type={masked ? "password" : "text"}
+        autoComplete={masked ? "new-password" : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}

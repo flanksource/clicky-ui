@@ -59,6 +59,20 @@ function Form() {
 }
 
 describe("createSecretFormExtensions", () => {
+  it("masks literal credentials marked with the password format", () => {
+    const extensions = createSecretFormExtensions({ loaders, secretSources: ["value"] });
+    const credentials: JsonSchemaObject = {
+      type: "object",
+      properties: {
+        username: { type: "string", title: "SMTP username", "x-clicky-component": "k8s-secret-selector" },
+        password: { type: "string", title: "Password or access token", format: "password", "x-clicky-component": "k8s-secret-selector" },
+      },
+    };
+    render(<JsonSchemaForm schema={credentials} value={{ password: "example" }} onChange={() => {}} post={extensions.post} />);
+    expect(screen.getByLabelText("SMTP username")).toHaveAttribute("type", "text");
+    expect(screen.getByLabelText("Password or access token")).toHaveAttribute("type", "password");
+  });
+
   it("leaves read-only credential controls without editable source selectors", () => {
     const extensions = createSecretFormExtensions({ loaders });
     render(<JsonSchemaForm schema={schema} value={{ password: "secret://credentials/password" }} readOnly post={extensions.post} />);
@@ -66,7 +80,7 @@ describe("createSecretFormExtensions", () => {
   });
 
   it.each([
-    ["Value", "textbox", "Static value", undefined],
+    ["Value", "textbox", "password", undefined],
     ["ConfigMap", "placeholder", "Select configmap…", "configmap-resource"],
     ["Helm", "placeholder", "Select helm…", "helm-resource"],
     ["Service Account", "placeholder", "Service account…", "reader"],

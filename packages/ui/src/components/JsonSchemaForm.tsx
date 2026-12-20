@@ -277,7 +277,7 @@ function JsonSchemaFormBody(props: FormBodyProps) {
     <FormLookupProvider handlers={extensions.lookups} {...(lookupFetcher ? { fetcher: lookupFetcher } : {})}>
       <FormConnectionContext.Provider value={connectionApiBase}>
         <FormLayoutEnginesContext.Provider value={extensions.layouts}>
-          <div data-json-schema-form className={cn("relative flex flex-col", fieldInnerGapClass[effectiveSize])}>
+          <div data-json-schema-form className={cn("@container/jsf relative flex min-w-0 flex-col", fieldInnerGapClass[effectiveSize])}>
             {showPreferencesMenu && !inPickerPhase && (
               <PreferencesMenu
                 size={effectiveSize}

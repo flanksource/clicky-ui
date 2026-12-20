@@ -355,7 +355,7 @@ export function PropertiesFieldRow({
         showDensityMenu={false}
         density="comfortable"
         className="rounded-none border-0 border-b"
-        rowClassName={cn("items-center", propertyRowClass[ctx.size])}
+        rowClassName={cn("items-center @max-md/jsf:gap-y-1 @max-md/jsf:[&>*]:col-span-full", propertyRowClass[ctx.size])}
         gridTemplateColumns={`minmax(0, ${ctx.layout.labelMaxWidth ?? "12rem"}) minmax(0, ${ctx.layout.valueMaxWidth ?? "1fr"})`}
         items={[
           {

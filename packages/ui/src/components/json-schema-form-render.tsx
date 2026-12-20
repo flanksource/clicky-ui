@@ -29,7 +29,7 @@ import { CustomControl } from "./json-schema-form-custom-control";
 import { isBuiltInFormLayout, rowLayoutEngine, type BuiltFieldRow, type LayoutEngine } from "./json-schema-form-extension-api";
 import { appendInstancePath, errorsAtInstancePath } from "./json-schema-form-errors";
 import type { JsonSchemaFormError } from "./json-schema-form-error-types";
-import { applyPostExtensions } from "./json-schema-form-extensions";
+import { applyPostExtensions, rootRows } from "./json-schema-form-extensions";
 import { isFlatTagList, resolveControl, schemaRendersAsObject } from "./json-schema-form-resolve";
 import { effectiveProperties } from "./json-schema-form-conditionals";
 import { applyChangeEffects, applyListenerState } from "./json-schema-form-listeners";
@@ -339,7 +339,10 @@ function buildField(
   }
   if (ctx.debug && field.kind !== "display") {
     const source = field.kind === "custom" ? ctx.extensions.formats.get(field.format ?? "")?.extension : undefined;
-    ({ label, value } = withFieldDebug({ label, value }, { fieldKey: args.key, instancePath, field, prop: args.prop, hiddenReason, ...(source ? { source } : {}) }));
+    const inheritColumns = field.kind === "object" && (valueCtx.layout.mode === "inline" || valueCtx.layout.mode === "properties");
+    ({ label, value } = withFieldDebug({ label, value }, {
+      fieldKey: args.key, instancePath, field, prop: args.prop, hiddenReason, inheritColumns, ...(source ? { source } : {}),
+    }));
   }
   return { field, fieldId, label, value, headerClear, messages, help, engine };
 }
@@ -414,6 +417,7 @@ export function renderFieldRow(
   if (rendersAsSection(field, ctx.layout.mode)) {
     return (
       <ObjectSection
+        inline={ctx.layout.mode === "inline" && field.kind === "object" && field.layout !== "stack"}
         heading={
           opts?.labelOverride === undefined ? built.label : opts.labelOverride === "" ? null : (
             <Heading field={field} label={opts.labelOverride} size={ctx.size} helpDisplay={built.help} />
@@ -503,7 +507,8 @@ export function renderObjectFields(
     ...(ctx.expressionEvaluator ? { evaluate: ctx.expressionEvaluator } : {}),
   };
   const { properties, required } = applyListenerState(schema, value, listenerOptions);
-  const hidden = new Set(opts?.hiddenKeys ?? []);
+  const { header, pair, relocated } = rootRows(ctx);
+  const hidden = new Set([...(opts?.hiddenKeys ?? []), ...(relocated ?? [])]);
   // A nested object's `x-clicky-hoist` fields render in this grid instead of
   // its section; at depth > 0 this object's own hoisted fields belong to the parent.
   const hoisted = hoistNestedFields({
@@ -561,8 +566,21 @@ export function renderObjectFields(
   const exclusiveSet = new Set(exclusive);
   const exclusiveAt = exclusiveSet.size > 1 ? entries.find(([key]) => exclusiveSet.has(key))?.[0] : undefined;
   const isRevealed = (key: string) => ctx.revealedLists.paths.has(appendInstancePath(ctx.instancePath, key));
+  const visiblePair = pair?.every(name => !hidden.has(name) && entries.some(([id]) => id === name)) ? pair : undefined;
   const rows = entries.flatMap(([key, prop]): ReactNode[] => {
     if (hidden.has(key)) return [];
+    if (visiblePair?.includes(key)) {
+      if (key !== visiblePair[0]) return [];
+      return [
+        <div key={key} className="col-span-full grid min-w-0 grid-cols-1 gap-2 @md/jsf:grid-cols-2">
+          {visiblePair.map(name => (
+            <div key={name} className="min-w-0">
+              {renderFieldRow(fieldArgs(name, properties[name]!), rowCtx(name, properties[name]!))}
+            </div>
+          ))}
+        </div>,
+      ];
+    }
     if (exclusive && exclusiveAt !== undefined && exclusiveSet.has(key)) {
       if (key !== exclusiveAt) return [];
       // The keys' one row sits where the first of them is ordered, as the chosen key's control.
@@ -635,6 +653,7 @@ export function renderObjectFields(
       else rows.push(menu);
     }
   }
+  if (header) rows.unshift(<div key="form-header" className="col-span-full min-w-0">{header}</div>);
   return rows;
 }
 
