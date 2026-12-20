@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useLatest } from "../../hooks/use-latest";
 import {
   useEventSourceFactory,
@@ -172,9 +172,13 @@ export function openRemoteSession(
     feed,
     eventSourceFactory,
     onChange,
+    initial,
   }: RemoteSessionOptions & {
     eventSourceFactory: EventSourceFactory;
     onChange: (state: RemoteSessionState, transition?: "clear") => void;
+    /** The transcript a previous handle for the same `src` already held; the
+     *  first read merges into it instead of starting from nothing. */
+    initial?: RemoteSessionState | undefined;
   },
 ): RemoteSessionHandle {
   let url = sessionUrl(src, { follow: 1 });
@@ -185,10 +189,11 @@ export function openRemoteSession(
   let closed = false;
   let source: EventSourceLike | undefined;
   let unsubscribeFeed: (() => void) | undefined;
-  let state: RemoteSessionState = { loading: true };
+  let state: RemoteSessionState = initial ?? { loading: true };
   let revision: number | undefined;
   let facets: string | undefined;
   let checkpoint: string | null = null;
+  let resetWithoutData = false;
   let seq = 0;
   let stateSeq = 0;
   let generation = 0;
@@ -401,6 +406,13 @@ export function openRemoteSession(
           return;
         }
         if (isRecord(frame) && frame.code === "session_stream_reset") {
+          // The reload hands back a fresh cursor; one that resets again before
+          // any data is unusable, and reloading would only loop.
+          if (resetWithoutData) {
+            fail(`Session stream ${url} reset again right after a reload: ${reported}`);
+            return;
+          }
+          resetWithoutData = true;
           stopFollowing();
           historyGeneration++;
           olderPage = undefined;
@@ -426,10 +438,12 @@ export function openRemoteSession(
     };
     es.addEventListener("entry", (event) => {
       received = true;
+      resetWithoutData = false;
       onEntry(event);
     });
     es.addEventListener("state", (event) => {
       received = true;
+      resetWithoutData = false;
       onState(event);
     });
     es.addEventListener("error", onError);
@@ -487,8 +501,17 @@ export function useRemoteSession(
   // its identity — restarts the session.
   const feedRef = useLatest(feed);
   const hasFeed = feed !== undefined;
+  // A follow or page-size change reopens the same src: it starts from the
+  // transcript already on screen rather than blanking it back to loading.
+  const held = useRef<{ src: string; state: RemoteSessionState }>(undefined);
   const store = useMemo(() => {
-    let snapshot = src === undefined ? IDLE : LOADING;
+    const seed = (): RemoteSessionState | undefined => {
+      const last = held.current;
+      if (src === undefined || last?.src !== src || !last.state.session) return undefined;
+      const { error: _error, loadingOlder: _loadingOlder, ...rest } = last.state;
+      return { ...rest, loading: false };
+    };
+    let snapshot = src === undefined ? IDLE : (seed() ?? LOADING);
     let handle: RemoteSessionHandle | undefined;
     return {
       getSnapshot: () => snapshot,
@@ -502,8 +525,10 @@ export function useRemoteSession(
           ...(pageSize === undefined ? {} : { pageSize }),
           ...(subscription && hasFeed ? { feed: subscription } : {}),
           eventSourceFactory: factoryRef.current,
+          initial: seed(),
           onChange(state) {
             snapshot = state;
+            held.current = { src, state };
             notify();
           },
         });
@@ -512,7 +537,7 @@ export function useRemoteSession(
         return () => {
           handle?.close();
           handle = undefined;
-          snapshot = LOADING;
+          snapshot = seed() ?? LOADING;
         };
       },
     };

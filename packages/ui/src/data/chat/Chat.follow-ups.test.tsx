@@ -54,15 +54,60 @@ it("only consumes proposals belonging to the accepted submission", async () => {
   await waitFor(() => expect(consumed).toHaveBeenCalledOnce());
 });
 
-it("binds polled sessions, explains blocked turns and retains proposals after queue failure", async () => {
+it("queues a message sent with request settings while a turn runs", async () => {
+  const posted: unknown[] = [];
+  const { props } = setupQueue(async () => Response.json({ status: "queued" }));
+  vi.mocked(globalThis.fetch).mockImplementation(async (url, init) => {
+    if (String(url).endsWith("/chat"))
+      return Response.json({
+        state: { status: "running", queued: [], turnId: "turn" },
+        capabilities: { steer: false },
+      });
+    if (String(url).endsWith("/message")) {
+      posted.push(JSON.parse(String(init?.body)));
+      return Response.json({ status: "queued" });
+    }
+    return Response.json({ id: "thread", messages: [] }, { headers: { "X-Captain-Chat-Delivery": "queue" } });
+  });
+  render(<Chat {...props} permissionMode="plan" budget={{ cost: 1 }} />);
+  await screen.findByRole("button", { name: "Stop" });
+  expect(screen.queryByText(/wait for the current turn/i)).not.toBeInTheDocument();
+  const textbox = screen.getByRole("textbox");
+  expect(textbox).toBeEnabled();
+  fireEvent.change(textbox, { target: { value: "Review" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(posted).toHaveLength(1));
+  expect(posted[0]).toMatchObject({ text: "Review", expectedTurnId: "turn" });
+});
+
+it("offers to interrupt the running turn for a queued message it cannot steer", async () => {
+  const interrupts: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (String(url).endsWith("/chat"))
+      return Response.json({
+        state: { status: "running", queued: [{ messageId: "m1", text: "Review" }], turnId: "turn" },
+        capabilities: { steer: false },
+      });
+    if (init?.method === "POST") {
+      interrupts.push(String(url));
+      return Response.json({});
+    }
+    return Response.json({ id: "thread", messages: [] }, { headers: { "X-Captain-Chat-Delivery": "queue" } });
+  });
+  render(<Chat models={[]} sessionsApi="/sessions" threadId="thread" />);
+  expect(await screen.findByText("Queued: Review")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Interrupt" }));
+  await waitFor(() => expect(interrupts.some((url) => url.includes("interrupt"))).toBe(true));
+});
+
+it("binds polled sessions and retains proposals after queue failure", async () => {
   const { props, hydrated, consumed } = setupQueue(
     async () => new Response("Queue unavailable", { status: 503 }),
   );
-  const { rerender } = render(<Chat {...props} permissionMode="plan" />);
+  render(<Chat {...props} />);
   await screen.findByRole("button", { name: "Stop" });
-  expect(screen.getByText(/wait for the current turn/i)).toBeVisible();
   await waitFor(() => expect(hydrated).toHaveBeenCalledTimes(2));
-  rerender(<Chat {...props} />);
   fireEvent.change(screen.getByRole("textbox"), {
     target: { value: "Review" },
   });

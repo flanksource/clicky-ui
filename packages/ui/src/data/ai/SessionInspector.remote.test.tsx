@@ -125,6 +125,25 @@ describe("SessionInspector src", () => {
     expect(screen.queryByText("first snapshot")).not.toBeInTheDocument();
   });
 
+  it("reports a cursor that resets again before any data instead of reloading in a loop", async () => {
+    const snapshot = (cursor: string) => () => new Response(JSON.stringify(remoteSession({
+      lifecycleStatus: "running", messages: [textMessage("m1", "final answer")],
+    })), { headers: { "X-Change-Cursor": cursor } });
+    stubSessionFetch({ [TAIL]: [snapshot("c1"), snapshot("c2"), snapshot("c3")] });
+    renderWithFakeStream(<SessionInspector src={SRC} />);
+    await expectText("final answer");
+    await waitFor(() => expect(lastEventSource().url).toBe(`${FOLLOW_URL}&cursor=c1`));
+    act(() => lastEventSource().emit("error", { error: "session transcript cursor expired", code: "session_stream_reset" }));
+    await waitFor(() => expect(lastEventSource().url).toBe(`${FOLLOW_URL}&cursor=c2`));
+    const second = lastEventSource();
+    act(() => second.emit("error", { error: "session transcript cursor expired", code: "session_stream_reset" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("session transcript cursor expired");
+    expect(second.closed).toBe(true);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(screen.getByText("final answer")).toBeInTheDocument();
+  });
+
   it.each(TERMINAL)("opens no event stream for a %s session", async (lifecycleStatus) => {
     stubSessionFetch({
       [TAIL]: [() => jsonResponse(remoteSession({ lifecycleStatus, messages: [textMessage("m1", "final answer")] }))],
@@ -151,6 +170,27 @@ describe("SessionInspector src", () => {
     renderWithFakeStream(<SessionInspector src="/api/captain/sessions/live" follow={false} />);
     await expectText("live answer");
     expect(FakeEventSource.instances).toHaveLength(0);
+  });
+
+  it("keeps the loaded transcript on screen while a follow change reopens the session", async () => {
+    stubSessionFetch({
+      [TAIL]: [
+        () => jsonResponse(remoteSession({ lifecycleStatus: "succeeded", messages: [textMessage("m1", "final answer")] })),
+        () => jsonResponse(remoteSession({ lifecycleStatus: "running", messages: [textMessage("m1", "final answer")] })),
+      ],
+    });
+
+    const { rerender } = renderWithFakeStream(<SessionInspector src={SRC} follow={false} />);
+    await expectText("final answer");
+
+    rerender(<SessionInspector src={SRC} follow />);
+    expect(screen.getByText("final answer")).toBeInTheDocument();
+    expect(screen.queryByText("Loading session…")).not.toBeInTheDocument();
+
+    await waitFor(() => expect(FakeEventSource.instances.map((es) => es.url)).toEqual([followAfter("m1")]));
+    act(() => lastEventSource().emit("entry", textMessage("m2", "resumed answer")));
+    await expectText("resumed answer");
+    expect(screen.getByText("final answer")).toBeInTheDocument();
   });
 
   it("merges streamed entry frames by id: a known id replaces, a new id appends", async () => {

@@ -436,7 +436,7 @@ export function SchemaActionForm({
       )}
     </div>
   );
-  return <>{renderSlots({ body, footer, value, onValueChange: setValue })}</>;
+  return <>{renderSlots({ body, footer, value, ...(view === "form" ? { onValueChange: setValue } : {}) })}</>;
 }
 
 type SubmitTarget = {

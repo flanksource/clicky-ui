@@ -6,6 +6,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  type SyntheticEvent,
 } from "react";
 import { cn } from "../../lib/utils";
 import { Button, type ButtonProps } from "../../components/button";
@@ -130,10 +131,15 @@ export function PromptInput({
   };
 
   const reason = disabled ? disabledReason : undefined;
+  const { engaged, markInside } = useComposerEngagement();
+  const collapsed = !engaged && !value && files.length === 0;
 
   return (
     <form
       onSubmit={handleSubmit}
+      onFocusCapture={markInside}
+      onPointerDownCapture={markInside}
+      data-collapsed={collapsed}
       className={cn(
         "flex flex-col gap-2 rounded-lg border border-input bg-background p-2",
         className,
@@ -180,7 +186,12 @@ export function PromptInput({
       </div>
 
       {(toolbar || enableAttachments) && (
-        <div className="flex min-w-0 items-center gap-2">
+        <div
+          className={cn(
+            "flex min-w-0 items-center gap-2",
+            collapsed && "hidden",
+          )}
+        >
           {enableAttachments && (
             <AttachmentButton
               onAdd={(p) => setFiles((f) => [...f, ...p])}
@@ -199,6 +210,34 @@ export function PromptInput({
       )}
     </form>
   );
+}
+
+// The composer stays expanded while focus or a pointer press lands inside it.
+// React events bubble through portals, so the toolbar's popover menus count as
+// inside; the document listeners run after React's root listener and collapse
+// on anything that did not pass through the form first.
+function useComposerEngagement() {
+  const [engaged, setEngaged] = useState(false);
+  const inside = useRef<Event | null>(null);
+  const markInside = useCallback((e: SyntheticEvent) => {
+    inside.current = e.nativeEvent;
+    setEngaged(true);
+  }, []);
+
+  useEffect(() => {
+    if (!engaged) return;
+    const onDocumentEvent = (e: Event) => {
+      if (e !== inside.current) setEngaged(false);
+    };
+    document.addEventListener("pointerdown", onDocumentEvent);
+    document.addEventListener("focusin", onDocumentEvent);
+    return () => {
+      document.removeEventListener("pointerdown", onDocumentEvent);
+      document.removeEventListener("focusin", onDocumentEvent);
+    };
+  }, [engaged]);
+
+  return { engaged, markInside };
 }
 
 function usePromptDraft({

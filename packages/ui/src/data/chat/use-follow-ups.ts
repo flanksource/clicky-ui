@@ -45,15 +45,6 @@ function needsHydration(previous: State | undefined, next: State) {
   );
 }
 
-// Captain's queue inherits the running turn's controls and cannot accept overrides.
-function requiresDirectSend(body: Options["body"]) {
-  return (
-    body?.permissionMode !== undefined ||
-    body?.budget !== undefined ||
-    body?.toolPolicy !== undefined
-  );
-}
-
 function followUpEndpoint(
   sessionsApi: Options["sessionsApi"],
   threadId: Options["threadId"],
@@ -209,6 +200,10 @@ function useQueueSnapshot(options: Options) {
   };
 }
 
+// While a turn runs, every message goes to Captain's queue: Captain delivers or
+// steers it, and one it cannot steer waits queued, offering to interrupt the
+// turn. The queue inherits the running turn's controls, so the request's
+// overrides apply from the next directly sent turn.
 function followUpDelivery(
   options: Options,
   { endpoint, snapshot, local }: ReturnType<typeof useQueueSnapshot>,
@@ -218,14 +213,13 @@ function followUpDelivery(
     snapshot?.state.status === "running" ||
     snapshot?.state.status === "starting";
   const queue = !!endpoint && (active || options.paused);
-  const blocked = queue && requiresDirectSend(options.body);
-  return { active, queue, blocked };
+  return { active, queue };
 }
 
 export function useFollowUps(options: Options) {
   const { threadId, sessionsApi, status, paused, body } = options;
   const state = useQueueSnapshot(options);
-  const { active, queue, blocked } = followUpDelivery(options, state);
+  const { active, queue } = followUpDelivery(options, state);
   const {
     snapshot,
     error,
@@ -264,51 +258,46 @@ export function useFollowUps(options: Options) {
       if (!response.ok) throw new Error(await response.text());
     });
   }
+  const stop = () => {
+    if (local)
+      void options.stop().catch((cause: unknown) => {
+        if (latest.current.threadId === threadId)
+          setError(cause instanceof Error ? cause : new Error(String(cause)));
+      });
+    if (sessionsApi && threadId)
+      void action(() => interruptChatSession(sessionsApi, threadId));
+  };
+  const canSteer = !paused && !!snapshot?.capabilities.steer && !!snapshot.state.turnId;
   return {
     messages: snapshot?.state.queued ?? [],
-    connected: !!endpoint && !blocked,
-    disabledReason: !blocked
-      ? undefined
-      : active
-        ? "Wait for the current turn to finish before sending with the current request settings."
-        : "Resolve approvals before sending with the current request settings.",
+    connected: !!endpoint,
     invalidateSession,
     status: active ? ("streaming" as const) : status,
     error,
     clearError: state.clearError,
-    stop: () => {
-      if (local)
-        void options.stop().catch((cause: unknown) => {
-          if (latest.current.threadId === threadId)
-            setError(cause instanceof Error ? cause : new Error(String(cause)));
-        });
-      if (sessionsApi && threadId)
-        void action(() => interruptChatSession(sessionsApi, threadId));
-    },
+    stop,
     remove: (messageId: string) => void post({ messageId, delivery: "cancel" }),
-    sendNow:
-      !paused && snapshot?.capabilities.steer && snapshot.state.turnId
-        ? (messageId: string) =>
-            void post({
-              delivery: "steer",
-              messageId,
-              expectedTurnId: snapshot.state.turnId,
-            })
-        : undefined,
+    sendNow: canSteer
+      ? (messageId: string) =>
+          void post({
+            delivery: "steer",
+            messageId,
+            expectedTurnId: snapshot!.state.turnId,
+          })
+      : undefined,
+    // A queued message the running turn cannot take waits for it to end;
+    // interrupting the turn lets Captain deliver it next.
+    interrupt: active && !canSteer ? stop : undefined,
     variant:
-      queue && !blocked
+      queue
         ? sessionSubmitVariant("running", {
-            steer:
-              !paused &&
-              !!snapshot?.capabilities.steer &&
-              !!snapshot.state.turnId,
+            steer: canSteer,
             followUp: true,
             resume: false,
             interrupt: true,
           })
         : undefined,
     submit(text: string, files: FileUIPart[]) {
-      if (blocked) return Promise.resolve(false);
       if (queue)
         return post({
           delivery: paused ? "queue" : undefined,

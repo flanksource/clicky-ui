@@ -3,6 +3,39 @@ import { describe, expect, it, vi } from "vitest";
 import { PromptInput } from "./PromptInput";
 
 describe("PromptInput", () => {
+  it("collapses to one row until focused or holding a draft", () => {
+    render(
+      <>
+        <PromptInput onSubmit={() => {}} toolbar={<button>Model</button>} />
+        <button>Outside</button>
+      </>,
+    );
+    const form = screen.getByRole("textbox").closest("form")!;
+    const toolbarRow = screen.getByRole("button", { name: "Model" }).parentElement!;
+    expect(form).toHaveAttribute("data-collapsed", "true");
+    expect(toolbarRow).toHaveClass("hidden");
+
+    act(() => screen.getByRole("textbox").focus());
+    expect(form).toHaveAttribute("data-collapsed", "false");
+    expect(toolbarRow).not.toHaveClass("hidden");
+
+    const model = screen.getByRole("button", { name: "Model" });
+    fireEvent.pointerDown(model);
+    act(() => model.focus());
+    expect(form).toHaveAttribute("data-collapsed", "false");
+
+    const outside = screen.getByRole("button", { name: "Outside" });
+    fireEvent.pointerDown(outside);
+    expect(form).toHaveAttribute("data-collapsed", "true");
+
+    act(() => screen.getByRole("textbox").focus());
+    act(() => outside.focus());
+    expect(form).toHaveAttribute("data-collapsed", "true");
+
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Hi" } });
+    expect(form).toHaveAttribute("data-collapsed", "false");
+  });
+
   it("clears a submission error when editing or reseeding the draft", () => {
     const submit = () => {
       throw new Error("Invalid request");

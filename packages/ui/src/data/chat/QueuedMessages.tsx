@@ -4,10 +4,13 @@ import type { SessionChatQueuedMessage } from "../ai/SessionChatComposer";
 export function QueuedMessages({
   messages,
   onSendNow,
+  onInterrupt,
   onRemove,
 }: {
   messages: SessionChatQueuedMessage[];
   onSendNow?: ((id: string) => void) | undefined;
+  /** Stops the running turn, for queued messages it cannot take mid-turn. */
+  onInterrupt?: (() => void) | undefined;
   onRemove?: ((id: string) => void) | undefined;
 }) {
   if (!messages.length) return null;
@@ -34,6 +37,17 @@ export function QueuedMessages({
               onClick={() => onSendNow(message.messageId)}
             >
               Send now
+            </Button>
+          )}
+          {!onSendNow && onInterrupt && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              title="The running turn cannot take this message; stop it so this message is sent next"
+              onClick={onInterrupt}
+            >
+              Interrupt
             </Button>
           )}
           {onRemove && (
