@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Combobox } from "./Combobox";
 import { SegmentedControl } from "./SegmentedControl";
 import {
-  unionBranches, matchesUnionBranch, branchLabels, branchType, seedUnionBranch,
+  unionBranches, matchesUnionBranch, branchLabels, branchType, seedUnionBranch, carryOverToBranch,
   stringListBranch, stringListTags, stringListValue,
 } from "./json-schema-form-union-model";
 import type { FieldControl, RenderContext } from "./json-schema-form-types";
@@ -50,7 +50,8 @@ function BranchControl({ field, fieldId, ctx }: { field: FieldControl; fieldId: 
     if (!target) throw new Error(`Unknown union variant ${next}`);
     if (matched >= 0) drafts.current.set(selected, field.value);
     setPreferred(next);
-    field.onChange(drafts.current.has(next) ? drafts.current.get(next) : seedUnionBranch(target));
+    if (drafts.current.has(next)) return field.onChange(drafts.current.get(next));
+    field.onChange(branchType(target) === "object" ? carryOverToBranch(target, field.value) : seedUnionBranch(target));
   };
   // Like the endpoint access-mode picker: a segmented choice above the branch
   // fields, falling back to a searchable combobox once the choice set is too

@@ -1,6 +1,7 @@
 import { isPlainObject } from "../lib/collections";
 import { effectiveProperties } from "./json-schema-form-conditionals";
 import { normalizeTone } from "./json-schema-form-tone";
+import { branchTitle, matchedUnionBranch, objectUnionBranches } from "./json-schema-form-union-model";
 import type {
   ArrayItemAction,
   ArrayItemSpec,
@@ -71,7 +72,10 @@ function itemProperties(
   itemSchema: JsonSchemaProperty | undefined,
   value: Record<string, unknown>,
 ): Record<string, JsonSchemaProperty> {
-  return itemSchema ? effectiveProperties(itemSchema as JsonSchemaObject, value).properties : {};
+  if (!itemSchema) return {};
+  // A union item summarizes against the branch it takes.
+  const branch = objectUnionBranches(itemSchema) ? matchedUnionBranch(itemSchema, value) : undefined;
+  return effectiveProperties((branch ?? itemSchema) as JsonSchemaObject, value).properties;
 }
 
 // autoGlyphKey picks the item property that can colour a row without being told:
@@ -105,6 +109,8 @@ export function itemSummaryFor({
   // Resolved against this item's own value, as the item's body is rendered,
   // so a property a matching `then`/`else` branch declares labels its chip.
   const props = itemProperties(itemSchema, obj);
+  // A union item is one of its branches: an untitled one is named by it ("lint").
+  const branch = itemSchema && objectUnionBranches(itemSchema) ? matchedUnionBranch(itemSchema, obj) : undefined;
 
   const title =
     firstNonEmpty(
@@ -114,6 +120,7 @@ export function itemSummaryFor({
       }),
     ) ??
     spec.fallback ??
+    (branch && branchTitle(branch)) ??
     `Item ${index + 1}`;
 
   const summary = (spec.summary ?? [])
@@ -125,6 +132,8 @@ export function itemSummaryFor({
     .map((part) => summaryPart(obj, part))
     .filter((s): s is string => !!s);
 
+  // A union item with no glyph property says which branch it took: its icon and title.
+  const branchGlyph = branch && !spec.glyph ? unionBranchGlyph(branch) : undefined;
   const glyphValue = spec.glyph ? text(obj[spec.glyph]) : "";
   const glyphProp = spec.glyph ? props[spec.glyph] : undefined;
   const badgeValue = spec.badge ? text(obj[spec.badge]) : "";
@@ -144,7 +153,7 @@ export function itemSummaryFor({
             ...(glyphValue ? { label: enumLabel(glyphProp, glyphValue) } : {}),
           },
         }
-      : {}),
+      : branchGlyph ? { glyph: branchGlyph } : {}),
     ...(badgeValue
       ? {
           badge: {
@@ -155,6 +164,25 @@ export function itemSummaryFor({
       : {}),
     ...(badges.length > 0 ? { badges } : {}),
     ...(spec.flag && obj[spec.flag] === true ? { flagged: true } : {}),
+  };
+}
+
+// withBranchIcon completes a host's own summary of a union item: a glyph that
+// names no icon takes the matched branch's x-icon, so the host decides tone and
+// label while the schema stays the one place a kind's icon is declared.
+export function withBranchIcon(summary: ArrayItemSummary, itemSchema: JsonSchemaProperty, item: unknown): ArrayItemSummary {
+  if (summary.glyph?.icon || !objectUnionBranches(itemSchema)) return summary;
+  const icon = unionBranchGlyph(matchedUnionBranch(itemSchema, isPlainObject(item) ? item : {}) ?? {}).icon;
+  return icon ? { ...summary, glyph: { tone: "neutral", ...summary.glyph, icon } } : summary;
+}
+
+function unionBranchGlyph(branch: JsonSchemaProperty): NonNullable<ArrayItemSummary["glyph"]> {
+  const icon = branch["x-icon"];
+  const label = branchTitle(branch);
+  return {
+    ...(typeof icon === "string" && icon ? { icon } : {}),
+    tone: "neutral",
+    ...(label ? { label } : {}),
   };
 }
 

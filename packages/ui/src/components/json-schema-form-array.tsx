@@ -17,6 +17,8 @@ import { scalarItemsType } from "./json-schema-form-resolve";
 import { appendInstancePath } from "./json-schema-form-errors";
 import { itemMatchesFilter } from "./json-schema-form-filter";
 import { ObjectArrayView } from "./json-schema-form-object-array-view";
+import { AccordionArray } from "./json-schema-form-accordion-array";
+import { objectUnionBranches } from "./json-schema-form-union-model";
 import { TagsComboboxControl } from "./json-schema-form-tags-combobox";
 import {
   arrayValue,
@@ -116,6 +118,12 @@ export function ArrayControl({
         separators={TAG_SEPARATORS}
       />
     );
+  }
+  // A union of object branches (a step list over many kinds) is a list of rows
+  // whose body picks the branch: there is no shared column set for a grid, so
+  // it is the item list, stacked or inline as the form lays out.
+  if (!perItem && objectUnionBranches(field.itemSchema)) {
+    return <AccordionArray field={field} ctx={ctx} readOnly={readOnly} />;
   }
   if (hasObjectItemProperties(field.itemSchema)) {
     if (field.arrayDisplay === "cards") {

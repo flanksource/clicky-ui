@@ -19,6 +19,7 @@ import {
   emptyListLine,
   itemSummaryFor,
   resolveItemSpec,
+  withBranchIcon,
 } from "./json-schema-form-item-summary";
 import {
   arrayValue,
@@ -62,10 +63,8 @@ export function AccordionArray({
   const childCtx = accordionItemContext({ field, ctx, readOnly });
 
   function summaryFor(item: unknown, index: number) {
-    return (
-      field.itemSummary?.({ item, index }) ??
-      itemSummaryFor({ item, index, spec, itemSchema })
-    );
+    const custom = field.itemSummary?.({ item, index });
+    return custom ? withBranchIcon(custom, itemSchema, item) : itemSummaryFor({ item, index, spec, itemSchema });
   }
 
   function renderSummary({

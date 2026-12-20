@@ -1,6 +1,7 @@
 import { cn } from "../lib/utils";
 import { inputSizeClass, type FormSize } from "./json-schema-form-size";
 import { effectiveProperties } from "./json-schema-form-conditionals";
+import { objectUnionBranches } from "./json-schema-form-union-model";
 import type {
   FieldControl,
   FieldOption,
@@ -340,6 +341,9 @@ export function arrayValue(field: FieldControl, next: unknown[]): unknown[] | un
 // object field, honouring an explicit default.
 export function seedFromSchema(schema: JsonSchemaProperty): unknown {
   if (schema.default !== undefined) return schema.default;
+  // A union of object branches starts empty; the branch that needs no
+  // discriminator takes it, and the row's picker chooses another.
+  if (objectUnionBranches(schema)) return {};
   const type = Array.isArray(schema.type) ? schema.type[0] : schema.type;
   if (type === "array") return [];
   if (type === "object") return {};
