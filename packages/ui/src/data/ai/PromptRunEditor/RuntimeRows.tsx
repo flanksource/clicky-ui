@@ -1,4 +1,6 @@
 import { Button } from "../../../components/button";
+import { useArrayRows } from "../../../components/json-schema-form-array-rows";
+import { setIndex } from "../../../lib/collections";
 import { useContainerWiderThan } from "../../../hooks/use-container-width";
 import { UiAdd, UiTrash } from "../../../icons";
 import { Icon } from "../../Icon";
@@ -54,6 +56,7 @@ export function RuntimeRows({
   hosted?: boolean | undefined;
 }) {
   const { ref, wider } = useContainerWiderThan(RUNTIME_ACTIONS_INLINE_MIN_PX);
+  const { rows: keyed, rememberRows } = useArrayRows(value.runtimes);
   const shared = {
     models,
     families,
@@ -108,9 +111,14 @@ export function RuntimeRows({
   };
   return (
     <div ref={ref} className="grid grid-cols-1 gap-density-2">
-      {rows.map((runtime, index) => (
+      {rows.map((runtime, index) => {
+        const key = keyed[index]?.key;
+        if (key === undefined) {
+          throw new Error(`Runtime row ${index + 1} has no stable key`);
+        }
+        return (
         <div
-          key={index}
+          key={key}
           role="group"
           aria-label={`Runtime ${index + 1}`}
           className="flex min-w-0 items-center gap-density-2"
@@ -118,7 +126,8 @@ export function RuntimeRows({
           <RuntimeBar
             {...shared}
             value={runtime}
-            onChange={(next) =>
+            onChange={(next) => {
+              rememberRows(setIndex(keyed, index, { item: next, key }));
               onChange(
                 withRuntimeRows(
                   value,
@@ -126,8 +135,8 @@ export function RuntimeRows({
                     itemIndex === index ? next : item,
                   ),
                 ),
-              )
-            }
+              );
+            }}
             ariaLabel={`Runtime ${index + 1} controls`}
           />
           {rows.length > 2 && (
@@ -148,7 +157,8 @@ export function RuntimeRows({
             </Button>
           )}
         </div>
-      ))}
+        );
+      })}
       {/* Spec-level, so it sits beside the rows rather than repeating in each. */}
       <RuntimeBarActions {...sharedActions} inline={wider} standalone />
       <Button
