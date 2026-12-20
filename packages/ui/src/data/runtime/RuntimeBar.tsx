@@ -11,6 +11,17 @@ import {
   runtimeModes,
   withRuntimeMode,
 } from "./RuntimeBar.selection";
+import {
+  HOSTED_RUNTIME_MODES,
+  sandboxOf,
+  withoutWorkspaceSandbox,
+  withWorkspaceSandbox,
+  workspaceForSandbox,
+  workspaceModeOption,
+  workspaceNameForModeId,
+  workspaceRuntimeMode,
+  type RuntimeBarWorkspace,
+} from "./RuntimeBar.workspace";
 import { isSelectableModel } from "./availability";
 import {
   effortOptionsForModel,
@@ -36,6 +47,10 @@ export type RuntimeBarProps<T extends RuntimeBarValue = RuntimeBarValue> = {
   /** Model catalog grouped by family and filtered by the selected mode. */
   models?: ChatModel[] | undefined;
   families?: SpecRuntimeFamily[] | undefined;
+  /** Substrate backends offered after the catalog modes. */
+  workspaces?: RuntimeBarWorkspace[] | undefined;
+  /** Offers only API modes and workspaces, as a hosted server runs nothing locally. */
+  hosted?: boolean | undefined;
   /** Resolved mode shown when the editable value inherits it from another layer. */
   effectiveMode?: string | undefined;
   /** Resolved model used to identify the inherited provider family without persisting it. */
@@ -66,6 +81,8 @@ export function RuntimeBar<T extends RuntimeBarValue>({
   onChange,
   models = [],
   families = SPEC_RUNTIME_FAMILIES,
+  workspaces = [],
+  hosted = false,
   effectiveMode,
   effectiveModel,
   reasoningEfforts = DEFAULT_REASONING_EFFORTS,
@@ -130,15 +147,42 @@ export function RuntimeBar<T extends RuntimeBarValue>({
           isSelectableModel,
         )?.label ?? effectiveModel);
 
+  const workspace = workspaceForSandbox(workspaces, sandboxOf(value));
+  const menuModes = [
+    ...(hosted
+      ? modes.filter((entry) => HOSTED_RUNTIME_MODES.includes(entry.id))
+      : modes),
+    ...workspaces.map(workspaceModeOption),
+  ];
+
   const applyMode = (familyId: string, modeId: string) => {
     setPreference({ model: effectiveModel, family: familyId });
-    const next = withRuntimeMode({
-      value,
-      models,
-      families,
-      mode: modeId,
-      reasoningEfforts,
-    });
+    const backend = workspaceNameForModeId(modeId);
+    const target =
+      backend === undefined
+        ? undefined
+        : workspaces.find((entry) => entry.name === backend);
+    if (backend !== undefined && !target) {
+      throw new Error(`Unknown substrate workspace ${JSON.stringify(backend)}`);
+    }
+    const base = target
+      ? withWorkspaceSandbox(value, target.name)
+      : workspace
+        ? withoutWorkspaceSandbox(value)
+        : value;
+    const runtimeMode = target
+      ? workspaceRuntimeMode(target, mode.id, modes)
+      : modeId;
+    const next =
+      target && runtimeMode === mode.id
+        ? base
+        : withRuntimeMode({
+            value: base,
+            models,
+            families,
+            mode: runtimeMode,
+            reasoningEfforts,
+          });
     if (next !== value) onChange(next);
   };
 
@@ -201,8 +245,8 @@ export function RuntimeBar<T extends RuntimeBarValue>({
       actions={{ ...actions, fields }}
       identity={{
         family,
-        mode,
-        modes,
+        mode: workspace ? workspaceModeOption(workspace) : mode,
+        modes: menuModes,
         groups,
         selectedModel: resolvedModel,
         model: value.model,

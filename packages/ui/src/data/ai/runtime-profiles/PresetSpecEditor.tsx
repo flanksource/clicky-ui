@@ -38,6 +38,7 @@ export function PresetSpecEditor({
           onChange={(spec) => onChange(projectRuntimePresetSpec(spec))}
           families={families}
           variant="preset"
+          sandboxCatalog={sandboxCatalog}
         />
       }
     />

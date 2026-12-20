@@ -89,21 +89,26 @@ export function withModelMode(
 }
 
 export type AISingleRuntime = AISpecRuntimeModel &
-  Pick<AISpecRuntimeValue, "budget">;
+  Pick<AISpecRuntimeValue, "budget" | "sandbox">;
 
+// The single bar also owns the spec's limits and the substrate workspace it
+// picks, so both travel with its runtime and land back on the spec.
 export function singleRuntimeOf(value: AIPromptRunValue): AISingleRuntime {
   const runtime: AISingleRuntime = { ...runtimeRows(value)[0] };
   if (value.spec?.budget) runtime.budget = value.spec.budget;
+  if (value.spec?.sandbox) runtime.sandbox = value.spec.sandbox;
   return runtime;
 }
 
 export function withSingleRuntime(
   value: AIPromptRunValue,
-  { budget, ...runtime }: AISingleRuntime,
+  { budget, sandbox, ...runtime }: AISingleRuntime,
 ): AIPromptRunValue {
   const spec = { ...value.spec };
   if (budget) spec.budget = budget;
   else delete spec.budget;
+  if (sandbox) spec.sandbox = sandbox;
+  else delete spec.sandbox;
   return withRuntimeRows({ ...value, spec }, [runtime]);
 }
 

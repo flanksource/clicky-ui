@@ -10,6 +10,7 @@ import {
   RuntimeBarActions,
   type RuntimeBarActionsProps,
 } from "../../runtime/RuntimeBarActions";
+import type { RuntimeBarWorkspace } from "../../runtime/RuntimeBar.workspace";
 import type { SpecRuntimeFamily } from "../../runtime/runtime-mode";
 import type { AISpecRuntimeSpec } from "../SpecRuntimeEditor.model";
 import {
@@ -37,6 +38,8 @@ export function RuntimeRows({
   reasoningEfforts,
   effectiveRuntime,
   actions,
+  workspaces,
+  hosted = false,
 }: {
   value: AIPromptRunValue;
   onChange: (value: AIPromptRunValue) => void;
@@ -46,6 +49,9 @@ export function RuntimeRows({
   effectiveRuntime: Pick<AISpecRuntimeSpec, "model" | "mode">;
   /** Spec-level run settings; rendered once regardless of the row count. */
   actions?: RuntimeBarActionsProps | undefined;
+  /** Substrate workspaces; only the single bar offers them, as sandbox is spec-wide. */
+  workspaces: RuntimeBarWorkspace[];
+  hosted?: boolean | undefined;
 }) {
   const { ref, wider } = useContainerWiderThan(RUNTIME_ACTIONS_INLINE_MIN_PX);
   const shared = {
@@ -54,6 +60,7 @@ export function RuntimeRows({
     reasoningEfforts,
     effectiveModel: effectiveRuntime.model,
     effectiveMode: effectiveRuntime.mode,
+    hosted,
   };
 
   if (modelModeOf(value) === "single") {
@@ -66,6 +73,7 @@ export function RuntimeRows({
       >
         <RuntimeBar
           {...shared}
+          workspaces={workspaces}
           value={singleRuntimeOf(value)}
           onChange={(next) => onChange(withSingleRuntime(value, next))}
           showTimeout

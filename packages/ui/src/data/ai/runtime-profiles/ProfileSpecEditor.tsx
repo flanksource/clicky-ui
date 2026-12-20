@@ -75,6 +75,7 @@ export function ProfileSpecEditor({
             families={families}
             effectiveMode={effectiveMode}
             effectiveModel={effectiveModel}
+            sandboxCatalog={sandboxCatalog}
           />
         }
       />

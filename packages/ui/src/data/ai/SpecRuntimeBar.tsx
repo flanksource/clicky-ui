@@ -17,7 +17,11 @@ import type {
   AISpecRuntimeCommit,
   AISpecRuntimeValue,
 } from "./SpecRuntimeEditor.model";
-import type { SpecSectionId } from "./SpecRuntimeEditor/types";
+import { workspacesFromSandboxCatalog } from "./sandbox-workspaces";
+import type {
+  SpecRuntimeSandboxCatalog,
+  SpecSectionId,
+} from "./SpecRuntimeEditor/types";
 
 export type SpecRuntimeBarProps = Pick<
   RuntimeBarProps<AISpecRuntimeValue>,
@@ -37,6 +41,10 @@ export type SpecRuntimeBarProps = Pick<
   inheritedCommits?: AISpecRuntimeCommit[] | undefined;
   /** Host settings appended after the spec's own fields, e.g. run presets. */
   fields?: RuntimeBarAction[] | undefined;
+  /** Its substrate backends are offered as workspaces in the mode menu. */
+  sandboxCatalog?: SpecRuntimeSandboxCatalog | undefined;
+  /** Offers only API modes and workspaces. */
+  hosted?: boolean | undefined;
 };
 
 export function SpecRuntimeBar({
@@ -54,6 +62,8 @@ export function SpecRuntimeBar({
   sections,
   inheritedCommits,
   fields: hostFields = [],
+  sandboxCatalog,
+  hosted = false,
 }: SpecRuntimeBarProps) {
   const families = catalog?.length ? catalog : SPEC_RUNTIME_FAMILIES;
   const family = familyForModel(
@@ -105,6 +115,8 @@ export function SpecRuntimeBar({
         onChange={change}
         models={models}
         families={families}
+        workspaces={workspacesFromSandboxCatalog(sandboxCatalog)}
+        hosted={hosted}
         effectiveMode={effectiveMode}
         effectiveModel={effectiveModel}
         reasoningEfforts={reasoningEfforts}

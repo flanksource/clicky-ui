@@ -54,6 +54,7 @@ import {
 import { Block, PromptBlocks } from "./PromptBlocks";
 import { RecentRuntimes } from "./RecentRuntimes";
 import { RuntimeRows } from "./RuntimeRows";
+import { workspacesFromSandboxCatalog } from "../sandbox-workspaces";
 
 export type PromptRunEditorProps = {
   value: AIPromptRunValue;
@@ -68,6 +69,8 @@ export type PromptRunEditorProps = {
   fixtureSchemas?: FixtureFenceSchemas | undefined;
   /** Sandbox adapter catalog; enables the spec editor's Sandbox section. */
   sandboxCatalog?: SpecRuntimeSandboxCatalog | undefined;
+  /** Runtime bar offers only API modes and the catalog's substrate workspaces. */
+  hosted?: boolean | undefined;
   /** Host-owned sandbox creation and credential-reference adapter. */
   sandboxCreate?: SpecRuntimeSandboxCreateConfig | undefined;
   reasoningEfforts?: string[] | undefined;
@@ -152,6 +155,7 @@ export function PromptRunEditor({
   cliOptions,
   fixtureSchemas,
   sandboxCatalog,
+  hosted = false,
   sandboxCreate,
   reasoningEfforts = DEFAULT_REASONING_EFFORTS,
   recentRuntimes = [],
@@ -295,6 +299,8 @@ export function PromptRunEditor({
           reasoningEfforts={reasoningEfforts}
           effectiveRuntime={runRuntime}
           actions={barActions}
+          workspaces={workspacesFromSandboxCatalog(sandboxCatalog)}
+          hosted={hosted}
         />
         <RecentRuntimes
           runtimes={recentRuntimes}
