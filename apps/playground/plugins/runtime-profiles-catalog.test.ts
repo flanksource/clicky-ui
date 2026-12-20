@@ -5,21 +5,23 @@ import {
   loadRuntimeProfileRuntimeCatalog,
 } from "./runtime-profiles-catalog";
 
+const WHOAMI_URL = "http://captain/api/v1/whoami?models=true";
+
+const respond = (body: unknown, ok = true) => {
+  const fetch = vi.fn().mockResolvedValue({
+    ok,
+    status: ok ? 200 : 503,
+    statusText: ok ? "OK" : "Service Unavailable",
+    json: () => Promise.resolve(body),
+  });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+};
+
 describe("loadRuntimeProfileModelCatalog", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  const respond = (body: unknown, ok = true) =>
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok,
-        status: ok ? 200 : 503,
-        statusText: ok ? "OK" : "Service Unavailable",
-        json: () => Promise.resolve(body),
-      }),
-    );
-
-  it("returns Captain's model rows unchanged", async () => {
+  it("returns the models of Captain's whoami catalog unchanged", async () => {
     const models = [
       {
         id: "claude-sonnet-5-5",
@@ -29,28 +31,24 @@ describe("loadRuntimeProfileModelCatalog", () => {
         runtime: { model: "claude-sonnet-5-5", mode: "agent" },
       },
     ];
-    respond(models);
-    await expect(
-      loadRuntimeProfileModelCatalog("http://captain/api/chat/models"),
-    ).resolves.toEqual(models);
+    const fetch = respond({ defaultProvider: "anthropic", models, runtimes: [] });
+    await expect(loadRuntimeProfileModelCatalog(WHOAMI_URL)).resolves.toEqual(models);
+    expect(fetch).toHaveBeenCalledWith(WHOAMI_URL);
   });
 
   it.each([
-    [{ models: [] }, "must be an array"],
-    [[{ provider: "anthropic", label: "x" }], "model at index 0 id"],
-    [[{ id: "m", label: "x" }], 'model "m" provider'],
+    [[], "whoami catalog must be an object"],
+    [{ runtimes: [] }, "whoami catalog.models must be an array"],
+    [{ models: [{ provider: "anthropic", label: "x" }] }, "model at index 0 id"],
+    [{ models: [{ id: "m", label: "x" }] }, 'model "m" provider'],
   ])("rejects a malformed catalog %#", async (body, message) => {
     respond(body);
-    await expect(
-      loadRuntimeProfileModelCatalog("http://captain/api/chat/models"),
-    ).rejects.toThrow(message);
+    await expect(loadRuntimeProfileModelCatalog(WHOAMI_URL)).rejects.toThrow(message);
   });
 
   it("names the failed status", async () => {
     respond({}, false);
-    await expect(
-      loadRuntimeProfileModelCatalog("http://captain/api/chat/models"),
-    ).rejects.toThrow("503 Service Unavailable");
+    await expect(loadRuntimeProfileModelCatalog(WHOAMI_URL)).rejects.toThrow("503 Service Unavailable");
   });
 });
 
@@ -63,7 +61,7 @@ const schema = {
 describe("loadRuntimeProfileRuntimeCatalog", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("loads Captain capabilities and JSON schema without projecting them away", async () => {
+  it("loads the whoami catalog's capabilities and JSON schema without projecting them away", async () => {
     const runtimes = [
       {
         family: "codex",
@@ -81,17 +79,14 @@ describe("loadRuntimeProfileRuntimeCatalog", () => {
         ],
       },
     ];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(runtimes),
-      }),
-    );
+    respond({ models: [], runtimes });
 
-    await expect(
-      loadRuntimeProfileRuntimeCatalog("http://captain/api/chat/runtimes"),
-    ).resolves.toEqual(runtimes);
+    await expect(loadRuntimeProfileRuntimeCatalog(WHOAMI_URL)).resolves.toEqual(runtimes);
+  });
+
+  it("names the whoami field a catalog without runtimes lacks", async () => {
+    respond({ models: [] });
+    await expect(loadRuntimeProfileRuntimeCatalog(WHOAMI_URL)).rejects.toThrow("whoami catalog.runtimes must be an array");
   });
 
   it.each([
@@ -134,18 +129,10 @@ describe("loadRuntimeProfileRuntimeCatalog", () => {
       ],
       'runtime provider "openai" mode "agent" is missing its JSON schema',
     ],
-  ])("rejects malformed runtime catalogs", async (payload, message) => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(payload),
-      }),
-    );
+  ])("rejects malformed runtime catalogs", async (runtimes, message) => {
+    respond({ models: [], runtimes });
 
-    await expect(
-      loadRuntimeProfileRuntimeCatalog("http://captain/api/chat/runtimes"),
-    ).rejects.toThrow(message);
+    await expect(loadRuntimeProfileRuntimeCatalog(WHOAMI_URL)).rejects.toThrow(message);
   });
 });
 

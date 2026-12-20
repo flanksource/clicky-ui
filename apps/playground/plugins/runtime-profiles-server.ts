@@ -70,20 +70,20 @@ function normalizeResolution(value: unknown): ResolvedRuntimeProfile {
   return { ...value, tools } as ResolvedRuntimeProfile;
 }
 
-export function registerRuntimeProfilesMiddleware({ middlewares, logger, modelsURL, permissionsURL, resolveURL, presetsResolveURL, runtimesURL }: {
+export function registerRuntimeProfilesMiddleware({ middlewares, logger, whoamiURL, permissionsURL, resolveURL, presetsResolveURL }: {
   middlewares: MiddlewareApp;
   logger: ErrorLogger;
-  modelsURL: string;
+  /** Captain's `GET /api/v1/whoami?models=true`: the model and runtime catalogs. */
+  whoamiURL: string;
   permissionsURL: string;
   resolveURL: string;
   presetsResolveURL: string;
-  runtimesURL: string;
 }): void {
   let runtimesPromise:
     | ReturnType<typeof loadRuntimeProfileRuntimeCatalog>
     | undefined;
   const loadRuntimes = () => {
-    runtimesPromise ??= loadRuntimeProfileRuntimeCatalog(runtimesURL).catch(
+    runtimesPromise ??= loadRuntimeProfileRuntimeCatalog(whoamiURL).catch(
       (cause) => {
         runtimesPromise = undefined;
         throw cause;
@@ -105,7 +105,7 @@ export function registerRuntimeProfilesMiddleware({ middlewares, logger, modelsU
           sendJson(response, 200, await loadRuntimes());
         } catch (error) {
           const detail = errorMessage(error);
-          const message = `Unable to load Captain runtimes from ${runtimesURL}: ${detail}`;
+          const message = `Unable to load Captain runtimes from ${whoamiURL}: ${detail}`;
           logger.error(`[runtime-profiles] ${message}`);
           sendJson(response, 502, { error: message });
         }
@@ -121,9 +121,9 @@ export function registerRuntimeProfilesMiddleware({ middlewares, logger, modelsU
           });
           return;
         }
-        sendJson(response, 200, await loadRuntimeProfileModelCatalog(modelsURL));
+        sendJson(response, 200, await loadRuntimeProfileModelCatalog(whoamiURL));
       } catch (error) {
-        const message = `Unable to load Captain models from ${modelsURL}: ${errorMessage(error)}`;
+        const message = `Unable to load Captain models from ${whoamiURL}: ${errorMessage(error)}`;
         logger.error(`[runtime-profiles] ${message}`);
         sendJson(response, 502, { error: message });
       }
@@ -197,23 +197,21 @@ export function registerRuntimeProfilesMiddleware({ middlewares, logger, modelsU
 }
 
 export function playgroundRuntimeProfiles({
-  modelsURL,
+  whoamiURL,
   permissionsURL,
   resolveURL,
   presetsResolveURL,
-  runtimesURL,
 }: {
-  modelsURL: string;
+  whoamiURL: string;
   permissionsURL: string;
   resolveURL: string;
   presetsResolveURL: string;
-  runtimesURL: string;
 }): Plugin {
   return {
     name: "playground-runtime-profiles",
     apply: "serve",
     configureServer(server) {
-      registerRuntimeProfilesMiddleware({ middlewares: server.middlewares, logger: server.config.logger, modelsURL, permissionsURL, resolveURL, presetsResolveURL, runtimesURL });
+      registerRuntimeProfilesMiddleware({ middlewares: server.middlewares, logger: server.config.logger, whoamiURL, permissionsURL, resolveURL, presetsResolveURL });
     },
   };
 }

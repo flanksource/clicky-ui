@@ -39,8 +39,12 @@ export function parseTsx(sourceText: string, fileName: string): ts.SourceFile {
   return ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 }
 
+/** Facet components that read their children's element types, so wrapping a child breaks them. */
+const STRUCTURAL_PARENTS = new Set(["DiagreDiagram"]);
+
 function facetBindings(sourceFile: ts.SourceFile) {
   const named = new Map<string, EditableComponent>();
+  const structural = new Set<string>();
   const namespaces = new Set<string>();
   for (const statement of sourceFile.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
@@ -53,10 +57,27 @@ function facetBindings(sourceFile: ts.SourceFile) {
     }
     for (const element of clause.namedBindings.elements) {
       const imported = (element.propertyName ?? element.name).text;
-      if (!element.isTypeOnly && isEditableComponent(imported)) named.set(element.name.text, imported);
+      if (element.isTypeOnly) continue;
+      if (isEditableComponent(imported)) named.set(element.name.text, imported);
+      if (STRUCTURAL_PARENTS.has(imported)) structural.add(element.name.text);
     }
   }
-  return { named, namespaces };
+  return { named, structural, namespaces };
+}
+
+/** Whether a JSX element sits, at any depth, inside a facet component that reads its children's element types. */
+export function structuralChildTest(sourceFile: ts.SourceFile): (node: ts.Node) => boolean {
+  const { structural, namespaces } = facetBindings(sourceFile);
+  const isStructural = (name: ts.JsxTagNameExpression) =>
+    ts.isIdentifier(name)
+      ? structural.has(name.text)
+      : ts.isPropertyAccessExpression(name) && ts.isIdentifier(name.expression) && namespaces.has(name.expression.text) && STRUCTURAL_PARENTS.has(name.name.text);
+  return (node) => {
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (ts.isJsxElement(parent) && parent !== node && isStructural(parent.openingElement.tagName)) return true;
+    }
+    return false;
+  };
 }
 
 /**

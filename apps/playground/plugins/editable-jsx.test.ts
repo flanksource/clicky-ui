@@ -228,6 +228,28 @@ describe("playgroundEditableSource", () => {
     expect(segment?.slice(2)).toEqual([lineIndex, original]);
   });
 
+  it("marks but never wraps nodes inside a DiagreDiagram, which reads its children's element types", () => {
+    const diagre = [
+      'import { BoxNode as Box, DiagreDiagram as Graph } from "@flanksource/facet";',
+      "export default () => (",
+      "  <Graph>{(id) => <>{[1].map(() => <Box id={id('a')} />)}</>}</Graph>",
+      ");",
+      'export const Loose = () => <Box id="b" />;',
+    ].join("\n");
+    const hash = sourceHash(diagre);
+    const out = transform(diagre, id)!;
+
+    expect(out.code).toContain(`<Box id={id('a')} data-source="flanksource/_d/diagram.tsx:3:36#0@${hash}" />)}`);
+    expect(out.code).toContain(`__playgroundEditableElement(<Box id="b" data-source="flanksource/_d/diagram.tsx:5:28#1@${hash}" />)`);
+  });
+
+  it("still marks a file whose only nodes sit inside a DiagreDiagram, without importing the boundary", () => {
+    const diagre = 'import { BoxNode, DiagreDiagram } from "@flanksource/facet";\nexport default () => <DiagreDiagram>{(id) => <BoxNode id={id("a")} />}</DiagreDiagram>;';
+    const out = transform(diagre, id)!;
+
+    expect(out.code).toBe(diagre.replace('id("a")} />', `id("a")} data-source="flanksource/_d/diagram.tsx:2:46#0@${sourceHash(diagre)}" />`));
+  });
+
   it("does not transform queries, non-tsx files, files outside pagesDir, or files without editable openings", () => {
     expect(transform(source, `${id}?raw`)).toBeNull();
     expect(transform(source, join(pagesDir, "x.ts"))).toBeNull();

@@ -152,10 +152,9 @@ export default defineConfig(({ mode }) => ({
     }),
     playgroundExports({ dir: playgroundDataDir }),
     playgroundRuntimeProfiles({
-      modelsURL: `${captainURL}/api/chat/models`,
+      whoamiURL: `${captainURL}/api/v1/whoami?models=true`,
       permissionsURL:
         `${captainURL}/api/captain/ai/permissions/catalog`,
-      runtimesURL: `${captainURL}/api/chat/runtimes`,
       resolveURL: `${captainURL}/api/chat/runtime-profiles/resolve`,
       presetsResolveURL: `${captainURL}/api/chat/runtime-presets/resolve`,
     }),
