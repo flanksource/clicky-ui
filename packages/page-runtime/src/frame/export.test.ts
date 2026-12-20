@@ -55,3 +55,21 @@ it("exports only page content and never fetches assets from agent or picker host
     agent: false, picker: false, report: true, assets: [[new URL("/report.svg", location.href).href]],
   });
 });
+
+it("inlines each URL in a multi-layer declaration in source order", async () => {
+  document.head.innerHTML = '<style>.logo { background: url(/first.png), url(/second.png), url(#local); }</style>';
+  Object.defineProperty(document, "adoptedStyleSheets", { value: [], configurable: true });
+  const fetchAsset = vi.fn(async (url: string) => new Response(
+    url.endsWith("/first.png") ? "first" : "second",
+    { headers: { "content-type": "image/png" } },
+  ));
+  vi.stubGlobal("fetch", fetchAsset);
+
+  const html = await exportHtml();
+
+  expect(fetchAsset.mock.calls.map(([url]) => url)).toEqual([
+    new URL("/first.png", location.href).href,
+    new URL("/second.png", location.href).href,
+  ]);
+  expect(html).toContain(`url("data:image/png;base64,${btoa("first")}"), url("data:image/png;base64,${btoa("second")}"), url(#local)`);
+});

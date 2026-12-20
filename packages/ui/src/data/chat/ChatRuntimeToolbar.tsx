@@ -69,8 +69,6 @@ export function ChatRuntimeToolbar({
   const showContextMeter = Boolean(threadId || selectedModel || usage);
   if (!showRuntimeBar && !showContextMeter) return null;
 
-  const ModelGlyph = providerIcon(usage?.provider);
-
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       {showRuntimeBar && (
@@ -113,48 +111,56 @@ export function ChatRuntimeToolbar({
       {showContextMeter && (
         <>
           {!showRuntimeBar && <div className="flex-1" />}
-          <div className="ml-auto flex shrink-0 items-center">
-            <ContextMeter
-              mode="gauge"
-              usedPercent={
-                usage?.freePercent !== undefined
-                  ? 100 - usage.freePercent
-                  : undefined
-              }
-              usedTokens={usage?.usedTokens}
-              windowTokens={usage?.maxTokens}
-              {...(usage?.messageCount != null
-                ? { messageCount: usage.messageCount }
-                : {})}
-              {...(usage?.cost != null ? { cost: { total: usage.cost } } : {})}
-              {...(usage?.provider ? { provider: usage.provider } : {})}
-              {...(usage?.executionMode
-                ? { executionMode: usage.executionMode }
-                : {})}
-              {...(usage?.model
-                ? { model: usage.model }
-                : usage?.modelLabel
-                  ? { model: usage.modelLabel }
-                  : {})}
-              {...(usage?.captainSessionId
-                ? { captainSessionId: usage.captainSessionId }
-                : {})}
-              {...(usage?.providerSessionId
-                ? { providerSessionId: usage.providerSessionId }
-                : {})}
-              {...(usage?.threadId ? { threadId: usage.threadId } : {})}
-              {...(usage?.turnId ? { turnId: usage.turnId } : {})}
-              {...(runtime.effort ? { effort: runtime.effort } : {})}
-              {...(ModelGlyph ? { modelIcon: ModelGlyph } : {})}
-              {...(usage?.provider
-                ? {
-                    modelIconClassName: providerIconColor(usage.provider),
-                  }
-                : {})}
-            />
-          </div>
+          <ChatContextMeter usage={usage} effort={runtime.effort} />
         </>
       )}
+    </div>
+  );
+}
+
+function ChatContextMeter({
+  usage,
+  effort,
+}: Pick<ChatRuntimeToolbarProps, "usage"> & { effort: string | undefined }) {
+  const ModelGlyph = providerIcon(usage?.provider);
+  return (
+    <div className="ml-auto flex shrink-0 items-center">
+      <ContextMeter
+        mode="gauge"
+        usedPercent={
+          usage?.freePercent !== undefined ? 100 - usage.freePercent : undefined
+        }
+        usedTokens={usage?.usedTokens}
+        windowTokens={usage?.maxTokens}
+        {...(usage?.messageCount != null
+          ? { messageCount: usage.messageCount }
+          : {})}
+        {...(usage?.cost != null ? { cost: { total: usage.cost } } : {})}
+        {...(usage?.provider ? { provider: usage.provider } : {})}
+        {...(usage?.executionMode
+          ? { executionMode: usage.executionMode }
+          : {})}
+        {...(usage?.model
+          ? { model: usage.model }
+          : usage?.modelLabel
+            ? { model: usage.modelLabel }
+            : {})}
+        {...(usage?.captainSessionId
+          ? { captainSessionId: usage.captainSessionId }
+          : {})}
+        {...(usage?.providerSessionId
+          ? { providerSessionId: usage.providerSessionId }
+          : {})}
+        {...(usage?.threadId ? { threadId: usage.threadId } : {})}
+        {...(usage?.turnId ? { turnId: usage.turnId } : {})}
+        {...(effort ? { effort: effort } : {})}
+        {...(ModelGlyph ? { modelIcon: ModelGlyph } : {})}
+        {...(usage?.provider
+          ? {
+              modelIconClassName: providerIconColor(usage.provider),
+            }
+          : {})}
+      />
     </div>
   );
 }

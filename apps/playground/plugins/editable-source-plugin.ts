@@ -40,8 +40,12 @@ export function playgroundEditableSource(options: { pagesDir: string }): Plugin 
       const structuralChild = structuralChildTest(ast);
       for (const node of targets) if (structuralChild(node)) targets.delete(node);
       if (targets.size === 0 && openings.length === 0) return null;
-      let helper = "__playgroundEditableElement";
-      while (code.includes(helper)) helper += "_";
+      const helperBase = "__playgroundEditableElement";
+      let helperLength = helperBase.length;
+      for (const [existing] of code.matchAll(/__playgroundEditableElement_*/g)) {
+        helperLength = Math.max(helperLength, existing.length + 1);
+      }
+      const helper = helperBase.padEnd(helperLength, "_");
       if (targets.size > 0) edited.prepend(`import { editableElement as ${helper} } from "@flanksource/page-runtime/editing";`);
       for (const node of targets) {
         const child = ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent);

@@ -567,9 +567,10 @@ export function renderObjectFields(
   const exclusiveAt = exclusiveSet.size > 1 ? entries.find(([key]) => exclusiveSet.has(key))?.[0] : undefined;
   const isRevealed = (key: string) => ctx.revealedLists.paths.has(appendInstancePath(ctx.instancePath, key));
   const visiblePair = pair?.every(name => !hidden.has(name) && entries.some(([id]) => id === name)) ? pair : undefined;
+  const pairedKeys = new Set(visiblePair);
   const rows = entries.flatMap(([key, prop]): ReactNode[] => {
     if (hidden.has(key)) return [];
-    if (visiblePair?.includes(key)) {
+    if (visiblePair && pairedKeys.has(key)) {
       if (key !== visiblePair[0]) return [];
       return [
         <div key={key} className="col-span-full grid min-w-0 grid-cols-1 gap-2 @md/jsf:grid-cols-2">

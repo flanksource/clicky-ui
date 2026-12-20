@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { EndpointSelector } from "./EndpointSelector";
 import { SecretFieldLabelContext } from "./form-layout-context";
 import {
@@ -58,20 +58,17 @@ function useFieldDraft<T>({
 }): [T | undefined, (next: T | undefined) => void] {
   const rawString = typeof raw === "string" ? raw : "";
   // Boxed so a committed clear stays cleared instead of falling back to the seed.
-  const [draft, setDraft] = useState<{ value: T | undefined }>();
-  const committed = useRef(rawString);
-
-  useEffect(() => {
-    if (rawString === committed.current) return;
-    committed.current = rawString;
-    setDraft(undefined);
-  }, [rawString]);
+  const [draft, setDraft] = useState<{ value: T | undefined; serialized: string }>();
+  const [observed, setObserved] = useState(rawString);
+  if (rawString !== observed) {
+    setObserved(rawString);
+    if (draft && rawString !== draft.serialized) setDraft(undefined);
+  }
 
   const commit = useCallback(
     (next: T | undefined) => {
-      setDraft({ value: next });
       const serialized = serialize(next);
-      committed.current = serialized;
+      setDraft({ value: next, serialized });
       onChange(serialized);
     },
     [onChange, serialize],

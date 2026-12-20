@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { Loading } from "./loading";
 import { FormFieldFilter } from "./json-schema-form-filter-input";
+import { PropertyFocusBoundary } from "./json-schema-form-properties";
 import { useSchemaExtensions, withoutExtensionSources } from "./json-schema-form-schema-extensions";
 import { FieldsGrid } from "./json-schema-form-layout";
 import { FormErrorSummary } from "./json-schema-form-error-display";
@@ -301,15 +302,17 @@ function JsonSchemaFormBody(props: FormBodyProps) {
               </div>
             )}
             {unmatchedErrors.length > 0 && <ErrorSummary errors={unmatchedErrors} />}
-            <JsonSchemaFormFields
-              schema={resolvedSchema}
-              ctx={ctx}
-              discKey={discKey}
-              value={effectiveValue}
-              onChange={onChange}
-              hiddenKeys={hiddenKeys}
-              objectRows={objectRows}
-            />
+            <PropertyFocusBoundary>
+              <JsonSchemaFormFields
+                schema={resolvedSchema}
+                ctx={ctx}
+                discKey={discKey}
+                value={effectiveValue}
+                onChange={onChange}
+                hiddenKeys={hiddenKeys}
+                objectRows={objectRows}
+              />
+            </PropertyFocusBoundary>
           </div>
         </FormLayoutEnginesContext.Provider>
       </FormConnectionContext.Provider>

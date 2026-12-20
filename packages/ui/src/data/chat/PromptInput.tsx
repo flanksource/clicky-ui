@@ -94,7 +94,6 @@ export function PromptInput({
 }: PromptInputProps) {
   const [attachmentError, setAttachmentError] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const seededDraftId = useRef<number | null>(null);
   const isGenerating = status === "submitted" || status === "streaming";
 
   const { value, setValue, files, setFiles, canSubmit, submit, submitError } =
@@ -105,9 +104,7 @@ export function PromptInput({
       allowSubmitWhileStreaming,
     });
 
-  // A draft replaces whatever is in the box and puts the caret at the end, so
-  // the user can edit before sending. Keyed on `id` rather than `text` so the
-  // same suggestion picked twice re-seeds instead of doing nothing.
+  const seededDraftId = useRef<number | null>(null);
   useEffect(() => {
     if (!draft || seededDraftId.current === draft.id) return;
     seededDraftId.current = draft.id;
@@ -116,7 +113,7 @@ export function PromptInput({
     if (!textarea) return;
     textarea.focus();
     textarea.setSelectionRange(draft.text.length, draft.text.length);
-  }, [draft, setValue]);
+  }, [draft, setValue, textareaRef]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -185,30 +182,77 @@ export function PromptInput({
         />
       </div>
 
-      {(toolbar || enableAttachments) && (
-        <div
-          className={cn(
-            "flex min-w-0 items-center gap-2",
-            collapsed && "hidden",
-          )}
-        >
-          {enableAttachments && (
-            <AttachmentButton
-              onAdd={(p) => setFiles((f) => [...f, ...p])}
-              disabled={
-                disabled || (isGenerating && !allowSubmitWhileStreaming)
-              }
-              files={files}
-              onError={setAttachmentError}
-              {...(attachmentUpload ? { upload: attachmentUpload } : {})}
-              {...(acceptedMediaTypes ? { acceptedMediaTypes } : {})}
-              {...(attachmentLimits ? { limits: attachmentLimits } : {})}
-            />
-          )}
-          {toolbar}
-        </div>
-      )}
+      <PromptFooter
+        toolbar={toolbar}
+        enableAttachments={enableAttachments}
+        collapsed={collapsed}
+        attachmentUpload={attachmentUpload}
+        acceptedMediaTypes={acceptedMediaTypes}
+        attachmentLimits={attachmentLimits}
+        attachmentDisabled={attachmentDisabled(
+          disabled,
+          isGenerating,
+          allowSubmitWhileStreaming,
+        )}
+        files={files}
+        onAdd={(parts) => setFiles((current) => [...current, ...parts])}
+        onError={setAttachmentError}
+      />
     </form>
+  );
+}
+
+function attachmentDisabled(
+  disabled: boolean,
+  isGenerating: boolean,
+  allowSubmitWhileStreaming: boolean,
+) {
+  return disabled || (isGenerating && !allowSubmitWhileStreaming);
+}
+
+function PromptFooter({
+  toolbar,
+  enableAttachments,
+  collapsed,
+  attachmentUpload,
+  acceptedMediaTypes,
+  attachmentLimits,
+  attachmentDisabled,
+  files,
+  onAdd,
+  onError,
+}: Pick<
+  PromptInputProps,
+  | "toolbar"
+  | "enableAttachments"
+  | "attachmentUpload"
+  | "acceptedMediaTypes"
+  | "attachmentLimits"
+> & {
+  collapsed: boolean;
+  attachmentDisabled: boolean;
+  files: FileUIPart[];
+  onAdd: (files: FileUIPart[]) => void;
+  onError: (error: string) => void;
+}) {
+  if (!toolbar && !enableAttachments) return null;
+  return (
+    <div
+      className={cn("flex min-w-0 items-center gap-2", collapsed && "hidden")}
+    >
+      {enableAttachments && (
+        <AttachmentButton
+          onAdd={onAdd}
+          disabled={attachmentDisabled}
+          files={files}
+          onError={onError}
+          {...(attachmentUpload ? { upload: attachmentUpload } : {})}
+          {...(acceptedMediaTypes ? { acceptedMediaTypes } : {})}
+          {...(attachmentLimits ? { limits: attachmentLimits } : {})}
+        />
+      )}
+      {toolbar}
+    </div>
   );
 }
 

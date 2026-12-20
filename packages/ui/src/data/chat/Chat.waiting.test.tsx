@@ -39,10 +39,12 @@ describe("Chat while waiting for a response", () => {
     });
 
     render(<Chat models={[]} modelsApi={null} sessionsApi="/api/chat/sessions" threadId="thread-a" transport={transport} />);
-    expect(await screen.findByText("Listing the open PRs now.")).toBeInTheDocument();
     const toolRows = () => screen.queryAllByText(/listPullRequests/);
+    await waitFor(() => {
+      expect(screen.getByText("Listing the open PRs now.")).toBeInTheDocument();
+      expect(toolRows().length).toBeGreaterThan(0);
+    });
     const rowsBefore = toolRows().length;
-    expect(rowsBefore).toBeGreaterThan(0);
 
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "Which can be closed?" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
