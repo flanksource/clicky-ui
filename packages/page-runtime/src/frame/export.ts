@@ -29,6 +29,18 @@ async function assetUrl(url: string): Promise<string> {
   return `data:${response.headers.get("content-type") ?? "application/octet-stream"};base64,${btoa(binary)}`;
 }
 
+const PRIVATE_HOST = /^(?:localhost|.*\.localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[::1\]|\[f[cd][0-9a-f]*:.*\])$/i;
+
+// A font any reader can download stays a link: the reader's browser fetches only the
+// unicode-range subsets the page uses. Fonts served by the export host are embedded.
+function publicUrl(url: URL): boolean {
+  return url.protocol === "https:" && url.origin !== location.origin && !PRIVATE_HOST.test(url.hostname);
+}
+
+function inFontFace(decl: postcss.Declaration): boolean {
+  return decl.parent?.type === "atrule" && (decl.parent as postcss.AtRule).name.toLowerCase() === "font-face";
+}
+
 async function inlineCss(options: { css: string; url: string; parents: string[] }): Promise<string> {
   if (options.parents.includes(options.url)) throw new Error(`HTML export cyclic stylesheet import: ${options.url}`);
   const ast = postcss.parse(options.css, { from: options.url });
@@ -53,7 +65,8 @@ async function inlineCss(options: { css: string; url: string; parents: string[] 
       for (const match of urls.reverse()) {
         const target = match[2]!;
         if (target.startsWith("data:") || target.startsWith("#")) continue;
-        const data = await assetUrl(new URL(target, options.url).href);
+        const url = new URL(target, options.url);
+        const data = inFontFace(decl) && publicUrl(url) ? url.href : await assetUrl(url.href);
         decl.value = `${decl.value.slice(0, match.index)}url(${JSON.stringify(data)})${decl.value.slice(match.index! + match[0].length)}`;
       }
     })());
