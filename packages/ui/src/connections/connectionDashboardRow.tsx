@@ -91,9 +91,7 @@ export function ConnectionDashboardRow({
                   className="inline-flex items-center gap-1 text-xs text-muted-foreground"
                   title="Storage layer"
                 >
-                  {CONNECTION_LAYER_ICONS[connection.layer] && (
-                    <Icon name={CONNECTION_LAYER_ICONS[connection.layer]} className="size-3" />
-                  )}
+                  <LayerIcon layer={connection.layer} />
                   {CONNECTION_LAYER_LABELS[connection.layer] ??
                     connection.layer}
                 </span>
@@ -164,6 +162,11 @@ function HealthDot({
       />
     </button>
   );
+}
+
+function LayerIcon({ layer }: { layer: string }) {
+  const name = CONNECTION_LAYER_ICONS[layer];
+  return name ? <Icon name={name} className="size-3" /> : null;
 }
 
 function EndpointLine({
