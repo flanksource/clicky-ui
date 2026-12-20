@@ -38,6 +38,19 @@ import type {
 // split on. Newlines split too — see splitOnComboboxSeparators.
 const TAG_SEPARATORS = [","];
 
+// A compact list is a tag list of strings — free text, or a string enum's choices.
+function assertCompactList(field: FieldControl, scalarType: ReturnType<typeof scalarItemsType>) {
+  const stringEnumItems =
+    field.itemSchema?.enum !== undefined &&
+    field.itemSchema.enum.every((choice) => typeof choice === "string");
+  if (scalarType !== "string" && !stringEnumItems) {
+    throw new Error(`${field.key} uses x-array-display list without string items`);
+  }
+  if (Array.isArray(field.value) && field.value.some((item) => typeof item !== "string")) {
+    throw new Error(`${field.key} compact list received a non-string value`);
+  }
+}
+
 // ArrayControl routes an array to the control its items call for: a flat list of
 // values (choices, scalars) is ONE tag combobox; object items are cards or a
 // switchable grid / item-form view (ObjectArrayView); anything else — and the
@@ -61,23 +74,7 @@ export function ArrayControl({
   const choices = enumItemOptions(field);
   const scalarType = scalarItemsType(field.itemSchema);
   const perItem = field.arrayDisplay === "stacked";
-  if (field.arrayDisplay === "list") {
-    // A compact list is a tag list of strings — free text, or a string enum's choices.
-    const stringEnumItems =
-      field.itemSchema?.enum !== undefined &&
-      field.itemSchema.enum.every((choice) => typeof choice === "string");
-    if (scalarType !== "string" && !stringEnumItems) {
-      throw new Error(
-        `${field.key} uses x-array-display list without string items`,
-      );
-    }
-    if (
-      Array.isArray(field.value) &&
-      field.value.some((item) => typeof item !== "string")
-    ) {
-      throw new Error(`${field.key} compact list received a non-string value`);
-    }
-  }
+  if (field.arrayDisplay === "list") assertCompactList(field, scalarType);
   if (field.arrayDisplay === "filter-pills" && choices.length > 0) {
     return (
       <FilterPillArray
