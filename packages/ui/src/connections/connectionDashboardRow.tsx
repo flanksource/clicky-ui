@@ -2,7 +2,7 @@ import { Icon } from "../data/Icon";
 import { UiKey, UiLink, UiLock, UiWarningTriangle } from "../icons";
 import { cn } from "../lib/utils";
 import { ConnectionTypeIcon } from "./iconProvider";
-import { CONNECTION_LAYER_LABELS } from "./connectionDashboardModel";
+import { CONNECTION_LAYER_ICONS, CONNECTION_LAYER_LABELS } from "./connectionDashboardModel";
 import type {
   ConnectionDashboardHealthState,
   ConnectionDashboardItem,
@@ -88,9 +88,12 @@ export function ConnectionDashboardRow({
               <EndpointLine endpoint={connection.endpoint} />
               {connection.layer && (
                 <span
-                  className="text-xs text-muted-foreground"
+                  className="inline-flex items-center gap-1 text-xs text-muted-foreground"
                   title="Storage layer"
                 >
+                  {CONNECTION_LAYER_ICONS[connection.layer] && (
+                    <Icon name={CONNECTION_LAYER_ICONS[connection.layer]} className="size-3" />
+                  )}
                   {CONNECTION_LAYER_LABELS[connection.layer] ??
                     connection.layer}
                 </span>

@@ -100,6 +100,15 @@ export const CONNECTION_LAYER_LABELS: Record<string, string> = {
   virtual: "Virtual",
 };
 
+/** Runtime icon name per storage layer, beside its label in the layer filter and on each row. */
+export const CONNECTION_LAYER_ICONS: Record<string, string> = {
+  db: "database",
+  global: "globe",
+  app: "box",
+  cwd: "folder",
+  virtual: "sparkles",
+};
+
 export function groupConnectionDashboardLanes(
   connections: ConnectionDashboardItem[],
 ): ConnectionDashboardLane[] {

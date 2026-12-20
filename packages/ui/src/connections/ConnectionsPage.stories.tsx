@@ -143,12 +143,26 @@ const fakePolicyConnectionsApi: typeof fetch = async (input, init) => {
   return fakeConnectionsApi(input, init);
 };
 
+/** The same service with each connection stored in a layer, so the storage-layer filter has layers to offer. */
+const STORY_LAYERS: Record<string, string> = { "warehouse-id": "db", "cache-id": "cwd" };
+const fakeLayeredConnectionsApi: typeof fetch = async (input, init) => {
+  if ((init?.method ?? "GET").toUpperCase() === "GET" && String(input) === `${API_BASE}/connections/dashboard`) {
+    return json({
+      connections: connectionDashboardFixture.map((item) => ({ ...item, layer: STORY_LAYERS[item.id] ?? "global" })),
+      generatedAt: new Date().toISOString(),
+    });
+  }
+  return fakeConnectionsApi(input, init);
+};
+
 const withFakeConnectionsApi: Decorator = (Story, context) => {
   const fake = context.parameters.readOnlyCatalog
     ? fakeReadOnlyConnectionsApi
     : context.parameters.policyRestricted
       ? fakePolicyConnectionsApi
-      : fakeConnectionsApi;
+      : context.parameters.layered
+        ? fakeLayeredConnectionsApi
+        : fakeConnectionsApi;
   const original = useRef<typeof globalThis.fetch | undefined>(undefined);
   if (globalThis.fetch !== fake) {
     original.current = globalThis.fetch;
@@ -226,7 +240,20 @@ export const RowActions: Story = {
   args: {
     renderConnectionActions: (connection) => <a className="px-2 text-xs text-primary" href={`?inspect=${encodeURIComponent(connection.id)}`}>Inspect</a>,
   },
-  parameters: { docs: { description: { story: "Hosts can add actions beside each connection through renderConnectionActions. The slot is outside the edit link, so each action remains independently keyboard accessible." } } },
+  parameters: {
+    layered: true,
+    docs: { description: { story: "Hosts can add actions beside each connection through renderConnectionActions. The slot is outside the edit link, so each action remains independently keyboard accessible. Connections here sit in storage layers, which the layer filter offers with their icons." } },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("combobox", { name: "Storage layer" }));
+    const body = within(canvasElement.ownerDocument.body);
+    await expect((await body.findAllByRole("option")).map((option) => option.textContent)).toEqual([
+      "All layers",
+      "Database",
+      "Project files",
+    ]);
+  },
 };
 
 export const DeleteConflict: Story = {

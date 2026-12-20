@@ -1,11 +1,12 @@
 import { useEffect, useMemo, type ReactNode } from "react";
 import { Button } from "../components/button";
-import { Select } from "../components/select";
+import { Combobox } from "../components/Combobox";
 import { useRouter } from "../rpc/router";
 import { ConnectionStorageStatus } from "./ConnectionStorageStatus";
 import { cn } from "../lib/utils";
 import {
   groupConnectionDashboardLanes,
+  CONNECTION_LAYER_ICONS,
   CONNECTION_LAYER_LABELS,
   type ConnectionDashboardItem,
   type ConnectionLinkRenderer,
@@ -61,23 +62,26 @@ export function ConnectionDashboardSurface(
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
           Storage layer
-          <Select
+          <Combobox
+            ariaLabel="Storage layer"
+            className="w-48"
             value={layer}
+            allowCustomValue={false}
+            placeholder="All layers"
             options={[
-              { value: "", label: "All layers" },
+              { value: "", label: "All layers", icon: "layers" },
               ...layers.map((value) => ({
                 value,
                 label: CONNECTION_LAYER_LABELS[value] ?? value,
+                ...(CONNECTION_LAYER_ICONS[value]
+                  ? { icon: CONNECTION_LAYER_ICONS[value] }
+                  : {}),
               })),
             ]}
-            onChange={(event) => {
-              if (event.target.value)
-                location.searchParams.set(
-                  "connection-layer",
-                  event.target.value,
-                );
+            onChange={(value) => {
+              if (value) location.searchParams.set("connection-layer", value);
               else location.searchParams.delete("connection-layer");
               router.navigate(
                 location.pathname + location.search + location.hash,
@@ -85,7 +89,7 @@ export function ConnectionDashboardSurface(
               );
             }}
           />
-        </label>
+        </div>
         <ConnectionStorageStatus apiBase={props.apiBase} />
       </div>
       <ConnectionDashboardContent {...props} layer={layer} />
