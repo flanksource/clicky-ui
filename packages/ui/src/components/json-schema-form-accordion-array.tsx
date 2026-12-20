@@ -154,7 +154,7 @@ export function AccordionArray({
       focusSelector="[data-jsf-input]"
       itemLabel={({ item, index }) => summaryFor(item, index).title}
       allowReorder={itemActionsAllow(spec, "reorder")}
-      allowDuplicate={itemActionsAllow(spec, "duplicate")}
+      allowDuplicate={itemActionsAllow(spec, "duplicate") && canAddItem(field, items.length)}
       allowRemove={itemActionsAllow(spec, "remove") && canRemoveItem(field, items.length)}
       // AccordionList shows its add row only when it is given something to
       // create, so withholding onCreate at maxItems is how the bound reaches it.

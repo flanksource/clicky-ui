@@ -51,7 +51,10 @@ function BranchControl({ field, fieldId, ctx }: { field: FieldControl; fieldId: 
     if (matched >= 0) drafts.current.set(selected, field.value);
     setPreferred(next);
     if (drafts.current.has(next)) return field.onChange(drafts.current.get(next));
-    field.onChange(branchType(target) === "object" ? carryOverToBranch(target, field.value) : seedUnionBranch(target));
+    // A literal branch (an object const or enum) is its value; only a branch of
+    // properties carries the shared fields over.
+    const literal = target.const !== undefined || target.enum !== undefined;
+    field.onChange(branchType(target) === "object" && !literal ? carryOverToBranch(target, field.value) : seedUnionBranch(target));
   };
   // Like the endpoint access-mode picker: a segmented choice above the branch
   // fields, falling back to a searchable combobox once the choice set is too
@@ -59,7 +62,7 @@ function BranchControl({ field, fieldId, ctx }: { field: FieldControl; fieldId: 
   const picker = options.length <= MAX_SEGMENTED_BRANCHES
     ? <SegmentedControl value={String(selected)} wrap aria-label={`${field.label} format`} onChange={selectBranch}
       options={options.map((option) => ({ id: option.value, label: option.label, ...(disabled ? { disabled } : {}) }))} />
-    : <Combobox id={`${fieldId}-variant`} ariaLabel={`${field.label} format`} value={String(selected)} required
+    : <Combobox id={`${fieldId}-variant`} ariaLabel={`${field.label} format`} value={String(selected)} required allowCustomValue={false}
       {...(disabled ? { disabled } : {})} size={ctx.size}
       options={options.map(({ value, label, branch: item }) => ({
         value, label,

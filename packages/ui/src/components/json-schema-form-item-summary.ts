@@ -73,9 +73,15 @@ function itemProperties(
   value: Record<string, unknown>,
 ): Record<string, JsonSchemaProperty> {
   if (!itemSchema) return {};
-  // A union item summarizes against the branch it takes.
+  const common = effectiveProperties(itemSchema as JsonSchemaObject, value).properties;
+  // A union item summarizes against the branch it takes, over the properties
+  // (and their labels) every branch shares.
   const branch = objectUnionBranches(itemSchema) ? matchedUnionBranch(itemSchema, value) : undefined;
-  return effectiveProperties((branch ?? itemSchema) as JsonSchemaObject, value).properties;
+  if (!branch) return common;
+  const own = effectiveProperties(branch as JsonSchemaObject, value).properties;
+  return Object.fromEntries(
+    [...new Set([...Object.keys(common), ...Object.keys(own)])].map((key) => [key, { ...common[key], ...own[key] }]),
+  );
 }
 
 // autoGlyphKey picks the item property that can colour a row without being told:

@@ -118,6 +118,32 @@ describe("array of union items", () => {
     expect(screen.getByText("Exec")).toBeInTheDocument();
   });
 
+  it("offers no duplicate once the list is at maxItems", () => {
+    const capped: JsonSchemaObject = { ...schema, properties: { steps: { ...schema.properties!.steps!, maxItems: 1 } } };
+    render(<JsonSchemaForm schema={capped} value={{ steps: [{ kind: "lint", name: "suite" }] }} onChange={() => {}} />);
+
+    expect(screen.queryByRole("button", { name: /duplicate/i })).toBeNull();
+  });
+
+  it("labels a row's shared field by the union's own x-enum-labels", () => {
+    const labelled: JsonSchemaObject = {
+      type: "object",
+      properties: {
+        steps: {
+          type: "array",
+          "x-item": { title: ["name"] },
+          items: {
+            properties: { name: { type: "string", enum: ["db"], "x-enum-labels": { db: "Database" } } },
+            oneOf: BRANCHES,
+          },
+        },
+      },
+    };
+    render(<JsonSchemaForm schema={labelled} value={{ steps: [{ kind: "lint", name: "db" }] }} onChange={() => {}} />);
+
+    expect(header("Database")).toBeInTheDocument();
+  });
+
   it("gives a host's own row summary the icon of the branch the item takes", () => {
     setFallbackIconProvider(({ name }) => <i data-icon={name} />);
     const toned: PreExtension = (field) =>

@@ -175,6 +175,21 @@ describe("object union controls", () => {
     expect(screen.getByRole("status")).toHaveTextContent('{"parameter":{"kind":"b6"}}');
   });
 
+  it("writes an object-valued literal branch's constant when it is picked", () => {
+    const automatic = { kind: "auto" };
+    const schema: JsonSchemaProperty = {
+      oneOf: [
+        { title: "Manual", type: "object", properties: { kind: { const: "manual" }, value: { type: "string" } } },
+        { title: "Automatic", type: "object", const: automatic },
+      ],
+    };
+    render(<ScalarForm schema={schema} initial={{ kind: "manual", value: "x" }} />);
+
+    fireEvent.click(screen.getByRole("radio", { name: "Automatic" }));
+    expect(screen.getByRole("radio", { name: "Automatic" })).toBeChecked();
+    expect(screen.getByRole("status")).toHaveTextContent('{"parameter":{"kind":"auto"}}');
+  });
+
   it("does not render a satisfied const discriminator as an editable field", () => {
     render(<ScalarForm schema={dueDate} initial={{ type: "field", fieldRef: { kind: "policy", name: "DueDate" } }} />);
     expect(screen.getByRole("radio", { name: "Field Answer" })).toBeChecked();
