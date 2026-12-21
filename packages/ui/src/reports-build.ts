@@ -117,7 +117,7 @@ export function reportEntrySource({
     `import App from ${JSON.stringify(entry)};`,
     ...css.map((file) => `import ${JSON.stringify(file)};`),
     `const element = document.getElementById(${JSON.stringify(mountId)});`,
-    `if (!element) throw new Error("Missing #${mountId} mount element");`,
+    `if (!element) throw new Error(${JSON.stringify(`Missing #${mountId} mount element`)});`,
     `const data = window[${JSON.stringify(global)}];`,
     `if (data === undefined) throw new Error("Missing window.${global} report data");`,
     `createRoot(element).render(<App data={data} />);`,
@@ -271,7 +271,9 @@ export async function buildReportBundles(options: ReportBuildOptions): Promise<v
         base,
         typeof override === "function" ? (current) => override(current, { app, mode }) : override,
       );
-      const cssFile = outfile.replace(/\.js$/, ".css");
+      const finalOutfile = typeof final.outfile === "string" ? final.outfile : outfile;
+      if (!finalOutfile.endsWith(".js")) throw new Error(`Report outfile "${finalOutfile}" must end in .js`);
+      const cssFile = finalOutfile.replace(/\.js$/, ".css");
       // esbuild leaves existing output untouched when an app no longer imports CSS.
       await writeFile(cssFile, "");
       await esbuild.build(final);

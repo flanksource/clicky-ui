@@ -22,16 +22,24 @@ type Story = StoryObj<typeof ReportShell>;
 
 type Checks = ReportProgressBase & { done: string[] };
 
+const STEPS: unknown[] = ["Install", "Configure", "Verify"];
+
 function Checklist() {
   const { progress, save } = useReportProgress<Checks>({
     storageKey: "story.report.checks",
     revision: "story",
     create: (revision) => ({ version: 1, revision, done: [] }),
-    validate: (input) => ({ version: 1, revision: String(input.revision), done: input.done as string[] }),
+    validate: (input) => {
+      const { done } = input;
+      if (!Array.isArray(done) || !done.every((step) => STEPS.includes(step))) {
+        throw new Error("done must be an array of known steps");
+      }
+      return { version: 1, revision: String(input.revision), done: done as string[] };
+    },
   });
   return (
     <ul className="p-4">
-      {["Install", "Configure", "Verify"].map((step) => (
+      {STEPS.map((step) => (
         <li key={step}>
           <label>
             <input
@@ -74,9 +82,11 @@ function Demo() {
 }
 
 export const Default: Story = {
-  render: () => <Demo />,
+  render: () => {
+    window.localStorage.removeItem("story.report.checks:story");
+    return <Demo />;
+  },
   play: async ({ canvasElement }) => {
-    localStorage.clear();
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("tab", { name: "Checklist" }));
     await userEvent.click(canvas.getByLabelText("Configure"));

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 export type ReportProgressBase = { version: number; revision: string };
 
@@ -64,21 +64,21 @@ function readFileText(file: File): Promise<string> {
   });
 }
 
-type State<T> = { revision: string; progress: T; error: string };
+type State<T> = { key: string; progress: T; error: string };
 
 function restore<T extends ReportProgressBase>(options: ReportProgressOptions<T>, key: string): State<T> {
   const empty = options.create(options.revision);
   try {
     const raw = window.localStorage.getItem(key);
-    if (raw === null) return { revision: options.revision, progress: empty, error: "" };
+    if (raw === null) return { key, progress: empty, error: "" };
     const progress = parseReportProgress(raw, {
       revision: options.revision,
       version: options.version ?? 1,
       validate: options.validate,
     });
-    return { revision: options.revision, progress, error: "" };
+    return { key, progress, error: "" };
   } catch (error) {
-    return { revision: options.revision, progress: empty, error: `Could not restore progress. ${String(error)}` };
+    return { key, progress: empty, error: `Could not restore progress. ${String(error)}` };
   }
 }
 
@@ -91,13 +91,17 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
   const key = `${options.storageKey}:${options.revision}`;
   const [state, setState] = useState(() => restore(options, key));
   let current = state;
-  if (state.revision !== options.revision) {
+  if (state.key !== key) {
     current = restore(options, key);
     setState(current);
   }
   const { progress, error } = current;
   const { revision, create, validate, filename } = options;
   const version = options.version ?? 1;
+  const keyRef = useRef(key);
+  const latest = useRef(progress);
+  keyRef.current = key;
+  latest.current = progress;
 
   const persist = useCallback(
     (next: T) => {
@@ -107,17 +111,17 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
       } catch (err) {
         message = `Progress is only in memory. Export before closing. ${String(err)}`;
       }
-      setState({ revision, progress: next, error: message });
+      latest.current = next;
+      setState({ key, progress: next, error: message });
     },
-    [key, revision],
+    [key],
   );
 
   const save = useCallback(
     (next: T | ((previous: T) => T)) => {
-      const value = typeof next === "function" ? next(progress) : next;
-      persist(value);
+      persist(typeof next === "function" ? next(latest.current) : next);
     },
-    [persist, progress],
+    [persist],
   );
 
   const importJson = useCallback(
@@ -141,11 +145,12 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
     reset: () => persist(create(revision)),
     exportJson: () => JSON.stringify(progress),
     download: () => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(progress)], { type: "application/json" }));
       const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([JSON.stringify(progress)], { type: "application/json" }));
+      link.href = url;
       link.download = filename ? filename(revision) : `report-progress-${revision.slice(0, 12)}.json`;
       link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
     importJson,
     importFile: async (file, importOptions) => {
@@ -154,10 +159,12 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
       try {
         next = parseReportProgress(await readFileText(file), { revision, version, validate });
       } catch (err) {
-        setState((previous) => ({ ...previous, error: `Import failed. ${String(err)}` }));
+        if (keyRef.current === key) setState((previous) => ({ ...previous, error: `Import failed. ${String(err)}` }));
         return false;
       }
+      if (keyRef.current !== key) return false;
       if (importOptions?.confirm && !importOptions.confirm()) return false;
+      if (keyRef.current !== key) return false;
       persist(next);
       return true;
     },
