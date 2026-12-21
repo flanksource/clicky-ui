@@ -6,7 +6,9 @@
 /// <reference types="node" />
 import { Buffer } from "node:buffer";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export type EsbuildPlugin = { name: string; setup: (build: never) => void | Promise<void> };
 
@@ -28,9 +30,10 @@ export type EsbuildOptions = {
   [option: string]: unknown;
 };
 
-export type EsbuildApi = { build: (options: EsbuildOptions) => Promise<unknown> };
+// `never` parameters accept the real esbuild/vite modules, whose option types are narrower than ours.
+export type EsbuildApi = { build: (options: never) => Promise<unknown> };
 
-export type ViteApi = { build: (config: Record<string, unknown>) => Promise<unknown> };
+export type ViteApi = { build: (config: never) => Promise<unknown> };
 
 export type ReportBuildMode = "bundled" | "esm";
 
@@ -69,7 +72,7 @@ export type LoadedFont = {
 export type ReportStyles = {
   /** Compiled with Vite (add Tailwind etc. through `vite`) and placed first. */
   entry?: string;
-  /** Vite inline config merged over `{ root, configFile: false, logLevel: "error", build: { write: false, rollupOptions: { input: entry } } }`. */
+  /** Vite inline config merged over `{ root, configFile: false, logLevel: "error", build: { write: false, assetsInlineLimit: MAX_SAFE_INTEGER,rollupOptions: { input: entry } } }`. */
   vite?: Record<string, unknown>;
   /** Literal CSS placed after the compiled entry and before fonts. */
   css?: string;
@@ -189,29 +192,36 @@ export function mergeEsbuildOptions(
   return merged;
 }
 
-async function loadModule<T>(name: string): Promise<T> {
+async function loadModule<T>(name: string, root: string): Promise<T> {
   // A variable specifier keeps the optional peer out of type resolution and bundling.
-  const specifier: string = name;
   try {
+    const path = createRequire(resolve(root, "package.json")).resolve(name);
+    const specifier: string = pathToFileURL(path).href;
     return (await import(/* @vite-ignore */ specifier)) as T;
   } catch (error) {
-    throw new Error(`Report build needs "${name}" installed in your project: ${String(error)}`);
+    throw new Error(`Report build needs "${name}" installed in ${root}: ${String(error)}`);
   }
 }
 
 async function compileStyles(options: ReportBuildOptions, styles: ReportStyles): Promise<string> {
   let css = "";
   if (styles.entry) {
-    const vite = options.viteApi ?? (await loadModule<ViteApi>("vite"));
+    const vite = options.viteApi ?? (await loadModule<ViteApi>("vite", options.root));
     const input = resolve(options.root, styles.entry);
     const { build: buildOverrides, ...overrides } = styles.vite ?? {};
+    // Only the CSS output is kept, so every referenced asset must be inlined as a data URL.
     const result = await vite.build({
       root: options.root,
       configFile: false,
       logLevel: "error",
       ...overrides,
-      build: { write: false, rollupOptions: { input }, ...(buildOverrides as Record<string, unknown> | undefined) },
-    });
+      build: {
+        write: false,
+        assetsInlineLimit: Number.MAX_SAFE_INTEGER,
+        rollupOptions: { input },
+        ...(buildOverrides as Record<string, unknown> | undefined),
+      },
+    } as never);
     const outputs = (Array.isArray(result) ? result : [result]).flatMap(
       (item) => (item as { output: { fileName: string; source?: string | Uint8Array }[] }).output,
     );
@@ -228,7 +238,7 @@ async function compileStyles(options: ReportBuildOptions, styles: ReportStyles):
  */
 export async function buildReportBundles(options: ReportBuildOptions): Promise<void> {
   if (options.apps.length === 0) throw new Error("buildReportBundles needs at least one app");
-  const esbuild = options.esbuildApi ?? (await loadModule<EsbuildApi>("esbuild"));
+  const esbuild = options.esbuildApi ?? (await loadModule<EsbuildApi>("esbuild", options.root));
   const mountId = options.mountId ?? "app";
   await mkdir(options.outDir, { recursive: true });
 
@@ -276,7 +286,7 @@ export async function buildReportBundles(options: ReportBuildOptions): Promise<v
       const cssFile = finalOutfile.replace(/\.js$/, ".css");
       // esbuild leaves existing output untouched when an app no longer imports CSS.
       await writeFile(cssFile, "");
-      await esbuild.build(final);
+      await esbuild.build(final as never);
       await writeFile(cssFile, shared + (await readFile(cssFile, "utf8")));
     }
   }
