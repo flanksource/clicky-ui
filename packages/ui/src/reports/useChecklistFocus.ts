@@ -42,9 +42,13 @@ export function useChecklistFocus<E extends HTMLElement = HTMLDivElement>({
     requested.current = true;
   }, []);
 
+  const latest = useRef({ nextSelector, headerSelector, sheetSelector, offsetProperty });
+  latest.current = { nextSelector, headerSelector, sheetSelector, offsetProperty };
+
   useEffect(() => {
     if (!requested.current) return;
     requested.current = false;
+    const { nextSelector, headerSelector, sheetSelector, offsetProperty } = latest.current;
     const next = containerRef.current?.querySelector<HTMLElement>(nextSelector);
     const header = next?.closest<HTMLElement>(headerSelector);
     const sheet = header?.closest<HTMLElement>(sheetSelector);
@@ -53,7 +57,7 @@ export function useChecklistFocus<E extends HTMLElement = HTMLDivElement>({
     sheet.style.setProperty(offsetProperty, `${offset}px`);
     next.focus({ preventScroll: true });
     header.scrollIntoView({ block: "start" });
-  }, [trigger, nextSelector, headerSelector, sheetSelector, offsetProperty]);
+  }, [trigger]);
 
   return { containerRef, requestFocus };
 }
