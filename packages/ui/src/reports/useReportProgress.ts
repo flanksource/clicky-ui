@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 export type ReportProgressBase = { version: number; revision: string };
 
@@ -100,8 +100,10 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
   const version = options.version ?? 1;
   const keyRef = useRef(key);
   const latest = useRef(progress);
-  keyRef.current = key;
-  latest.current = progress;
+  useLayoutEffect(() => {
+    keyRef.current = key;
+    latest.current = progress;
+  });
 
   const persist = useCallback(
     (next: T) => {

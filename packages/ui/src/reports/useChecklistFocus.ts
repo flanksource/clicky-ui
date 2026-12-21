@@ -43,7 +43,9 @@ export function useChecklistFocus<E extends HTMLElement = HTMLDivElement>({
   }, []);
 
   const latest = useRef({ nextSelector, headerSelector, sheetSelector, offsetProperty });
-  latest.current = { nextSelector, headerSelector, sheetSelector, offsetProperty };
+  useEffect(() => {
+    latest.current = { nextSelector, headerSelector, sheetSelector, offsetProperty };
+  });
 
   useEffect(() => {
     if (!requested.current) return;

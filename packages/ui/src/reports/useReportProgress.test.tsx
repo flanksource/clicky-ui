@@ -70,6 +70,27 @@ describe("useReportProgress", () => {
     expect(result.current.progress).toEqual({ version: 1, revision: "rev-b", cases: { b: [] } });
   });
 
+  it("applies two functional saves made before a rerender", () => {
+    const { result } = renderHook(() => useReportProgress<Progress>(options()));
+    act(() => {
+      result.current.save((p) => ({ ...p, cases: { ...p.cases, a: [] } }));
+      result.current.save((p) => ({ ...p, cases: { ...p.cases, b: [] } }));
+    });
+    expect(result.current.progress.cases).toEqual({ a: [], b: [] });
+    expect(JSON.parse(localStorage.getItem("test.progress.v1:rev-a")!).cases).toEqual({ a: [], b: [] });
+  });
+
+  it("reloads when only the storageKey changes", () => {
+    localStorage.setItem("other.progress:rev-a", '{"version":1,"revision":"rev-a","cases":{"o":[]}}');
+    const { result, rerender } = renderHook(
+      ({ storageKey }) => useReportProgress<Progress>({ ...options(), storageKey }),
+      { initialProps: { storageKey: "test.progress.v1" } },
+    );
+    expect(result.current.progress.cases).toEqual({});
+    rerender({ storageKey: "other.progress" });
+    expect(result.current.progress.cases).toEqual({ o: [] });
+  });
+
   it("reports a corrupt stored value and falls back to an empty progress", () => {
     localStorage.setItem("test.progress.v1:rev-a", "{nope");
     const { result } = renderHook(() => useReportProgress<Progress>(options()));
