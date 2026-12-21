@@ -89,6 +89,16 @@
       "import": "./dist/git.js",
       "require": "./dist/git.cjs"
     },
+    "./reports": {
+      "types": "./dist/reports.d.ts",
+      "import": "./dist/reports.js",
+      "require": "./dist/reports.cjs"
+    },
+    "./reports/build": {
+      "types": "./dist/reports-build.d.ts",
+      "import": "./dist/reports-build.js",
+      "require": "./dist/reports-build.cjs"
+    },
     "./comments": {
       "types": "./dist/comments.d.ts",
       "import": "./dist/comments.js",

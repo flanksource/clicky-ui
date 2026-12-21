@@ -37,6 +37,8 @@ const entry = {
   markdown: resolve(__dirname, "src/markdown.ts"),
   data: resolve(__dirname, "src/data.ts"),
   git: resolve(__dirname, "src/git.ts"),
+  reports: resolve(__dirname, "src/reports.ts"),
+  "reports-build": resolve(__dirname, "src/reports-build.ts"),
   devtools: resolve(__dirname, "src/devtools.ts"),
   comments: resolve(__dirname, "src/comments.ts"),
   icons: resolve(__dirname, "src/icons.ts"),
