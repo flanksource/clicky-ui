@@ -50,7 +50,7 @@ export type PromptRunEditorProps = {
    */
   recentRuntimes?: readonly AISpecRuntimeModel[] | undefined;
 
-  /** Schema-driven variables form; omit to render a raw-JSON editor. */
+  /** An empty properties map hides Variables. Omit the schema for free-form JSON. */
   variablesSchema?: JsonSchemaObject | undefined;
   /** Fires false while raw-JSON variables fail to parse; always true with a schema. */
   onVariablesValidityChange?: ((valid: boolean) => void) | undefined;

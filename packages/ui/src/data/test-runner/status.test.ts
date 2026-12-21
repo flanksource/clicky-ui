@@ -194,6 +194,24 @@ describe("collapseSingleChildChains", () => {
     };
     expect(collapseSingleChildChains([tree])[0].name).toBe("outer");
   });
+
+  it.each([
+    ["running", { running: true }],
+    ["waiting", { running: true, waiting: true }],
+    ["warned", { warned: true }],
+    ["timed out", { timed_out: true }],
+  ] as const)("keeps a %s step over its one foreach item, with the step's detail", (_, state) => {
+    const step: Test = {
+      name: "Ping one context",
+      ...state,
+      detail: { foreach: { count: 1, completed: 0 } },
+      children: [leaf("0: uat-zimbabwe", { passed: true })],
+    };
+    const [kept] = collapseSingleChildChains([step]);
+    expect(kept.name).toBe("Ping one context");
+    expect(kept.detail).toEqual({ foreach: { count: 1, completed: 0 } });
+    expect(kept.children?.map((c) => c.name)).toEqual(["0: uat-zimbabwe"]);
+  });
 });
 
 describe("aggregateStatusCounts", () => {

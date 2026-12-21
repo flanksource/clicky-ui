@@ -66,7 +66,7 @@ export function PromptBlocks({
 
   return (
     <>
-      <Block title="Variables">
+      {(!variablesSchema?.properties || Object.keys(variablesSchema.properties).length > 0) && <Block title="Variables">
         <VariablesField
           {...(variablesSchema ? { schema: variablesSchema } : {})}
           value={value.variables ?? {}}
@@ -75,7 +75,7 @@ export function PromptBlocks({
             ? { onValidityChange: onVariablesValidityChange }
             : {})}
         />
-      </Block>
+      </Block>}
 
       <Block title={promptLabel}>
         {promptEditor ?? (

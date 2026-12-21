@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { UiLogoKubernetes } from "../icons";
 import { ConnectionKubernetesContext } from "./ConnectionKubernetesContext";
 import type { ConnectionJsonFetcher } from "./connectionSchemaFormExtensions";
 
@@ -12,10 +13,12 @@ const fetcher = (async (url: string) => {
 }) as ConnectionJsonFetcher;
 
 describe("ConnectionKubernetesContext", () => {
-  it("names the kubeconfig's current context when the connection selects none", async () => {
-    render(<ConnectionKubernetesContext rootValue={{}} onRootChange={() => {}} apiBase="/api/v1" fetcher={fetcher} />);
+  it("shows the Kubernetes logo beside the current context and namespace", async () => {
+    render(<ConnectionKubernetesContext showNamespace rootValue={{}} onRootChange={() => {}} apiBase="/api/v1" fetcher={fetcher} />);
 
-    expect(await screen.findByRole("button", { name: new RegExp(CURRENT) })).toBeInTheDocument();
+    const trigger = await screen.findByRole("button", { name: `${CURRENT} / No namespace` });
+    const logo = render(<UiLogoKubernetes />).container.querySelector("svg")!;
+    expect(trigger.querySelector("svg")?.innerHTML).toBe(logo.innerHTML);
   });
 
   it("names the connection's own kubecontext over the current one", () => {

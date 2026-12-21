@@ -312,6 +312,27 @@ export function checkedSessionIds(
   return ids;
 }
 
+/** Every node key in the hierarchy — the selection that shows all content. */
+export function allHierarchyKeys(roots: SessionHierarchyNode[]): string[] {
+  return roots.flatMap((node) => [node.key, ...allHierarchyKeys(node.children)]);
+}
+
+export function hierarchyTurnCounts(
+  roots: SessionHierarchyNode[],
+  checked: ReadonlySet<string>,
+) {
+  const counts = { total: 0, selected: 0 };
+  const visit = (node: SessionHierarchyNode) => {
+    if (node.kind === "turn") {
+      counts.total++;
+      if (checked.has(node.key)) counts.selected++;
+    }
+    node.children.forEach(visit);
+  };
+  roots.forEach(visit);
+  return counts;
+}
+
 export function selectedSessionCount(
   roots: SessionHierarchyNode[],
   checked: ReadonlySet<string>,

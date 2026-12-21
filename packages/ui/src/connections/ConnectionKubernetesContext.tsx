@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FieldControl } from "../components/json-schema-form-types";
-import { UiNetwork } from "../icons";
+import { UiLogoKubernetes } from "../icons";
 import { stripTrailingSlashes } from "../lib/string";
 import { DropdownMenu } from "../overlay/DropdownMenu";
 import { ConnectionKubernetesField } from "./ConnectionKubernetesField";
@@ -99,7 +99,7 @@ export function ConnectionKubernetesContext({
           )}
         </span>
       }
-      icon={UiNetwork}
+      icon={UiLogoKubernetes}
       variant="ghost"
       size="sm"
       align="right"

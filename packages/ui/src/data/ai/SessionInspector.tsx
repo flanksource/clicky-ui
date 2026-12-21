@@ -11,7 +11,9 @@ import {
   type SessionInspectorTab,
 } from "./SessionInspector.tabs.model";
 import { SessionTranscript } from "./SessionInspector.transcript";
+import { Button } from "../../components/button";
 import {
+  hierarchyTurnCounts,
   isSessionCollectionInput,
   type SessionCollectionInput,
   type SessionCollectionItem,
@@ -310,6 +312,22 @@ function CollectionSessionInspector({
     onTabChange,
   );
   const transcriptClassName = cn("h-full", transcriptProps?.className);
+  const turns = hierarchyTurnCounts(hierarchy.roots, hierarchy.checked);
+  const emptyState =
+    turns.total > turns.selected ? (
+      <div className="flex flex-col items-center gap-density-2">
+        <span>
+          No session activity in the selected turns ({turns.selected} of{" "}
+          {turns.total} {turns.total === 1 ? "turn" : "turns"} selected).
+        </span>
+        <Button size="sm" variant="outline" onClick={hierarchy.selectAll}>
+          Show activity from all {turns.total}{" "}
+          {turns.total === 1 ? "turn" : "turns"}
+        </Button>
+      </div>
+    ) : turns.total > 0 ? (
+      `No session activity across ${turns.total} ${turns.total === 1 ? "turn" : "turns"}.`
+    ) : undefined;
   const panelDetail =
     tab === "costs" || tab === "verification"
       ? hierarchy.filtered
@@ -399,6 +417,7 @@ function CollectionSessionInspector({
                 viewerProps={{
                   ...compactTranscriptProps,
                   className: transcriptClassName,
+                  ...(emptyState ? { emptyState } : {}),
                 }}
               />
             </div>
@@ -433,6 +452,7 @@ function CollectionSessionInspector({
                 viewerProps={{
                   ...transcriptProps,
                   className: transcriptClassName,
+                  ...(emptyState ? { emptyState } : {}),
                 }}
               />
             ) : (
