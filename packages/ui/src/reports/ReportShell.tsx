@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { Tabs } from "../layout/Tabs";
 import { Workspace, type WorkspacePaneSpec } from "../layout/Workspace";
@@ -40,6 +40,11 @@ function validate(tabs: ReportTab[], active: string) {
 export function ReportShell({ tabs, active, onSelect, actions, className }: ReportShellProps) {
   validate(tabs, active);
   const idPrefix = useId();
+  const scroller = useRef<HTMLDivElement>(null);
+  const offsets = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = offsets.current.get(active) ?? 0;
+  }, [active]);
   const panes: WorkspacePaneSpec[] = [
     {
       id: "report",
@@ -64,7 +69,11 @@ export function ReportShell({ tabs, active, onSelect, actions, className }: Repo
             />
             {actions ? <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div> : null}
           </nav>
-          <div className="min-h-0 flex-1 overflow-auto print:overflow-visible">
+          <div
+            ref={scroller}
+            onScroll={(event) => offsets.current.set(active, event.currentTarget.scrollTop)}
+            className="min-h-0 flex-1 overflow-auto print:overflow-visible"
+          >
             {tabs.map((tab) => (
               <div
                 key={tab.id}
