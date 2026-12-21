@@ -197,7 +197,11 @@ async function loadModule<T>(name: string, root: string): Promise<T> {
   try {
     const path = createRequire(resolve(root, "package.json")).resolve(name);
     const specifier: string = pathToFileURL(path).href;
-    return (await import(/* @vite-ignore */ specifier)) as T;
+    const loaded = (await import(/* @vite-ignore */ specifier)) as T & { default?: T };
+    // A CommonJS entry (e.g. Vite's index.cjs) exposes its API only on `default`.
+    const api = typeof (loaded as { build?: unknown }).build === "function" ? loaded : loaded.default;
+    if (!api) throw new Error(`"${name}" resolved to ${path} but exposes no build API`);
+    return api;
   } catch (error) {
     throw new Error(`Report build needs "${name}" installed in ${root}: ${String(error)}`);
   }
@@ -281,9 +285,11 @@ export async function buildReportBundles(options: ReportBuildOptions): Promise<v
         base,
         typeof override === "function" ? (current) => override(current, { app, mode }) : override,
       );
+      if (final.write === false) throw new Error("Report builds must write their JavaScript; esbuild option write:false is not supported");
       const finalOutfile = typeof final.outfile === "string" ? final.outfile : outfile;
       if (!finalOutfile.endsWith(".js")) throw new Error(`Report outfile "${finalOutfile}" must end in .js`);
-      const cssFile = finalOutfile.replace(/\.js$/, ".css");
+      const cssFile = resolve(final.absWorkingDir ?? process.cwd(), finalOutfile).replace(/\.js$/, ".css");
+      await mkdir(dirname(cssFile), { recursive: true });
       // esbuild leaves existing output untouched when an app no longer imports CSS.
       await writeFile(cssFile, "");
       await esbuild.build(final as never);

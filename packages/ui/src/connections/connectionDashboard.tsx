@@ -132,56 +132,20 @@ function ConnectionDashboardContent({
   });
 
   const { health, pending, error, seed, check } = useConnectionHealth(apiBase);
-  const connections = useMemo(
-    () =>
-      dashboard.data?.connections.filter(
-        (item) => !layer || item.layer === layer,
-      ),
-    [dashboard.data?.connections, layer],
-  );
-  useEffect(() => {
-    if (connections) seed(connections);
-  }, [connections, seed]);
+  const connections = useLayerConnections(dashboard.data?.connections, layer, seed);
 
-  if (dashboard.isLoading) {
+  if (
+    dashboard.isLoading ||
+    dashboard.isError ||
+    !connections ||
+    connections.length === 0
+  ) {
     return (
-      <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
-        Loading connections…
-      </div>
-    );
-  }
-  if (dashboard.isError) {
-    return (
-      <div className="flex items-center justify-between gap-4 rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-        <span>
-          {dashboard.error instanceof Error
-            ? dashboard.error.message
-            : "Unable to load connections"}
-        </span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void dashboard.refetch()}
-        >
-          Retry
-        </Button>
-      </div>
-    );
-  }
-  if (!connections) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-        Connection dashboard returned no data.
-      </div>
-    );
-  }
-  if (connections.length === 0) {
-    if (emptyState !== undefined) return <>{emptyState}</>;
-    return (
-      <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-        No connections match the current filters.
-      </div>
+      <ConnectionDashboardStatus
+        dashboard={dashboard}
+        connections={connections}
+        emptyState={emptyState}
+      />
     );
   }
 
@@ -296,6 +260,71 @@ function ConnectionTypeGroups({
           </div>
         </section>
       ))}
+    </div>
+  );
+}
+
+function useLayerConnections(
+  all: ConnectionDashboardItem[] | undefined,
+  layer: string,
+  seed: (connections: ConnectionDashboardItem[]) => void,
+) {
+  const connections = useMemo(
+    () => all?.filter((item) => !layer || item.layer === layer),
+    [all, layer],
+  );
+  useEffect(() => {
+    if (connections) seed(connections);
+  }, [connections, seed]);
+  return connections;
+}
+
+function ConnectionDashboardStatus({
+  dashboard,
+  connections,
+  emptyState,
+}: {
+  dashboard: ReturnType<typeof useConnectionDashboard>;
+  connections: ConnectionDashboardItem[] | undefined;
+  emptyState: ReactNode;
+}) {
+  if (dashboard.isLoading) {
+    return (
+      <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
+        Loading connections…
+      </div>
+    );
+  }
+  if (dashboard.isError) {
+    return (
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+        <span>
+          {dashboard.error instanceof Error
+            ? dashboard.error.message
+            : "Unable to load connections"}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void dashboard.refetch()}
+        >
+          Retry
+        </Button>
+      </div>
+    );
+  }
+  if (!connections) {
+    return (
+      <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+        Connection dashboard returned no data.
+      </div>
+    );
+  }
+  if (emptyState !== undefined) return <>{emptyState}</>;
+  return (
+    <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+      No connections match the current filters.
     </div>
   );
 }

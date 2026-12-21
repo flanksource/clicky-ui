@@ -22,7 +22,7 @@ type Story = StoryObj<typeof ReportShell>;
 
 type Checks = ReportProgressBase & { done: string[] };
 
-const STEPS: unknown[] = ["Install", "Configure", "Verify"];
+const STEPS: string[] = ["Install", "Configure", "Verify"];
 
 function Checklist() {
   const { progress, save } = useReportProgress<Checks>({
@@ -31,7 +31,7 @@ function Checklist() {
     create: (revision) => ({ version: 1, revision, done: [] }),
     validate: (input) => {
       const { done } = input;
-      if (!Array.isArray(done) || !done.every((step) => STEPS.includes(step))) {
+      if (!Array.isArray(done) || !done.every((step) => typeof step === "string" && STEPS.includes(step))) {
         throw new Error("done must be an array of known steps");
       }
       return { version: 1, revision: String(input.revision), done: done as string[] };

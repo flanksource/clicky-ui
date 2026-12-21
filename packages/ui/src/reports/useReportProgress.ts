@@ -103,10 +103,15 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
   useLayoutEffect(() => {
     keyRef.current = key;
     latest.current = progress;
+    return () => {
+      // Revokes this instance's authority so a pending import cannot write after unmount or a key switch.
+      keyRef.current = "";
+    };
   });
 
   const persist = useCallback(
     (next: T) => {
+      if (keyRef.current !== key) return;
       let message = "";
       try {
         window.localStorage.setItem(key, JSON.stringify(next));
@@ -121,9 +126,10 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
 
   const save = useCallback(
     (next: T | ((previous: T) => T)) => {
+      if (keyRef.current !== key) return;
       persist(typeof next === "function" ? next(latest.current) : next);
     },
-    [persist],
+    [key, persist],
   );
 
   const importJson = useCallback(
