@@ -109,6 +109,49 @@ describe("ConnectionsPage", () => {
     expect(requests).toContain(`GET ${API_BASE}/connection`);
   });
 
+  it("renders the host's header in place of Add Connection, its create opening the Add Connection dialog", async () => {
+    renderPage({
+      renderHeader: (create) => (
+        <button type="button" disabled={!create} onClick={() => create?.()}>
+          Add Git Connection
+        </button>
+      ),
+    });
+    await screen.findByText("warehouse");
+    expect(screen.queryByRole("button", { name: "Add Connection" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Git Connection" }));
+
+    expect(await screen.findByRole("dialog", { name: "Add Connection" })).toBeInTheDocument();
+  });
+
+  it("gives the header of a read-only catalog no create", async () => {
+    mockApi(readOnlyCatalogRoutes);
+    const header = vi.fn((create: (() => void) | undefined) => (
+      <button type="button" disabled={!create}>
+        Add Git Connection
+      </button>
+    ));
+    renderPage({ renderHeader: header });
+    await screen.findByText("warehouse");
+
+    expect(screen.getByRole("button", { name: "Add Git Connection" })).toBeDisabled();
+  });
+
+  it("lists connections by type in the list layout, without the dashboard's filter, health toolbar, lanes or legend", async () => {
+    renderPage({ layout: "list" });
+
+    const postgres = await screen.findByRole("region", { name: "Postgres" });
+    expect(within(postgres).getByText("warehouse")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Redis" })).getByText("cache")).toBeInTheDocument();
+    expect(screen.queryByText("Storage layer")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check all health" })).not.toBeInTheDocument();
+    expect(screen.queryByText("No namespace")).not.toBeInTheDocument();
+    expect(screen.queryByText("analytics")).not.toBeInTheDocument();
+    expect(screen.queryByText("not checked")).not.toBeInTheDocument();
+    expect(requests).not.toContain(`GET ${API_BASE}/connections/storage`);
+  });
+
   it("renders the host's empty state, which opens the create form pre-filled with the type it picked", async () => {
     mockApi({
       ...baseRoutes,

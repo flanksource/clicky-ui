@@ -23,6 +23,7 @@ import {
 } from "./connectionDashboardModel";
 import { useConnectionDashboard } from "./connectionDashboardQuery";
 import { ConnectionTestButton } from "./connectionTestButton";
+import { connectionTypeMeta } from "./connectionTypes";
 import {
   createConnectionAction,
   isPlainLeftClick,
@@ -53,6 +54,16 @@ export type ConnectionsPageProps = {
    * opens the Add Connection dialog pre-filled with `initialValue`, e.g. `{ type: "postgres" }`.
    */
   renderEmptyState?: (create: (initialValue?: Record<string, unknown>) => void) => ReactNode;
+  /**
+   * Replaces the Add Connection button with the host's own header. `create` opens the Add
+   * Connection dialog; it is undefined until the dashboard loads, and for a read-only catalog.
+   */
+  renderHeader?: (create: (() => void) | undefined) => ReactNode;
+  /**
+   * `dashboard` (the default) is the storage-layer filter, health toolbar and namespace lanes;
+   * `list` groups the connections by type, each under its icon and label, with none of those.
+   */
+  layout?: "dashboard" | "list";
 };
 
 /**
@@ -74,6 +85,8 @@ export function ConnectionsPage({
   formExtensions,
   readOnlyHint,
   renderEmptyState,
+  renderHeader,
+  layout,
 }: ConnectionsPageProps) {
   const [creating, setCreating] = useState<{ initialValue?: Record<string, unknown> }>();
   const dashboard = useConnectionDashboard({ apiBase });
@@ -81,6 +94,10 @@ export function ConnectionsPage({
   const queryClient = useQueryClient();
   const client = useMemo(() => createOperationsApiClient({ baseUrl: apiBase }), [apiBase]);
   const schema = useConnectionSchema(client);
+  const typeLabels = useMemo(
+    () => (layout === "list" && schema.data ? connectionTypeMeta(schema.data).labels : undefined),
+    [layout, schema.data],
+  );
   const { extensions, error: schemaExtensionsError } = useConnectionFormExtensions({
     apiBase,
     schema: schema.data,
@@ -114,7 +131,9 @@ export function ConnectionsPage({
 
   return (
     <div className="space-y-4">
-      {dashboard.data && !catalogReadOnly ? (
+      {renderHeader ? (
+        renderHeader(dashboard.data && !catalogReadOnly ? () => setCreating({}) : undefined)
+      ) : dashboard.data && !catalogReadOnly ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => setCreating({})}>
             Add Connection
@@ -123,6 +142,8 @@ export function ConnectionsPage({
       ) : null}
       <ConnectionDashboardSurface
         apiBase={apiBase}
+        {...(layout ? { layout } : {})}
+        {...(typeLabels ? { typeLabels } : {})}
         renderConnectionLink={renderConnectionLink}
         {...(renderConnectionActions ? { renderConnectionActions } : {})}
         {...(renderEmptyState
