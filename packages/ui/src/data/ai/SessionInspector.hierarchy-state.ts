@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  allHierarchyKeys,
   buildSessionHierarchy,
   checkedSessionIds,
   collectionSession,
@@ -30,6 +31,8 @@ export interface SessionHierarchyState {
     include: boolean
   ) => Promise<void>;
   loadChildren: (node: SessionHierarchyNode) => Promise<SessionHierarchyNode[]>;
+  /** Checks every loaded session, agent and turn. */
+  selectAll: () => void;
   loading: ReadonlySet<string>;
   loadedSessionIds: ReadonlySet<string>;
   errors: ReadonlyMap<string, string>;
@@ -245,6 +248,15 @@ export function useSessionHierarchy(
     [checked, collection, ensureLoaded, loaded, onSelectedSessionIdsChange, roots]
   );
 
+  const selectAll = useCallback(() => {
+    const next = new Set(allHierarchyKeys(roots));
+    setChecked(next);
+    const nextIds = checkedSessionIds(roots, next);
+    if (!sameIds(nextIds, checkedSessionIds(roots, checked))) {
+      onSelectedSessionIdsChange?.(nextIds);
+    }
+  }, [checked, onSelectedSessionIdsChange, roots]);
+
   const currentItem = items.get(collection.currentSessionId)!;
   const current = collectionSession(currentItem, loaded)!;
   return {
@@ -254,6 +266,7 @@ export function useSessionHierarchy(
     checked,
     setBranchChecked,
     loadChildren,
+    selectAll,
     loading,
     loadedSessionIds: new Set([
       ...collection.sessions

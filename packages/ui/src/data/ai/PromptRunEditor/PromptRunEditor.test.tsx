@@ -424,6 +424,21 @@ describe("PromptRunEditor", () => {
   });
 
   describe("with spec tabs", () => {
+    it("hides the variables block when the prompt declares no inputs", () => {
+      render(<Harness initial={VALUE} specTabs={SPEC_RUNTIME_TABS} variablesSchema={{ type: "object", properties: {} }} />);
+      expect(screen.queryByText("Variables")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Variables JSON")).not.toBeInTheDocument();
+    });
+
+    it("edits declared variables with schema fields", () => {
+      render(<Harness initial={VALUE} specTabs={SPEC_RUNTIME_TABS} variablesSchema={{
+        type: "object", properties: { company: { type: "string", title: "Company" } },
+      }} />);
+      fireEvent.change(screen.getByDisplayValue("Acme"), { target: { value: "Example" } });
+      expect(currentValue().variables).toEqual({ company: "Example" });
+      expect(screen.queryByLabelText("Variables JSON")).not.toBeInTheDocument();
+    });
+
     it("leads with the prompt tab and edits the system prompt inline instead of through the modal", () => {
       render(<Harness initial={VALUE} specTabs={SPEC_RUNTIME_TABS} />);
 

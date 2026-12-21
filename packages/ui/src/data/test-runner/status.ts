@@ -291,8 +291,21 @@ function joinChainNames(parent: string | undefined, child: string | undefined): 
   return `${p} > ${c}`;
 }
 
+// Only a pure grouping container collapses. A node with any state of its own —
+// a running, waiting, warned or timed-out step over one foreach item — is a
+// step: merging it into its child would drop its row and its detail.
 function isCollapsibleContainer(t: Test): boolean {
-  return !(t.passed || t.failed || t.aborted || t.skipped || t.pending);
+  return !(
+    t.passed ||
+    t.failed ||
+    t.aborted ||
+    t.skipped ||
+    t.pending ||
+    t.running ||
+    t.waiting ||
+    t.warned ||
+    t.timed_out
+  );
 }
 
 // Re-deriving a collapsed/filtered node invalidates any cached summary; drop it

@@ -126,6 +126,8 @@ export interface SessionViewerProps {
   onPendingToolDecision?:
     | ((decision: SessionToolDecision) => Promise<void> | void)
     | undefined;
+  /** Replaces the "No session activity." text shown for an empty session. */
+  emptyState?: ReactNode;
 }
 
 function toggleInSet<T>(set: ReadonlySet<T>, value: T): Set<T> {
@@ -173,6 +175,7 @@ export function SessionViewer({
   pendingTools = [],
   onPendingToolDecision,
   sizeTokens,
+  emptyState,
 }: SessionViewerProps) {
   const allEvents = useMemo(
     () => mergePendingTools(normalizeSession(session), pendingTools),
@@ -259,7 +262,7 @@ export function SessionViewer({
           className,
         )}
       >
-        No session activity.
+        {emptyState ?? "No session activity."}
       </div>
     );
   }

@@ -16,6 +16,26 @@ import {
 } from "./SessionInspector.collection.fixtures";
 
 describe("SessionInspector session collections", () => {
+  it("counts unselected turns in the empty state and shows activity from all turns", () => {
+    const collection: SessionCollectionInput = {
+      kind: "session-collection",
+      id: "root",
+      currentSessionId: "root",
+      defaultSelectedSessionIds: ["review"],
+      sessions: [
+        { id: "root", label: "Root", session: collectionSession("root", "gpt-5", "root answer", 0.01) },
+        { id: "review", parentId: "root", label: "Review", session: { id: "review", messages: [] } },
+      ],
+    };
+    render(<SessionInspector session={collection} />);
+
+    expect(
+      screen.getByText("No session activity in the selected turns (0 of 1 turn selected)."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show activity from all 1 turn" }));
+    expect(screen.getByText("root answer")).toBeInTheDocument();
+  });
+
   it("shows verification from a selected child session", () => {
     const collection: SessionCollectionInput = {
       ...COLLECTION,
