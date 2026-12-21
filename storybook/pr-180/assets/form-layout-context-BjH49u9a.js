@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-BCiCTKAo.js";import{t}from"./react-BcdEFcws.js";var n,r,i;function a(){return(a=e((()=>{n=t(),r=(0,n.createContext)(new Map),i=(0,n.createContext)(`Static value`)})))()}export{i as n,a as r,r as t};
