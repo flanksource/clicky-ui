@@ -35,8 +35,8 @@ import {
 const CONNECTION_DETAIL_QUERY_KEY = "connection-detail";
 
 export type ConnectionsPageProps = {
-	/** Optional actions beside each connection, outside its edit link. */
-	renderConnectionActions?: ConnectionActionsRenderer;
+  /** Optional actions beside each connection, outside its edit link. */
+  renderConnectionActions?: ConnectionActionsRenderer;
   /** Where the commons-db connections service is mounted, e.g. `/api/v1`. */
   apiBase: string;
   /** The connection whose edit dialog is open; the host keeps it in its route. */
@@ -77,7 +77,7 @@ export type ConnectionsPageProps = {
  * Needs a react-query QueryClientProvider from the host.
  */
 export function ConnectionsPage({
-	renderConnectionActions,
+  renderConnectionActions,
   apiBase,
   selected,
   onSelect,
@@ -103,23 +103,7 @@ export function ConnectionsPage({
     schema: schema.data,
     host: formExtensions,
   });
-  const renderConnectionLink = useCallback<ConnectionLinkRenderer>(
-    (connection, link) => (
-      <a
-        href={connectionHref(connection.id)}
-        className={link.className}
-        title={link.title}
-        onClick={(event) => {
-          if (!isPlainLeftClick(event)) return;
-          event.preventDefault();
-          onSelect(connection.id);
-        }}
-      >
-        {link.children}
-      </a>
-    ),
-    [connectionHref, onSelect],
-  );
+  const renderConnectionLink = useConnectionRowLink(connectionHref, onSelect);
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: [CONNECTION_DASHBOARD_QUERY_KEY] }),
@@ -154,44 +138,120 @@ export function ConnectionsPage({
             }
           : {})}
       />
-      {schemaExtensionsError && (creating || selected) ? (
-        <Modal open onClose={() => (creating ? setCreating(undefined) : onSelect(undefined))} title="Connection form" size="2xl">
-          <div className={CONNECTION_ERROR_BOX}>{schemaExtensionsError}</div>
-        </Modal>
-      ) : creating && !catalogReadOnly ? (
-        <ConnectionFormDialog
-          apiBase={apiBase}
-          client={client}
-          action={createConnectionAction}
-          title="Add Connection"
-          submitLabel="Add Connection"
-          extensions={extensions}
-          footerActions={testAction}
-          {...(creating.initialValue ? { initialValue: creating.initialValue } : {})}
-          onClose={() => setCreating(undefined)}
-          onSaved={() => {
-            setCreating(undefined);
-            void refresh();
-          }}
-        />
-      ) : selected ? (
-        <ConnectionEditDialog
-          key={selected}
-          id={selected}
-          apiBase={apiBase}
-          client={client}
-          extensions={extensions}
-          testAction={testAction}
-          catalogReadOnly={dashboard.isPending ? undefined : catalogReadOnly}
-          readOnlyHint={readOnlyHint}
-          onClose={() => onSelect(undefined)}
-          onChanged={() => {
-            onSelect(undefined);
-            void refresh();
-          }}
-        />
-      ) : null}
+      <ConnectionsPageDialogs
+        apiBase={apiBase}
+        client={client}
+        extensions={extensions}
+        schemaExtensionsError={schemaExtensionsError}
+        creating={creating}
+        selected={selected}
+        catalogReadOnly={catalogReadOnly}
+        catalogPending={dashboard.isPending}
+        testAction={testAction}
+        readOnlyHint={readOnlyHint}
+        onCloseCreate={() => setCreating(undefined)}
+        onSelect={onSelect}
+        onRefresh={() => void refresh()}
+      />
     </div>
+  );
+}
+
+function useConnectionRowLink(
+  connectionHref: (id: string) => string,
+  onSelect: (id: string | undefined) => void,
+): ConnectionLinkRenderer {
+  return useCallback<ConnectionLinkRenderer>(
+    (connection, link) => (
+      <a
+        href={connectionHref(connection.id)}
+        className={link.className}
+        title={link.title}
+        onClick={(event) => {
+          if (!isPlainLeftClick(event)) return;
+          event.preventDefault();
+          onSelect(connection.id);
+        }}
+      >
+        {link.children}
+      </a>
+    ),
+    [connectionHref, onSelect],
+  );
+}
+
+function ConnectionsPageDialogs({
+  apiBase,
+  client,
+  extensions,
+  schemaExtensionsError,
+  creating,
+  selected,
+  catalogReadOnly,
+  catalogPending,
+  testAction,
+  readOnlyHint,
+  onCloseCreate,
+  onSelect,
+  onRefresh,
+}: {
+  apiBase: string;
+  client: SharedOperationsApiClient;
+  extensions: Required<ConnectionFormExtensions>;
+  schemaExtensionsError: string | undefined;
+  creating: { initialValue?: Record<string, unknown> } | undefined;
+  selected: string | undefined;
+  catalogReadOnly: boolean;
+  catalogPending: boolean;
+  testAction: FormActionsRenderer;
+  readOnlyHint: ReactNode;
+  onCloseCreate: () => void;
+  onSelect: (id: string | undefined) => void;
+  onRefresh: () => void;
+}) {
+  if (schemaExtensionsError && (creating || selected)) {
+    return (
+      <Modal open onClose={() => (creating ? onCloseCreate() : onSelect(undefined))} title="Connection form" size="2xl">
+        <div className={CONNECTION_ERROR_BOX}>{schemaExtensionsError}</div>
+      </Modal>
+    );
+  }
+  if (creating && !catalogReadOnly) {
+    return (
+      <ConnectionFormDialog
+        apiBase={apiBase}
+        client={client}
+        action={createConnectionAction}
+        title="Add Connection"
+        submitLabel="Add Connection"
+        extensions={extensions}
+        footerActions={testAction}
+        {...(creating.initialValue ? { initialValue: creating.initialValue } : {})}
+        onClose={onCloseCreate}
+        onSaved={() => {
+          onCloseCreate();
+          onRefresh();
+        }}
+      />
+    );
+  }
+  if (!selected) return null;
+  return (
+    <ConnectionEditDialog
+      key={selected}
+      id={selected}
+      apiBase={apiBase}
+      client={client}
+      extensions={extensions}
+      testAction={testAction}
+      catalogReadOnly={catalogPending ? undefined : catalogReadOnly}
+      readOnlyHint={readOnlyHint}
+      onClose={() => onSelect(undefined)}
+      onChanged={() => {
+        onSelect(undefined);
+        onRefresh();
+      }}
+    />
   );
 }
 
