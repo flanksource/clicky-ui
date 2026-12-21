@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useId, useMemo, type ReactNode } from "react";
 import { Button } from "../components/button";
 import { Combobox } from "../components/Combobox";
 import { Icon } from "../data/Icon";
@@ -6,6 +6,8 @@ import { UiLayers } from "../icons";
 import { useRouter } from "../rpc/router";
 import { ConnectionStorageStatus } from "./ConnectionStorageStatus";
 import { connectionLayerDisplay } from "./connectionLayerDisplay";
+import { connectionTypeLabel } from "./connectionTypes";
+import { ConnectionTypeIcon } from "./iconProvider";
 import { cn } from "../lib/utils";
 import {
   groupConnectionDashboardLanes,
@@ -33,6 +35,14 @@ export type ConnectionDashboardSurfaceProps = {
   renderConnectionLink: ConnectionLinkRenderer;
   /** Replaces the default message when the service reports no connections. */
   emptyState?: ReactNode;
+  /**
+   * `dashboard` (the default) is the storage-layer filter, the fleet's health toolbar and its
+   * namespace lanes. `list` groups the connections by type, each under its icon and label, with
+   * none of those.
+   */
+  layout?: "dashboard" | "list";
+  /** Each type's label, from the schema's `x-enum-labels`: the list layout's headings. */
+  typeLabels?: Record<string, string>;
 };
 
 /**
@@ -60,6 +70,7 @@ export function ConnectionDashboardSurface(
       ...(layer ? [layer] : []),
     ]),
   ];
+  if (props.layout === "list") return <ConnectionDashboardContent {...props} layer="" />;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -111,6 +122,8 @@ function ConnectionDashboardContent({
   requestUrl,
   renderConnectionLink,
   emptyState,
+  layout,
+  typeLabels,
   layer,
 }: ConnectionDashboardSurfaceProps & { layer: string }) {
   const dashboard = useConnectionDashboard({
@@ -172,6 +185,20 @@ function ConnectionDashboardContent({
     );
   }
 
+  if (layout === "list") {
+    return (
+      <ConnectionTypeGroups
+        connections={connections}
+        {...(typeLabels ? { typeLabels } : {})}
+        health={health}
+        pending={pending}
+        onCheck={check}
+        renderConnectionLink={renderConnectionLink}
+        {...(renderConnectionActions ? { renderConnectionActions } : {})}
+      />
+    );
+  }
+
   const checked = connections.filter(
     (connection) =>
       health[connection.id] && health[connection.id]?.state !== "unknown",
@@ -218,6 +245,57 @@ function ConnectionDashboardContent({
         renderConnectionLink={renderConnectionLink}
         {...(renderConnectionActions ? { renderConnectionActions } : {})}
       />
+    </div>
+  );
+}
+
+/** The list layout: a section per connection type, its connections one bordered list. */
+function ConnectionTypeGroups({
+  renderConnectionActions,
+  connections,
+  typeLabels,
+  health,
+  pending,
+  onCheck,
+  renderConnectionLink,
+}: {
+  connections: ConnectionDashboardItem[];
+  typeLabels?: Record<string, string>;
+  health: ConnectionHealthMap;
+  pending: Set<string>;
+  onCheck: (ids: string[], options?: { force?: boolean }) => void;
+  renderConnectionLink: ConnectionLinkRenderer;
+  renderConnectionActions?: ConnectionActionsRenderer;
+}) {
+  const id = useId();
+  const types = [...new Set(connections.map((connection) => connection.type))];
+  return (
+    <div className="flex flex-col gap-6">
+      {types.map((type) => (
+        <section key={type} className="flex flex-col gap-3" aria-labelledby={`${id}-${type}`}>
+          <div className="flex items-center gap-2">
+            <ConnectionTypeIcon type={type} className="size-4" />
+            <h3 id={`${id}-${type}`} className="text-base font-semibold">
+              {connectionTypeLabel(type, typeLabels)}
+            </h3>
+          </div>
+          <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+            {connections
+              .filter((connection) => connection.type === type)
+              .map((connection) => (
+                <ConnectionDashboardRow
+                  key={connection.id}
+                  connection={connection}
+                  health={health[connection.id]}
+                  pending={pending.has(connection.id)}
+                  onCheck={onCheck}
+                  renderConnectionLink={renderConnectionLink}
+                  {...(renderConnectionActions ? { renderConnectionActions } : {})}
+                />
+              ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
