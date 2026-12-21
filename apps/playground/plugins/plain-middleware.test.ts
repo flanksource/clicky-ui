@@ -74,7 +74,7 @@ it("mounts every API without a Vite server and preserves routing and validation"
   registerExportsMiddleware(options);
   registerBlameMiddleware({ ...options, cwd: dir });
   registerConnectionsMiddleware({ ...options, gavel: endpoint, captainURL: "http://127.0.0.1:1" });
-  registerRuntimeProfilesMiddleware({ ...options, modelsURL: "unused", permissionsURL: "unused", resolveURL: "unused", presetsResolveURL: "unused", runtimesURL: "unused" });
+  registerRuntimeProfilesMiddleware({ ...options, whoamiURL: "unused", permissionsURL: "unused", resolveURL: "unused", presetsResolveURL: "unused" });
   registerWorkspaceFilesMiddleware({ ...options, cwd: dir });
   registerRepositoryDocumentsMiddleware({ ...options, endpoint });
   registerBookmarkletMiddleware({ ...options, script: () => "window.bookmarklet = true;" });

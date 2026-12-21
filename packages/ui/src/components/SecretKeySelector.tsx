@@ -1,4 +1,6 @@
-import { createElement, useEffect, useMemo, useState } from "react";
+import { createElement, useContext, useMemo } from "react";
+import { useSecretOptions } from "./use-secret-options";
+import { SecretFieldLabelContext } from "./form-layout-context";
 import {
   K8SSecret,
   K8SConfigmap,
@@ -82,6 +84,7 @@ export type SecretKeySelectorProps = {
    * given.
    */
   allowLiteral?: boolean | undefined;
+  maskLiteral?: boolean;
   /**
    * When true, a chosen name absent from the loaded resources, or a key absent
    * from the chosen keyed resource's keys, is flagged invalid (once the load
@@ -109,9 +112,11 @@ export function SecretKeySelector({
   onePassword,
   sources,
   allowLiteral = true,
+  maskLiteral = false,
   strict = false,
   className,
 }: SecretKeySelectorProps) {
+  const literalLabel = useContext(SecretFieldLabelContext);
   const selectedSource = value?.kind;
   const sourceList = useMemo<SecretValueSource[]>(() => {
     const choices: SecretValueSource[] =
@@ -125,8 +130,7 @@ export function SecretKeySelector({
   const isKeyed =
     source === "secret" || source === "configmap" || source === "helm";
   const isServiceAccount = source === "serviceaccount";
-  const isOnePassword = source === "onepassword";
-  const isLiteral = source === "value";
+
   // A keyed source's refKind drives the loaders; other sources default to "secret".
   const refKind: SecretKind = isKeyed ? (source as SecretKind) : "secret";
 
@@ -138,101 +142,19 @@ export function SecretKeySelector({
   const literalValue = value && value.kind === "value" ? value.value : "";
   const opRef = value && value.kind === "onepassword" ? value.ref : "";
 
-  const [resources, setResources] = useState<SecretResource[]>([]);
-  const [resourcesLoading, setResourcesLoading] = useState(false);
-  const [previews, setPreviews] = useState<KeyPreview[]>([]);
-  const [previewLoading, setPreviewLoading] = useState(false);
-
-  // Load the name list for keyed kinds (secret/configmap/helm) and, when a
-  // loader is supplied, for the serviceaccount source. Other sources list nothing.
-  useEffect(() => {
-    const loader =
-      isKeyed && loadResources
-        ? () => loadResources(refKind)
-        : isServiceAccount && loadServiceAccounts
-          ? loadServiceAccounts
-          : null;
-    if (!loader) {
-      setResources([]);
-      return;
-    }
-    let cancelled = false;
-    setResourcesLoading(true);
-    loader()
-      .then((res) => !cancelled && setResources(res))
-      .finally(() => !cancelled && setResourcesLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [loadResources, loadServiceAccounts, refKind, isKeyed, isServiceAccount]);
-
-  useEffect(() => {
-    if (!isKeyed || !selectedName || !loadKeyPreview) {
-      setPreviews([]);
-      return;
-    }
-    let cancelled = false;
-    setPreviewLoading(true);
-    loadKeyPreview(refKind, selectedName)
-      .then((res) => !cancelled && setPreviews(res))
-      .catch(() => !cancelled && setPreviews([]))
-      .finally(() => !cancelled && setPreviewLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [loadKeyPreview, refKind, selectedName, isKeyed]);
-
-  const [helmValues, setHelmValues] = useState<unknown>();
-  const [helmValuesError, setHelmValuesError] = useState<string>();
-  useEffect(() => {
-    setHelmValues(undefined);
-    setHelmValuesError(undefined);
-    if (source !== "helm" || !selectedName || !loadHelmValues) return;
-    let cancelled = false;
-    loadHelmValues(selectedName)
-      .then((res) => !cancelled && setHelmValues(res))
-      .catch(
-        (err: unknown) =>
-          !cancelled &&
-          setHelmValuesError(err instanceof Error ? err.message : String(err)),
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [loadHelmValues, source, selectedName]);
-
-  const nameOptions = useMemo<ComboboxOption[]>(
-    () => resources.map((r) => ({ value: r.name, label: r.name })),
-    [resources],
-  );
-  const selectedResource = useMemo(
-    () => resources.find((r) => r.name === selectedName),
-    [resources, selectedName],
-  );
-  const keyOptions = useMemo(
-    () => buildKeyOptions(selectedResource?.keys ?? [], previews, selectedKey),
-    [selectedResource, selectedKey, previews],
-  );
-
-  // Strict validity: the name is invalid when it names no loaded resource; the
-  // key is invalid when, with a resolved resource, it isn't one of that
-  // resource's keys. Only names from a listed source are checked (a
-  // serviceaccount source with no loader lists nothing, so it never flags).
-  const listsNames =
-    (isKeyed && !!loadResources) || (isServiceAccount && !!loadServiceAccounts);
-  const nameInvalid =
-    strict &&
-    listsNames &&
-    !!selectedName &&
-    !resourcesLoading &&
-    !selectedResource;
-  const keyInvalid =
-    strict &&
-    isKeyed &&
-    !!selectedKey &&
-    !!selectedResource &&
-    !resourcesLoading &&
-    !(selectedResource.keys ?? []).includes(selectedKey);
+  const options = useSecretOptions({
+    source,
+    refKind,
+    isKeyed,
+    isServiceAccount,
+    selectedName,
+    selectedKey,
+    strict,
+    loadResources,
+    loadServiceAccounts,
+    loadKeyPreview,
+    loadHelmValues,
+  });
 
   const setSource = (next: SecretValueSource) => {
     switch (next) {
@@ -313,33 +235,122 @@ export function SecretKeySelector({
             triggerClassName="size-control-h rounded-md border border-input bg-background"
           />
         </div>
-        {isLiteral ? (
-          <TextField
-            value={literalValue}
-            onChange={setLiteral}
-            placeholder="Static value…"
-            ariaLabel="Static value"
+        <SecretSourceFields
+          source={source}
+          refKind={refKind}
+          selectedName={selectedName}
+          selectedKey={selectedKey}
+          literalValue={literalValue}
+          maskLiteral={maskLiteral}
+          literalLabel={literalLabel}
+          opRef={opRef}
+          onePassword={onePassword}
+          options={options}
+          setLiteral={setLiteral}
+          setOpRef={setOpRef}
+          setName={setName}
+          setKey={setKey}
+        />
+      </div>
+    </div>
+  );
+}
+
+function SecretSourceFields({
+  source,
+  refKind,
+  selectedName,
+  selectedKey,
+  literalValue,
+  maskLiteral,
+  literalLabel,
+  opRef,
+  onePassword,
+  options,
+  setLiteral,
+  setOpRef,
+  setName,
+  setKey,
+}: {
+  source: SecretValueSource;
+  refKind: SecretKind;
+  selectedName: string;
+  selectedKey: string;
+  literalValue: string;
+  maskLiteral: boolean;
+  literalLabel: string;
+  opRef: string;
+  onePassword: SecretKeySelectorProps["onePassword"];
+  options: ReturnType<typeof useSecretOptions>;
+  setLiteral: (value: string) => void;
+  setOpRef: (value: string) => void;
+  setName: (value: string) => void;
+  setKey: (value: string) => void;
+}) {
+  const {
+    nameOptions,
+    keyOptions,
+    resourcesLoading,
+    previewLoading,
+    nameInvalid,
+    keyInvalid,
+    helmValues,
+    helmValuesError,
+  } = options;
+  switch (source) {
+    case "value":
+      return (
+        <TextField
+          value={literalValue}
+          masked={maskLiteral}
+          onChange={setLiteral}
+          placeholder="Static value…"
+          ariaLabel={literalLabel}
+        />
+      );
+    case "onepassword":
+      return onePassword ? (
+        <div className={VALUE_FIELD} data-slot="secret-onepassword-field">
+          <OnePasswordSelector
+            value={opRef}
+            onChange={setOpRef}
+            {...onePassword}
+            allowCustomValue
           />
-        ) : isOnePassword ? (
-          onePassword ? (
-            <div className={VALUE_FIELD} data-slot="secret-onepassword-field">
-              <OnePasswordSelector
-                value={opRef}
-                onChange={setOpRef}
-                {...onePassword}
-                allowCustomValue
-              />
-            </div>
-          ) : (
-            <TextField
-              value={opRef}
-              onChange={setOpRef}
-              placeholder="op://vault/item/field"
-              ariaLabel="1Password reference"
-            />
-          )
-        ) : isServiceAccount ? (
-          <div className={VALUE_FIELD} data-slot="secret-serviceaccount-field">
+        </div>
+      ) : (
+        <TextField
+          value={opRef}
+          onChange={setOpRef}
+          placeholder="op://vault/item/field"
+          ariaLabel="1Password reference"
+        />
+      );
+    case "serviceaccount":
+      return (
+        <div className={VALUE_FIELD} data-slot="secret-serviceaccount-field">
+          <Combobox
+            options={nameOptions}
+            value={selectedName}
+            onChange={setName}
+            allowCustomValue
+            loading={resourcesLoading}
+            invalid={nameInvalid}
+            placeholder="Service account…"
+          />
+        </div>
+      );
+    default:
+      return (
+        <div
+          className={cn(
+            "flex flex-col items-center gap-2 @min-[22rem]/secret:flex-row",
+            SHRINKABLE_FIELD,
+            "grow",
+          )}
+          data-slot="secret-reference-fields"
+        >
+          <div className={RESOURCE_FIELD} data-slot="secret-resource-field">
             <Combobox
               options={nameOptions}
               value={selectedName}
@@ -347,66 +358,46 @@ export function SecretKeySelector({
               allowCustomValue
               loading={resourcesLoading}
               invalid={nameInvalid}
-              placeholder="Service account…"
+              placeholder={`Select ${refKind}…`}
             />
           </div>
-        ) : (
-          <div
-            className={cn(
-              "flex flex-col items-center gap-2 @min-[22rem]/secret:flex-row",
-              SHRINKABLE_FIELD,
-              "grow",
-            )}
-            data-slot="secret-reference-fields"
-          >
-            <div className={RESOURCE_FIELD} data-slot="secret-resource-field">
-              <Combobox
-                options={nameOptions}
-                value={selectedName}
-                onChange={setName}
-                allowCustomValue
-                loading={resourcesLoading}
-                invalid={nameInvalid}
-                placeholder={`Select ${refKind}…`}
+          <div className={KEY_FIELD} data-slot="secret-key-field">
+            {refKind === "helm" ? (
+              <JSONPathField
+                aria-label="Helm value JSONPath"
+                value={selectedKey}
+                onChange={setKey}
+                disabled={!selectedName}
+                invalid={keyInvalid || !!helmValuesError}
+                title={helmValuesError}
+                placeholder={selectedName ? keyPlaceholder(refKind) : "—"}
+                {...(helmValues === undefined ? {} : { json: helmValues })}
               />
-            </div>
-            <div className={KEY_FIELD} data-slot="secret-key-field">
-              {refKind === "helm" ? (
-                <JSONPathField
-                  aria-label="Helm value JSONPath"
-                  value={selectedKey}
-                  onChange={setKey}
-                  disabled={!selectedName}
-                  invalid={keyInvalid || !!helmValuesError}
-                  title={helmValuesError}
-                  placeholder={selectedName ? keyPlaceholder(refKind) : "—"}
-                  {...(helmValues === undefined ? {} : { json: helmValues })}
-                />
-              ) : (
-                <Combobox
-                  options={keyOptions}
-                  value={selectedKey}
-                  onChange={setKey}
-                  allowCustomValue
-                  loading={previewLoading}
-                  invalid={keyInvalid}
-                  placeholder={selectedName ? keyPlaceholder(refKind) : "—"}
-                />
-              )}
-            </div>
+            ) : (
+              <Combobox
+                options={keyOptions}
+                value={selectedKey}
+                onChange={setKey}
+                allowCustomValue
+                loading={previewLoading}
+                invalid={keyInvalid}
+                placeholder={selectedName ? keyPlaceholder(refKind) : "—"}
+              />
+            )}
           </div>
-        )}
-      </div>
-    </div>
-  );
+        </div>
+      );
+  }
 }
 
 function TextField({
+  masked = false,
   value,
   onChange,
   placeholder,
   ariaLabel,
 }: {
+  masked?: boolean;
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
@@ -415,7 +406,8 @@ function TextField({
   return (
     <div className={VALUE_FIELD} data-slot="secret-value-fields">
       <input
-        type="text"
+        type={masked ? "password" : "text"}
+        autoComplete={masked ? "new-password" : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -461,22 +453,3 @@ const SOURCE_LABEL: Record<SecretValueSource, string> = {
   onepassword: "1Password",
   value: "Value",
 };
-
-// buildKeyOptions labels each key with its mid-masked preview value when one is
-// available. A selected key absent from the list is pinned so the selection
-// stays visible.
-function buildKeyOptions(
-  keys: string[],
-  previews: KeyPreview[],
-  selectedKey: string,
-): ComboboxOption[] {
-  const masked = new Map(previews.map((p) => [p.key, p.value]));
-  const base = keys.map((k) => ({
-    value: k,
-    label: masked.has(k) ? `${k} — ${masked.get(k)}` : k,
-  }));
-  if (selectedKey && !base.some((o) => o.value === selectedKey)) {
-    return [{ value: selectedKey, label: selectedKey }, ...base];
-  }
-  return base;
-}

@@ -225,6 +225,41 @@ describe("connectionSchemaFormExtensions", () => {
     expect(await openSourceOptions("Secret value source")).toEqual(["Secret", "ConfigMap", "Helm"]);
   });
 
+  it("edits mail delivery and SMTP fields in one inline form without losing sibling settings", () => {
+    const schema: JsonSchemaObject = {
+      type: "object",
+      properties: {
+        url: { type: "string", title: "SMTP server URL" },
+        properties: {
+          type: "object",
+          title: "Mail delivery",
+          "x-columns": 2,
+          properties: {
+            kubeconfig: { type: "string" },
+            kubecontext: { type: "string" },
+            fromAddress: { type: "string", title: "From address" },
+          },
+        },
+      },
+    };
+    const extensions = connectionSchemaFormExtensions({ apiBase: API_BASE, schema, fetcher: neverFetch, kubernetes: "external" });
+    const value = { url: "smtp://mail.example.org:587", properties: { kubecontext: "test" } };
+    const onChange = vi.fn();
+    const { container } = render(
+      <JsonSchemaForm inline schema={schema} value={value} onChange={onChange} pre={extensions.pre} post={extensions.post} />,
+    );
+    expect(container.querySelectorAll("[data-json-schema-form]")).toHaveLength(1);
+    const address = screen.getByRole("textbox", { name: "From address" });
+    const addressRow = address.closest(".grid-cols-subgrid");
+    expect(addressRow).toBeTruthy();
+    expect(addressRow?.parentElement?.closest("[data-jsf-inline-grid]")).toHaveClass("grid-cols-subgrid");
+    expect(address.closest("[data-jsf-inline-section]")).toHaveClass("grid-cols-subgrid");
+    fireEvent.change(address, { target: { value: "ops@example.org" } });
+    expect(onChange).toHaveBeenCalledWith({
+      url: value.url, properties: { kubecontext: "test", fromAddress: "ops@example.org" },
+    });
+  });
+
   it("leaves hoisted address fields beside the URL rather than repeating them in the properties group", () => {
     const schema: JsonSchemaObject = {
       type: "object",
@@ -295,7 +330,7 @@ describe("mergeConnectionFormExtensions", () => {
 });
 
 describe("connection Kubernetes placement", () => {
-  it("leaves kubeconfig and kubecontext out of the form when the host places them externally", () => {
+  it.each([true, false])("keeps database fields when Kubernetes is external (schema available: %s)", (available) => {
     const schema: JsonSchemaObject = {
       type: "object",
       properties: {
@@ -312,7 +347,7 @@ describe("connection Kubernetes placement", () => {
     };
     const extensions = connectionSchemaFormExtensions({
       apiBase: API_BASE,
-      schema,
+      schema: available ? schema : {},
       fetcher: neverFetch as ConnectionJsonFetcher,
       kubernetes: "external",
     });

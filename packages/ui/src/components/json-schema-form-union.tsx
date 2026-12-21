@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
-import { Select } from "./select";
+import { Combobox } from "./Combobox";
 import { SegmentedControl } from "./SegmentedControl";
 import {
-  unionBranches, matchesUnionBranch, branchLabels, branchType, seedUnionBranch,
+  unionBranches, matchesUnionBranch, branchLabels, branchType, seedUnionBranch, carryOverToBranch,
   stringListBranch, stringListTags, stringListValue,
 } from "./json-schema-form-union-model";
 import type { FieldControl, RenderContext } from "./json-schema-form-types";
@@ -43,22 +43,33 @@ function BranchControl({ field, fieldId, ctx }: { field: FieldControl; fieldId: 
     ["string", "number", "integer", "boolean"].includes(branchType(item)) && Object.keys(item).every((key) => key === "type"),
   );
   const disabled = ctx.readOnly || field.readOnly;
-  const options = branchLabels(branches).map((label, i) => ({ value: String(i), label }));
+  const options = branchLabels(branches).map((label, i) => ({ value: String(i), label, branch: branches[i]! }));
   const selectBranch = (value: string) => {
     const next = Number(value);
     const target = branches[next];
     if (!target) throw new Error(`Unknown union variant ${next}`);
     if (matched >= 0) drafts.current.set(selected, field.value);
     setPreferred(next);
-    field.onChange(drafts.current.has(next) ? drafts.current.get(next) : seedUnionBranch(target));
+    if (drafts.current.has(next)) return field.onChange(drafts.current.get(next));
+    // A literal branch (an object const or enum) is its value; only a branch of
+    // properties carries the shared fields over.
+    const literal = target.const !== undefined || target.enum !== undefined;
+    field.onChange(branchType(target) === "object" && !literal ? carryOverToBranch(target, field.value) : seedUnionBranch(target));
   };
   // Like the endpoint access-mode picker: a segmented choice above the branch
-  // fields, falling back to a select once the choice set is too large to scan.
+  // fields, falling back to a searchable combobox once the choice set is too
+  // large to scan; it shows each branch's `x-icon` and description and filters on both.
   const picker = options.length <= MAX_SEGMENTED_BRANCHES
     ? <SegmentedControl value={String(selected)} wrap aria-label={`${field.label} format`} onChange={selectBranch}
       options={options.map((option) => ({ id: option.value, label: option.label, ...(disabled ? { disabled } : {}) }))} />
-    : <Select id={`${fieldId}-variant`} aria-label={`${field.label} format`} value={String(selected)} disabled={disabled}
-      options={options} onChange={(event) => selectBranch(event.target.value)} />;
+    : <Combobox id={`${fieldId}-variant`} ariaLabel={`${field.label} format`} value={String(selected)} required allowCustomValue={false}
+      {...(disabled ? { disabled } : {})} size={ctx.size}
+      options={options.map(({ value, label, branch: item }) => ({
+        value, label,
+        ...(item["x-icon"] ? { icon: item["x-icon"] } : {}),
+        ...(item.description ? { description: item.description } : {}),
+      }))}
+      onChange={(value) => value && selectBranch(value)} />;
   return <div className="flex min-w-0 flex-col gap-density-2" data-jsf-union>
     {!inferFromValue && <div className="min-w-0">{picker}</div>}
     {branchType(branch) === "null" ? <code>null</code> : nodes?.value}

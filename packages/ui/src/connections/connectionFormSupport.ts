@@ -9,6 +9,7 @@ import {
   type ConnectionFormExtensions,
 } from "./connectionsPageModel";
 import { connectionSchemaFormExtensions } from "./connectionSchemaFormExtensions";
+import type { ConnectionEditorExtensions } from "./connectionSchemaFormExtensions";
 import type { ConnectionJsonFetcher } from "./connectionSchemaFormExtensions";
 
 export const CONNECTION_ERROR_BOX =
@@ -50,8 +51,8 @@ export function useConnectionFormExtensions({
   host?: ConnectionFormExtensions | undefined;
   fetcher?: ConnectionJsonFetcher | undefined;
   kubernetes?: "form" | "external" | undefined;
-}): { extensions: Required<ConnectionFormExtensions>; error?: string } {
-  const derived = useMemo((): { extensions?: Required<ConnectionFormExtensions>; error?: string } => {
+}): { extensions: ConnectionEditorExtensions; error?: string } {
+  const derived = useMemo((): { extensions?: ConnectionEditorExtensions; error?: string } => {
     if (!schema) return {};
     try {
       return {
@@ -59,7 +60,7 @@ export function useConnectionFormExtensions({
           apiBase,
           schema,
           ...(fetcher ? { fetcher } : {}),
-          ...(kubernetes ? { kubernetes } : {}),
+          kubernetes: kubernetes ?? "header",
         }),
       };
     } catch (err) {
@@ -67,7 +68,10 @@ export function useConnectionFormExtensions({
     }
   }, [apiBase, schema, fetcher, kubernetes]);
   const extensions = useMemo(
-    () => connectionFormExtensions(mergeConnectionFormExtensions(derived.extensions, host)),
+    () => ({
+      ...connectionFormExtensions(mergeConnectionFormExtensions(derived.extensions, host)),
+      ...(derived.extensions?.header ? { header: derived.extensions.header } : {}),
+    }),
     [derived.extensions, host],
   );
   return { extensions, ...(derived.error ? { error: derived.error } : {}) };

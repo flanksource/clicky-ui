@@ -19,6 +19,7 @@ import {
   emptyListLine,
   itemSummaryFor,
   resolveItemSpec,
+  withBranchIcon,
 } from "./json-schema-form-item-summary";
 import {
   arrayValue,
@@ -62,10 +63,8 @@ export function AccordionArray({
   const childCtx = accordionItemContext({ field, ctx, readOnly });
 
   function summaryFor(item: unknown, index: number) {
-    return (
-      field.itemSummary?.({ item, index }) ??
-      itemSummaryFor({ item, index, spec, itemSchema })
-    );
+    const custom = field.itemSummary?.({ item, index });
+    return custom ? withBranchIcon(custom, itemSchema, item) : itemSummaryFor({ item, index, spec, itemSchema });
   }
 
   function renderSummary({
@@ -155,7 +154,7 @@ export function AccordionArray({
       focusSelector="[data-jsf-input]"
       itemLabel={({ item, index }) => summaryFor(item, index).title}
       allowReorder={itemActionsAllow(spec, "reorder")}
-      allowDuplicate={itemActionsAllow(spec, "duplicate")}
+      allowDuplicate={itemActionsAllow(spec, "duplicate") && canAddItem(field, items.length)}
       allowRemove={itemActionsAllow(spec, "remove") && canRemoveItem(field, items.length)}
       // AccordionList shows its add row only when it is given something to
       // create, so withholding onCreate at maxItems is how the bound reaches it.

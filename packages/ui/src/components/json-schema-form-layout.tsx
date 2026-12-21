@@ -1,4 +1,4 @@
-import { useContext, useId, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useMemo, useState, type ReactNode } from "react";
 import { SectionActionsContext } from "./json-schema-form-section-actions";
 import { PropertiesContext } from "../data/properties-context";
 import { cn } from "../lib/utils";
@@ -57,7 +57,10 @@ export interface FieldsGridProps {
   children: ReactNode;
 }
 
+const InlineSection = createContext(false);
+
 export function FieldsGrid(props: FieldsGridProps) {
+  const inheritTracks = useContext(InlineSection);
   const { layout, size, columns, columnMinWidth, columnsMaxWidth, className, children } = props;
   const propertiesParent = useContext(PropertiesContext);
   const engines = useContext(FormLayoutEnginesContext);
@@ -82,11 +85,19 @@ export function FieldsGrid(props: FieldsGridProps) {
     );
   }
   if (layout.mode === "inline") {
+    if (inheritTracks) {
+      return (
+        <div data-jsf-inline-grid className={cn("col-span-full grid min-w-0 grid-cols-subgrid", inlineRowGapClass[size], className)}>
+          <InlineSection.Provider value={false}>{children}</InlineSection.Provider>
+        </div>
+      );
+    }
     const labelTrack = layout.labelWidth ?? `fit-content(${layout.labelMaxWidth ?? "40ch"})`;
     const valueMaxWidth = layout.valueMaxWidth ?? "600px";
     return (
       <div
-        className={cn("grid", inlineRowGapClass[size], className)}
+        data-jsf-inline-grid
+        className={cn("grid min-w-0 @max-md/jsf:!grid-cols-1", inlineRowGapClass[size], className)}
         style={{
           gridTemplateColumns: `${labelTrack} minmax(0, ${valueMaxWidth})`,
         }}
@@ -98,7 +109,7 @@ export function FieldsGrid(props: FieldsGridProps) {
   if (columns === "auto") {
     return (
       <div
-        className={cn("grid gap-x-4", stackedRowGapClass[size], className)}
+        className={cn("grid gap-x-4 @max-md/jsf:!grid-cols-1 @max-md/jsf:*:!col-span-full", stackedRowGapClass[size], className)}
         style={{
           gridTemplateColumns: `repeat(auto-fill, minmax(${columnMinWidth ?? DEFAULT_COLUMN_MIN_WIDTH}, 1fr))`,
           ...(columnsMaxWidth ? { maxWidth: columnsMaxWidth } : {}),
@@ -111,7 +122,7 @@ export function FieldsGrid(props: FieldsGridProps) {
   if (columns && columns > 1) {
     return (
       <div
-        className={cn("grid gap-x-3", stackedRowGapClass[size], className)}
+        className={cn("grid gap-x-3 @max-md/jsf:!grid-cols-1 @max-md/jsf:*:!col-span-full", stackedRowGapClass[size], className)}
         style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
       >
         {children}
@@ -156,7 +167,7 @@ export function FieldWrapper({
 }) {
   if (layout.mode === "inline") {
     return (
-      <div className="col-span-2 grid grid-cols-subgrid items-start gap-x-3 gap-y-0.5">
+      <div className="col-span-full grid min-w-0 grid-cols-subgrid items-start gap-x-3 gap-y-0.5 @max-md/jsf:[&>*]:col-span-full">
         <div
           className={cn(
             "flex min-w-0 items-center",
@@ -309,6 +320,7 @@ export function SectionHeading({
 // the post extensions that decorate every other field's label decorate a
 // section's header too.
 export function ObjectSection({
+  inline = false,
   heading,
   actions,
   actionsOwner,
@@ -319,6 +331,7 @@ export function ObjectSection({
   reveal = false,
   children,
 }: {
+  inline?: boolean;
   heading: ReactNode;
   /** Right-aligned header-row actions, e.g. a nullable section's clear. */
   actions?: ReactNode;
@@ -343,12 +356,16 @@ export function ObjectSection({
   // Always provided (null without a slot), so the body keeps its identity when the slot mounts and a nested
   // section's body never sees an outer section's slot.
   const body = (
-    <SectionActionsContext.Provider value={actionsContext}>{children}</SectionActionsContext.Provider>
+    <SectionActionsContext.Provider value={actionsContext}>
+      <InlineSection.Provider value={inline}>{children}</InlineSection.Provider>
+    </SectionActionsContext.Provider>
   );
   return (
     <div
+      data-jsf-inline-section={inline || undefined}
       className={cn(
-        "col-span-full flex min-w-0 max-w-full flex-col",
+        "col-span-full min-w-0 max-w-full",
+        inline ? "grid grid-cols-subgrid [&>*]:col-span-full" : "flex flex-col",
         fieldInnerGapClass[size],
       )}
     >

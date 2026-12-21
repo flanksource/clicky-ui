@@ -52,12 +52,16 @@ function RuntimeBarStory({
   className,
   showTimeout = false,
   showCost = false,
+  workspaces,
+  hosted = false,
 }: {
   initial: AISpecRuntimeValue;
   families?: RuntimeBarProps["families"];
   className?: RuntimeBarProps["className"];
   showTimeout?: boolean;
   showCost?: boolean;
+  workspaces?: RuntimeBarProps["workspaces"];
+  hosted?: boolean;
 }) {
   const [value, setValue] = useState<AISpecRuntimeValue>(initial);
   return (
@@ -70,6 +74,8 @@ function RuntimeBarStory({
         className={className}
         showTimeout={showTimeout}
         showCost={showCost}
+        workspaces={workspaces}
+        hosted={hosted}
       />
       <pre className="rounded-md border border-border bg-muted/30 p-3 font-mono text-xs text-muted-foreground">
         {JSON.stringify(value, null, 2)}
@@ -108,6 +114,26 @@ export const WithModelAndEffort: Story = {
         effort: "high",
       }}
     />
+  ),
+};
+
+const WORKSPACES: RuntimeBarProps["workspaces"] = [
+  { name: "substrate-beta", modes: ["agent", "cli"] },
+  { name: "substrate-prod" },
+];
+
+// Substrate backends follow the catalog modes; picking one writes
+// sandbox {mode: substrate, backend} and keeps a mode the backend serves.
+export const SubstrateWorkspaces: Story = {
+  render: () => (
+    <RuntimeBarStory initial={{ mode: "cli" }} workspaces={WORKSPACES} />
+  ),
+};
+
+// A hosted server runs nothing locally: only API modes and workspaces.
+export const Hosted: Story = {
+  render: () => (
+    <RuntimeBarStory initial={{ mode: "api" }} workspaces={WORKSPACES} hosted />
   ),
 };
 

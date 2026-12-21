@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { Loading } from "./loading";
 import { FormFieldFilter } from "./json-schema-form-filter-input";
+import { PropertyFocusBoundary } from "./json-schema-form-properties";
 import { useSchemaExtensions, withoutExtensionSources } from "./json-schema-form-schema-extensions";
 import { FieldsGrid } from "./json-schema-form-layout";
 import { FormErrorSummary } from "./json-schema-form-error-display";
@@ -277,7 +278,7 @@ function JsonSchemaFormBody(props: FormBodyProps) {
     <FormLookupProvider handlers={extensions.lookups} {...(lookupFetcher ? { fetcher: lookupFetcher } : {})}>
       <FormConnectionContext.Provider value={connectionApiBase}>
         <FormLayoutEnginesContext.Provider value={extensions.layouts}>
-          <div data-json-schema-form className={cn("relative flex flex-col", fieldInnerGapClass[effectiveSize])}>
+          <div data-json-schema-form className={cn("@container/jsf relative flex min-w-0 flex-col", fieldInnerGapClass[effectiveSize])}>
             {showPreferencesMenu && !inPickerPhase && (
               <PreferencesMenu
                 size={effectiveSize}
@@ -301,15 +302,17 @@ function JsonSchemaFormBody(props: FormBodyProps) {
               </div>
             )}
             {unmatchedErrors.length > 0 && <ErrorSummary errors={unmatchedErrors} />}
-            <JsonSchemaFormFields
-              schema={resolvedSchema}
-              ctx={ctx}
-              discKey={discKey}
-              value={effectiveValue}
-              onChange={onChange}
-              hiddenKeys={hiddenKeys}
-              objectRows={objectRows}
-            />
+            <PropertyFocusBoundary>
+              <JsonSchemaFormFields
+                schema={resolvedSchema}
+                ctx={ctx}
+                discKey={discKey}
+                value={effectiveValue}
+                onChange={onChange}
+                hiddenKeys={hiddenKeys}
+                objectRows={objectRows}
+              />
+            </PropertyFocusBoundary>
           </div>
         </FormLayoutEnginesContext.Provider>
       </FormConnectionContext.Provider>

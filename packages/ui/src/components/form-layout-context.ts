@@ -6,3 +6,5 @@ import type { LayoutEngine } from "./json-schema-form-extension-api";
 // into can swap to the active engine's Grid at any depth without each call site
 // threading it.
 export const FormLayoutEnginesContext = createContext<ReadonlyMap<string, LayoutEngine>>(new Map());
+
+export const SecretFieldLabelContext = createContext("Static value");

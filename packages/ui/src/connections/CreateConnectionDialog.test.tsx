@@ -73,7 +73,7 @@ describe("CreateConnectionDialog", () => {
     expect(requests).toContain(`POST ${API_BASE}/connection`);
   });
 
-  it("edits kubeconfig and kubecontext as a row of the form, as the connections page's add form does", async () => {
+  it("scopes inline secret selectors from the header dropdown and saves one draft", async () => {
     // commons-db's schema adds both to every type's properties (query/schema addKubernetesSelection).
     const withKubernetes = structuredClone(connectionSchemaFixture);
     const postgres = (withKubernetes.allOf as Array<{ then: JsonSchemaObject }>)[0]!.then;
@@ -86,14 +86,33 @@ describe("CreateConnectionDialog", () => {
       },
     };
     mockService(CREATED, withKubernetes);
-    renderDialog();
+    renderDialog({ initialValue: { ...DRAFT, password: "secret://db/password" } });
 
     const dialog = await screen.findByRole("dialog", { name: /New Postgres connection/ });
-    const context = await within(dialog).findByRole("combobox", { name: "Kubecontext" });
-    const kubeconfig = within(dialog).getByRole("textbox", { name: "Kubeconfig file" });
-    expect(context.closest("[data-slot=modal-body]")).not.toBeNull();
-    expect(kubeconfig.closest("[data-slot=modal-body]")).not.toBeNull();
-    expect(within(dialog.querySelector("h2")!).queryByText("kind-dev")).toBeNull();
+    const trigger = await within(dialog).findByRole("button", { name: /kind-dev.*analytics/ });
+    expect(trigger.closest("[data-slot=modal-body]")).toBeNull();
+    expect(within(dialog).queryByRole("tab", { name: "Kubecontext" })).toBeNull();
+    expect(within(dialog).queryByLabelText("Namespace")).toBeNull();
+    expect(within(dialog).queryByLabelText("Kubeconfig file")).toBeNull();
+    expect(within(dialog).queryByDisplayValue("secret://db/password")).toBeNull();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Username" }), { target: { value: "report-reader" } });
+    expect(within(dialog).getAllByRole("combobox", { name: "Secret value source" })).toHaveLength(3);
+    fireEvent.click(trigger);
+    const panel = await screen.findByRole("dialog", { name: "Edit Kubernetes context" });
+    expect(within(panel).getByRole("combobox", { name: "Kubecontext" })).toBeInTheDocument();
+    const kubeconfig = within(panel).getByRole("textbox", { name: "Kubeconfig file" });
+    fireEvent.change(kubeconfig, { target: { value: "/config/dev" } });
+    await waitFor(() => expect(requests).toContainEqual(expect.stringMatching(
+      /connections\/secrets\?.*namespace=analytics.*kubeconfig=%2Fconfig%2Fdev/,
+    )));
+    fireEvent.focus(within(panel).getByRole("combobox", { name: "Namespace" }));
+    fireEvent.mouseDown(await screen.findByRole("option", { name: "default" }));
+    await waitFor(() => expect(requests).toContainEqual(expect.stringMatching(/connections\/secrets\?.*namespace=default/)));
+    fireEvent.click(trigger);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create and select" }));
+    await waitFor(() => expect(posted).toMatchObject({
+      ...DRAFT, namespace: "default", username: "report-reader", password: "secret://db/password", properties: { kubeconfig: "/config/dev" },
+    }));
   });
 
   it("names a connection without a namespace by its bare ref", async () => {

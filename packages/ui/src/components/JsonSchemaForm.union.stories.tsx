@@ -30,10 +30,35 @@ const schema: JsonSchemaObject = {
   },
 };
 
-function UnionHarness() {
-  const [value, setValue] = useState<Record<string, unknown>>({});
+// A step whose `kind` picks one of more branches than a segmented control
+// fits, each with an icon and a description: the gavel fixture step list.
+const stepKind = (kind: string, icon: string, description: string, field: string): JsonSchemaProperty => ({
+  title: kind, description, "x-icon": icon, type: "object", required: ["kind"],
+  properties: { kind: { const: kind }, name: { title: "Name", type: "string" }, [field]: { title: field, type: "string" } },
+});
+
+const stepsSchema: JsonSchemaObject = {
+  properties: {
+    step: {
+      title: "Step",
+      oneOf: [
+        stepKind("exec", "terminal", "Run a script or executable and assert on its output.", "script"),
+        stepKind("query", "database", "Run a query profile against a connection.", "connection"),
+        stepKind("test", "beaker", "Run gavel test over packages.", "focus"),
+        stepKind("lint", "list-checks", "Run gavel lint over files.", "linters"),
+        stepKind("ai", "robot-ai", "Have an AI verifier grade the change against criteria.", "prompt"),
+        stepKind("browser", "browser", "Drive a browser over CDP.", "session"),
+        stepKind("pull_request", "git-pr", "Read or update a pull request.", "url"),
+        stepKind("form", "form", "Ask a person to fill a form while the run waits.", "title"),
+      ],
+    },
+  },
+};
+
+function UnionHarness({ schema: shown = schema, initial = {} }: { schema?: JsonSchemaObject; initial?: Record<string, unknown> }) {
+  const [value, setValue] = useState<Record<string, unknown>>(initial);
   return <div className="max-w-xl space-y-3">
-    <JsonSchemaForm schema={schema} value={value} onChange={setValue} showPreferencesMenu={false} />
+    <JsonSchemaForm schema={shown} value={value} onChange={setValue} showPreferencesMenu={false} />
     <pre role="status" className="text-xs">{JSON.stringify(value)}</pre>
   </div>;
 }
@@ -57,5 +82,22 @@ export const NestedObjectBranches: Story = {
     await expect(canvas.getByRole("radio", { name: "Field Answer" })).toBeChecked();
     await expect(canvas.queryByRole("textbox", { name: /^Type/ })).not.toBeInTheDocument();
     await expect(canvas.getByRole("status")).toHaveTextContent('{"dueDate":{"type":"field","fieldRef":{"name":"DueDate"}}}');
+  },
+};
+
+// More branches than a segmented control fits: a searchable combobox whose
+// options carry each branch's icon and description.
+export const ManyBranchesCombobox: Story = {
+  args: { schema: stepsSchema, initial: { step: { kind: "exec" } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const picker = canvas.getByRole("combobox", { name: "Step format" });
+    await expect(picker).toHaveValue("exec");
+    fireEvent.focus(picker);
+    fireEvent.change(picker, { target: { value: "connection" } });
+    const options = within(document.body).getAllByRole("option");
+    await expect(options.map((option) => option.textContent)).toEqual(["queryRun a query profile against a connection."]);
+    fireEvent.mouseDown(options[0]!);
+    await expect(canvas.getByRole("status")).toHaveTextContent('{"step":{"kind":"query"}}');
   },
 };

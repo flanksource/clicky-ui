@@ -331,6 +331,11 @@ export {
   type RuntimeBarProps,
   type RuntimeBarValue,
 } from "../runtime/RuntimeBar";
+export {
+  type RuntimeBarSandbox,
+  type RuntimeBarWorkspace,
+} from "../runtime/RuntimeBar.workspace";
+export { workspacesFromSandboxCatalog } from "./sandbox-workspaces";
 export { runtimeSpecFields } from "./runtime-spec-fields";
 export { SpecRuntimeBar, type SpecRuntimeBarProps } from "./SpecRuntimeBar";
 export {

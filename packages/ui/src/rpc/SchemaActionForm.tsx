@@ -1,18 +1,11 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { Button } from "../components/button";
 import { SplitButton } from "../components/SplitButton";
-import { JsonSchemaForm } from "../components/JsonSchemaForm";
 import { Tabs } from "../layout/Tabs";
-import Ajv from "ajv/dist/2020.js";
+import Ajv, { type ErrorObject } from "ajv/dist/2020.js";
+import { SchemaActionFields, SchemaActionYamlPanel } from "./SchemaActionPanels";
 import { applySchemaDefaults } from "../components/json-schema-form-defaults";
 import { rehydrateRefs } from "../components/json-schema-form-refs";
 import type {
@@ -21,20 +14,12 @@ import type {
   PostExtension,
 } from "../components/json-schema-form-types";
 import { useOperationLookupFetcher } from "./operationLookupFetcher";
-import {
-  collectionPath,
-  resolveActionPath,
-  scalarValues,
-} from "./schemaActionPath";
+import { collectionPath } from "./schemaActionPath";
+import { useSchemaActionSubmission } from "./use-schema-action-submission";
 import type { ExecutionResponse, ResolvedOperation } from "./types";
 import type { OperationsApiClient } from "./useOperations";
 import type { MonacoValidationState } from "../monaco/types";
 
-const LazyMonacoSchemaEditor = lazy(() =>
-  import("../monaco/MonacoSchemaEditor").then((module) => ({
-    default: module.MonacoSchemaEditor,
-  })),
-);
 let schemaActionEditorSequence = 0;
 
 // FormActionContext is handed to a footerActions renderer so a host app can add
@@ -127,100 +112,43 @@ export function SchemaActionForm({
     retry: 0,
   });
 
-  const [value, setValue] = useState<Record<string, unknown>>(
-    initialValue ?? {},
-  );
-  const [view, setView] = useState<"form" | "yaml">("form");
-  const [yamlText, setYamlText] = useState(() =>
-    stringifyYaml(initialValue ?? {}),
-  );
-  const [yamlError, setYamlError] = useState("");
-  const [yamlValidation, setYamlValidation] = useState<MonacoValidationState>({
-    status: "valid",
-    errors: [],
-  });
-  const [error, setError] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  // Monaco keys models by path. A React useId can be reused after one dialog
-  // unmounts and another occupies the same tree position, briefly exposing the
-  // previous dialog's retained model during deferred StrictMode-safe cleanup.
-  const [editorId] = useState(() => ++schemaActionEditorSequence);
-  const editorPath = `file:///clicky-schema-action-${editorId}.yaml`;
-  const validate = useMemo(
-    () =>
-      schemaQuery.data
-        ? new Ajv({
-            strict: false,
-            allErrors: true,
-            verbose: true,
-            validateFormats: false,
-          }).compile(schemaQuery.data)
-        : undefined,
-    [schemaQuery.data],
-  );
-  // A property marked x-clicky-submit-target (e.g. a connection's storage layer)
-  // says where the entity is saved rather than what it is, so it is chosen from
-  // the save split button instead of being edited as a form field.
-  const target = schemaQuery.data
-    ? submitTarget(schemaQuery.data, value)
-    : undefined;
-  const targetName = target?.name;
-  const formSchema = useMemo(
-    () =>
-      schemaQuery.data && targetName
-        ? withoutProperty(schemaQuery.data, targetName)
-        : schemaQuery.data,
-    [schemaQuery.data, targetName],
-  );
-  const validForm =
-    validate?.(target ? { ...value, [target.name]: target.current } : value) ??
-    true;
-  // The baseline takes the defaults of the schema the form edits, the same ones
-  // JsonSchemaForm writes into the draft on mount; a submit target's default is
-  // applied at save time and never enters the draft, so it is no edit.
-  const baseline = useMemo(
-    () =>
-      formSchema
-        ? applySchemaDefaults(rehydrateRefs(formSchema), initialValue ?? {})
-        : (initialValue ?? {}),
-    [formSchema, initialValue],
-  );
-  const dirty =
-    JSON.stringify(value) !== JSON.stringify(baseline) ||
-    (view === "yaml" && yamlText !== stringifyYaml(value));
-  // A blank required field on an untouched form is still to be filled in, not a
-  // mistake, so missing-field errors wait for the first edit; an invalid value
-  // (e.g. a stored entity that no longer validates) is shown at once. Save stays
-  // disabled either way. A field required by both the base schema and the
-  // selected variant fails both, but is reported once.
-  const formErrors = uniqueBy(
-    (validate?.errors ?? [])
-      .filter((e) => e.keyword !== "if" && (dirty || e.keyword !== "required"))
-      .map((e) => ({
-        instancePath:
-          e.keyword === "required"
-            ? `${e.instancePath}/${e.params.missingProperty}`
-            : e.instancePath,
-        message:
-          e.keyword === "required"
-            ? "Required"
-            : ((e.keyword === "not"
-                ? (e.schema as { description?: string }).description
-                : undefined) ??
-              e.message ??
-              "Invalid value"),
-      })),
-    (e) => `${e.instancePath}\u0000${e.message}`,
-  );
+  const {
+    value,
+    setValue,
+    view,
+    changeView,
+    yamlText,
+    yamlError,
+    yamlValidation,
+    changeYaml,
+    setYamlValidation,
+    editorPath,
+  } = useSchemaActionDraft(initialValue);
+  const { target, formSchema, validForm, formErrors, dirty } =
+    useSchemaActionValidation({
+      schema: schemaQuery.data,
+      initialValue,
+      value,
+      view,
+      yamlText,
+    });
   const blocked = submitBlocker?.(value);
   const canSubmit =
     validForm &&
     !blocked &&
     !yamlError &&
     (view !== "yaml" || yamlValidation.status === "valid");
-  const handleValidationChange = useCallback((next: MonacoValidationState) => {
-    setYamlValidation(next);
-  }, []);
+  const { handleSubmit, isSubmitting, error, setError } =
+    useSchemaActionSubmission({
+      client,
+      action,
+      lockedValues,
+      onSuccess,
+      method,
+      value,
+      target,
+      canSubmit,
+    });
 
   function renderSlots(slots: SchemaActionFormSlots) {
     if (renderLayout) return renderLayout({ ...slots, dirty });
@@ -247,58 +175,95 @@ export function SchemaActionForm({
   const schema = schemaQuery.data;
   if (!schema) return <>{renderSlots({ body: fallback })}</>;
 
-  async function handleSubmit(overrides: Record<string, unknown> = {}) {
-    if (!client.submitForm) return;
-    const submitted = {
-      ...value,
-      ...(target ? { [target.name]: target.current } : {}),
-      ...overrides,
-    };
-    if (!canSubmit) {
-      setError("Fix the YAML before saving.");
-      return;
-    }
-    setIsSubmitting(true);
-    setError("");
-    try {
-      const path = resolveActionPath(action.path, {
-        ...scalarValues(submitted),
-        ...lockedValues,
-      });
-      // Entity update operations do not always encode their identifier in the
-      // path. Clicky can expose an entity-scoped PUT on the collection path and
-      // use x-clicky.idParam to lock the row id in the action context. Keep
-      // locked values out of the editable form, but include any values that
-      // were not consumed by path placeholders in the request body.
-      const pathParams = new Set(
-        Array.from(action.path.matchAll(/\{([^{}]+)\}/g), (match) => match[1]),
-      );
-      const lockedBodyValues = Object.fromEntries(
-        Object.entries(lockedValues ?? {}).filter(
-          ([name]) => !pathParams.has(name),
-        ),
-      );
-      const response = await client.submitForm(
-        path,
-        method,
-        { ...submitted, ...lockedBodyValues },
-        {
-          Accept: "application/json+clicky",
-        },
-      );
-      if (response.error) {
-        setError(response.error);
-        return;
-      }
-      onSuccess?.(response);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : String(err ?? "Unknown error"),
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
+  const body = (
+    <div className="space-y-4">
+      <Tabs
+        tabs={[
+          { id: "form", label: "Form" },
+          { id: "yaml", label: "YAML" },
+        ]}
+        value={view}
+        onChange={changeView}
+      />
+      {view === "form" ? (
+        <SchemaActionFields
+          schema={formSchema ?? schema}
+          value={value}
+          onChange={setValue}
+          errors={formErrors}
+          hiddenKeys={hiddenKeys}
+          pre={formPre}
+          post={formPost}
+          lookupFetcher={lookupFetcher}
+        />
+      ) : (
+        <SchemaActionYamlPanel
+          schema={schema}
+          editorPath={editorPath}
+          yamlText={yamlText}
+          yamlError={yamlError}
+          yamlValidation={yamlValidation}
+          onChange={(text) => {
+            setError("");
+            changeYaml(text);
+          }}
+          onValidationChange={setYamlValidation}
+        />
+      )}
+      {blocked && <p className="text-xs text-destructive">{blocked}</p>}
+      {error && (
+        <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+    </div>
+  );
+  const footer = (
+    <SchemaActionFooter
+      action={action}
+      canSubmit={canSubmit}
+      footerActions={footerActions}
+      handleSubmit={handleSubmit}
+      isSubmitting={isSubmitting}
+      setValue={setValue}
+      submitLabel={submitLabel}
+      target={target}
+      value={value}
+    />
+  );
+  return (
+    <>
+      {renderSlots({
+        body,
+        footer,
+        value,
+        ...(view === "form" ? { onValueChange: setValue } : {}),
+      })}
+    </>
+  );
+}
+
+function useSchemaActionDraft(
+  initialValue: SchemaActionFormProps["initialValue"],
+) {
+  const [value, setValue] = useState<Record<string, unknown>>(
+    initialValue ?? {},
+  );
+  const [view, setView] = useState<"form" | "yaml">("form");
+  const [yamlText, setYamlText] = useState(() =>
+    stringifyYaml(initialValue ?? {}),
+  );
+  const [yamlError, setYamlError] = useState("");
+  const [yamlValidation, setYamlValidation] = useState<MonacoValidationState>({
+    status: "valid",
+    errors: [],
+  });
+
+  // Monaco keys models by path. A React useId can be reused after one dialog
+  // unmounts and another occupies the same tree position, briefly exposing the
+  // previous dialog's retained model during deferred StrictMode-safe cleanup.
+  const [editorId] = useState(() => ++schemaActionEditorSequence);
+  const editorPath = `file:///clicky-schema-action-${editorId}.yaml`;
 
   function changeView(next: string) {
     if (next !== "form" && next !== "yaml") return;
@@ -317,7 +282,6 @@ export function SchemaActionForm({
 
   function changeYaml(next: string) {
     setYamlText(next);
-    setError("");
     try {
       const parsed = next.trim() ? parseYaml(next) : {};
       if (!isRecord(parsed))
@@ -330,80 +294,96 @@ export function SchemaActionForm({
     }
   }
 
-  const body = (
-    <div className="space-y-4">
-      <Tabs
-        tabs={[
-          { id: "form", label: "Form" },
-          { id: "yaml", label: "YAML" },
-        ]}
-        value={view}
-        onChange={changeView}
-      />
-      {view === "form" ? (
-        <div role="tabpanel" aria-label="Form">
-          <JsonSchemaForm
-            schema={formSchema ?? schema}
-            value={value}
-            onChange={setValue}
-            errors={formErrors}
-            {...(hiddenKeys ? { hiddenKeys } : {})}
-            {...(formPre ? { pre: formPre } : {})}
-            {...(formPost ? { post: formPost } : {})}
-            {...(lookupFetcher ? { lookupFetcher } : {})}
-          />
-        </div>
-      ) : (
-        <div role="tabpanel" aria-label="YAML" className="space-y-2">
-          <Suspense
-            fallback={
-              <div className="h-80 rounded-md border border-input p-3 text-sm text-muted-foreground">
-                Loading Monaco editor…
-              </div>
-            }
-          >
-            <LazyMonacoSchemaEditor
-              language="yaml"
-              value={yamlText}
-              onChange={changeYaml}
-              path={editorPath}
-              schemaUri={`${editorPath}.schema.json`}
-              schema={schema}
-              onValidationChange={handleValidationChange}
-            />
-          </Suspense>
-          <div className="text-xs text-muted-foreground">
-            Returning through Form preserves values but discards YAML comments,
-            anchors, ordering, and formatting.
-          </div>
-          {(yamlValidation.status === "invalid" ||
-            yamlValidation.status === "unavailable") &&
-            yamlValidation.errors.length > 0 && (
-              <div className="text-sm text-destructive" role="alert">
-                {yamlValidation.errors[0]}
-              </div>
-            )}
-          {yamlValidation.status === "loading" && !yamlError && (
-            <div className="text-xs text-muted-foreground">
-              Validating YAML…
-            </div>
-          )}
-          {yamlError && (
-            <div className="text-sm text-destructive" role="alert">
-              {yamlError}
-            </div>
-          )}
-        </div>
-      )}
-      {blocked && <p className="text-xs text-destructive">{blocked}</p>}
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-    </div>
+  return {
+    value,
+    setValue,
+    view,
+    changeView,
+    yamlText,
+    yamlError,
+    yamlValidation,
+    changeYaml,
+    setYamlValidation,
+    editorPath,
+  };
+}
+
+function useSchemaActionValidation({
+  schema,
+  initialValue,
+  value,
+  view,
+  yamlText,
+}: {
+  schema: JsonSchemaObject | null | undefined;
+  initialValue: SchemaActionFormProps["initialValue"];
+  value: Record<string, unknown>;
+  view: "form" | "yaml";
+  yamlText: string;
+}) {
+  const validate = useMemo(
+    () =>
+      schema
+        ? new Ajv({
+            strict: false,
+            allErrors: true,
+            verbose: true,
+            validateFormats: false,
+          }).compile(schema)
+        : undefined,
+    [schema],
   );
-  const footer = (
+  // A property marked x-clicky-submit-target (e.g. a connection's storage layer)
+  // says where the entity is saved rather than what it is, so it is chosen from
+  // the save split button instead of being edited as a form field.
+  const target = schema ? submitTarget(schema, value) : undefined;
+  const targetName = target?.name;
+  const formSchema = useMemo(
+    () => (schema && targetName ? withoutProperty(schema, targetName) : schema),
+    [schema, targetName],
+  );
+  const validForm =
+    validate?.(target ? { ...value, [target.name]: target.current } : value) ??
+    true;
+  // The baseline takes the defaults of the schema the form edits, the same ones
+  // JsonSchemaForm writes into the draft on mount; a submit target's default is
+  // applied at save time and never enters the draft, so it is no edit.
+  const baseline = useMemo(
+    () =>
+      formSchema
+        ? applySchemaDefaults(rehydrateRefs(formSchema), initialValue ?? {})
+        : (initialValue ?? {}),
+    [formSchema, initialValue],
+  );
+  const dirty =
+    JSON.stringify(value) !== JSON.stringify(baseline) ||
+    (view === "yaml" && yamlText !== stringifyYaml(value));
+  const formErrors = visibleSchemaErrors(validate?.errors, dirty);
+  return { target, formSchema, validForm, formErrors, dirty };
+}
+
+function SchemaActionFooter({
+  action,
+  canSubmit,
+  footerActions,
+  handleSubmit,
+  isSubmitting,
+  setValue,
+  submitLabel,
+  target,
+  value,
+}: {
+  action: ResolvedOperation;
+  canSubmit: boolean;
+  footerActions: SchemaActionFormProps["footerActions"];
+  handleSubmit: (overrides?: Record<string, unknown>) => Promise<void>;
+  isSubmitting: boolean;
+  setValue: React.Dispatch<React.SetStateAction<Record<string, unknown>>>;
+  submitLabel: string;
+  target: SubmitTarget | undefined;
+  value: Record<string, unknown>;
+}) {
+  return (
     <div className="flex items-center justify-end gap-2">
       {footerActions?.({ value, action, canSubmit })}
       {target ? (
@@ -436,7 +416,36 @@ export function SchemaActionForm({
       )}
     </div>
   );
-  return <>{renderSlots({ body, footer, value, onValueChange: setValue })}</>;
+}
+
+function visibleSchemaErrors(
+  errors: ErrorObject[] | null | undefined,
+  dirty: boolean,
+) {
+  // A blank required field on an untouched form is still to be filled in, not a
+  // mistake, so missing-field errors wait for the first edit; an invalid value
+  // (e.g. a stored entity that no longer validates) is shown at once. Save stays
+  // disabled either way. A field required by both the base schema and the
+  // selected variant fails both, but is reported once.
+  return uniqueBy(
+    (errors ?? [])
+      .filter((e) => e.keyword !== "if" && (dirty || e.keyword !== "required"))
+      .map((e) => ({
+        instancePath:
+          e.keyword === "required"
+            ? `${e.instancePath}/${e.params.missingProperty}`
+            : e.instancePath,
+        message:
+          e.keyword === "required"
+            ? "Required"
+            : ((e.keyword === "not"
+                ? (e.schema as { description?: string }).description
+                : undefined) ??
+              e.message ??
+              "Invalid value"),
+      })),
+    (e) => `${e.instancePath}\u0000${e.message}`,
+  );
 }
 
 type SubmitTarget = {
@@ -451,7 +460,8 @@ function submitTarget(
   value: Record<string, unknown>,
 ): SubmitTarget | undefined {
   const marked = Object.entries(schema.properties ?? {}).filter(
-    ([, property]) => isRecord(property) && property["x-clicky-submit-target"] === true,
+    ([, property]) =>
+      isRecord(property) && property["x-clicky-submit-target"] === true,
   );
   if (marked.length === 0) return undefined;
   if (marked.length > 1) {
@@ -462,9 +472,13 @@ function submitTarget(
   const [name, property] = marked[0] as [string, Record<string, unknown>];
   const choices = Array.isArray(property.enum) ? property.enum.map(String) : [];
   if (choices.length === 0) {
-    throw new Error(`x-clicky-submit-target property ${name} must declare an enum of choices`);
+    throw new Error(
+      `x-clicky-submit-target property ${name} must declare an enum of choices`,
+    );
   }
-  const labels = isRecord(property["x-enum-labels"]) ? property["x-enum-labels"] : {};
+  const labels = isRecord(property["x-enum-labels"])
+    ? property["x-enum-labels"]
+    : {};
   const chosen = value[name] ?? property.default ?? choices[0];
   return {
     name,
@@ -474,7 +488,10 @@ function submitTarget(
   };
 }
 
-function withoutProperty(schema: JsonSchemaObject, name: string): JsonSchemaObject {
+function withoutProperty(
+  schema: JsonSchemaObject,
+  name: string,
+): JsonSchemaObject {
   const { [name]: _removed, ...properties } = schema.properties ?? {};
   return {
     ...schema,

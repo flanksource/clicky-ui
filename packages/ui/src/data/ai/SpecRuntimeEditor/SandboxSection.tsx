@@ -33,6 +33,7 @@ import {
   withSandboxBackend,
   withSandboxDispatch,
   withSandboxMode,
+  workspaceIsolates,
 } from "./update";
 
 function SandboxWarning({ children }: { children: ReactNode }) {
@@ -338,11 +339,3 @@ function sandboxBackends(
   );
 }
 
-function workspaceIsolates(value: AISpecRuntimeValue) {
-  const checkout = value.setup?.checkout;
-  if (!checkout) return false;
-  return (
-    (checkout.mode != null && checkout.mode !== "none") ||
-    (checkout.worktree?.mode != null && checkout.worktree.mode !== "none")
-  );
-}

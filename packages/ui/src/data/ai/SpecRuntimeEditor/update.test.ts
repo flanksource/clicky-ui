@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AISpecRuntimeValue } from "../SpecRuntimeEditor.model";
 import {
   checkoutMode,
+  workspaceIsolates,
   commitPhase,
   commitPhaseFromEntry,
   parseOptionalNumber,
@@ -147,6 +148,8 @@ describe("update helpers", () => {
 
   it("derives segmented modes from partially-set specs", () => {
     expect(checkoutMode({})).toBe("none");
+    expect(workspaceIsolates({ setup: { checkout: { mode: "", worktree: { mode: "" } } } })).toBe(false);
+    expect(workspaceIsolates({ setup: { checkout: { path: "/repo" } } })).toBe(true);
     expect(checkoutMode({ setup: { checkout: { path: "/repo" } } })).toBe(
       "local",
     );

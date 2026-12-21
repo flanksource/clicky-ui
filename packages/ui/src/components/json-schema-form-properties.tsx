@@ -1,12 +1,15 @@
 import {
+  createContext,
+  useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
+import { useLatest } from "../hooks/use-latest";
 import { Properties } from "../data/Properties";
 import { cn } from "../lib/utils";
 import { IconButton } from "./IconButton";
@@ -23,6 +26,29 @@ import {
   propertyValuesEqual,
   updatePropertyDraft,
 } from "./json-schema-form-property-draft";
+
+const PropertyFocusContext = createContext<
+  ((focus: () => void) => void) | undefined
+>(undefined);
+
+export function PropertyFocusBoundary({ children }: { children: ReactNode }) {
+  const pending = useRef<(() => void) | undefined>(undefined);
+  const [revision, setRevision] = useState(0);
+  const schedule = useCallback((focus: () => void) => {
+    pending.current = focus;
+    setRevision((current) => current + 1);
+  }, []);
+  useLayoutEffect(() => {
+    const focus = pending.current;
+    pending.current = undefined;
+    focus?.();
+  }, [revision]);
+  return (
+    <PropertyFocusContext.Provider value={schedule}>
+      {children}
+    </PropertyFocusContext.Provider>
+  );
+}
 
 export function PropertyValueEditor({
   field,
@@ -46,11 +72,10 @@ export function PropertyValueEditor({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(field.value);
   const [rootDraft, setRootDraft] = useState<Record<string, unknown>>();
-  const editor = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLDivElement>(null);
-  const restoringFocus = useRef(false);
+  const { editor, trigger, restoringFocus, advanceFocus } =
+    usePropertyEditorFocus(editing);
   const focusWithin = useRef(false);
-  const readOnly = ctx.readOnly || field.readOnly;
+  const readOnly = Boolean(ctx.readOnly || field.readOnly);
   const dirty = rootDraft
     ? !propertyValuesEqual(rootDraft, ctx.rootValue)
     : !propertyValuesEqual(draft, field.value);
@@ -63,37 +88,8 @@ export function PropertyValueEditor({
   // installed it — and NumberControl coerces its text through onChange (which
   // here is setDraft) during that same blur. Committing the closed-over draft
   // would save the pre-coercion value, so the commit reads the latest.
-  const latest = useRef({ draft, rootDraft, dirty });
-  latest.current = { draft, rootDraft, dirty };
-  useEffect(() => {
-    if (!editing && restoringFocus.current) {
-      trigger.current?.focus();
-      restoringFocus.current = false;
-    }
-    const container = editor.current;
-    if (!editing || !container) return;
-    let focusedControl: HTMLElement | null;
-    const focusControl = () => {
-      focusedControl =
-        container.querySelector<HTMLElement>('[contenteditable="true"]') ??
-        container.querySelector<HTMLElement>(
-          "input:not(:disabled):not([type=hidden]), textarea:not(:disabled), select:not(:disabled), [role=combobox]",
-        ) ??
-        container.querySelector<HTMLElement>("button:not(:disabled)");
-      focusedControl?.focus();
-    };
-    focusControl();
-    const observer = new MutationObserver(() => {
-      if (
-        focusedControl &&
-        !focusedControl.isConnected &&
-        document.activeElement === document.body
-      )
-        focusControl();
-    });
-    observer.observe(container, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, [editing]);
+  const latest = useLatest({ draft, rootDraft, dirty });
+
   // Three ways out of the editor, differing in what happens to the draft:
   // revert throws it away, park keeps it on the row unsaved, accept commits it.
   const revert = ({ restoreFocus }: { restoreFocus: boolean }) => {
@@ -123,28 +119,8 @@ export function PropertyValueEditor({
     setEditing(true);
   };
   const acceptAndAdvance = () => {
-    const container = editor.current;
-    const form = container?.closest("[data-json-schema-form]");
-    if (!container || !form)
-      throw new Error("Property editor must belong to a JsonSchemaForm");
-    const fields = () =>
-      Array.from(
-        form.querySelectorAll<HTMLElement>("[data-property-editor]"),
-      ).filter((node) => node.closest("[data-json-schema-form]") === form);
-    const nextIndex = fields().indexOf(container) + 1;
-    const nextField = fields()[nextIndex]?.dataset.propertyEditor;
-    flushSync(() => accept({ restoreFocus: true }));
-    const updatedFields = fields();
-    const next =
-      updatedFields.find((node) => node.dataset.propertyEditor === nextField) ??
-      updatedFields[nextIndex];
-    if (next?.getAttribute("role") === "button") next.focus();
-    else
-      next
-        ?.querySelector<HTMLElement>(
-          'input:not(:disabled):not([type=hidden]), textarea:not(:disabled), select:not(:disabled), [contenteditable="true"], [role=combobox]',
-        )
-        ?.focus();
+    advanceFocus();
+    accept({ restoreFocus: true });
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (
@@ -233,43 +209,14 @@ export function PropertyValueEditor({
       >
         <div className="min-w-0 flex-1">
           {renderEditor(
-            {
-              ...field,
-              value: draft,
-              onChange: (next) => {
-                setDraft(next);
-                if (rootDraft)
-                  setRootDraft(
-                    updatePropertyDraft({
-                      root: rootDraft,
-                      path: ctx.instancePath,
-                      value: next,
-                    }),
-                  );
-              },
-            },
-            {
-              ...ctx,
-              ...(ctx.rootValue
-                ? {
-                    rootValue:
-                      rootDraft ??
-                      updatePropertyDraft({
-                        root: ctx.rootValue,
-                        path: ctx.instancePath,
-                        value: draft,
-                      }),
-                  }
-                : {}),
-              ...(ctx.onRootChange
-                ? {
-                    onRootChange: (next: Record<string, unknown>) => {
-                      setRootDraft(next);
-                      setDraft(propertyDraftValue(next, ctx.instancePath));
-                    },
-                  }
-                : {}),
-            },
+            ...propertyEditorDraft({
+              field,
+              ctx,
+              draft,
+              rootDraft,
+              setDraft,
+              setRootDraft,
+            }),
           )}
         </div>
         {placedActions}
@@ -277,6 +224,165 @@ export function PropertyValueEditor({
     );
   }
   const collapsed = (
+    <PropertyEditorTrigger
+      field={field}
+      fieldId={fieldId}
+      readOnly={readOnly}
+      restoringFocus={restoringFocus}
+      trigger={trigger}
+      start={start}
+    >
+      {renderPreview(pending ? { ...field, value: draft } : field)}
+    </PropertyEditorTrigger>
+  );
+  if (!pending) return collapsed;
+  // The actions sit outside the trigger, or clicking either of them would count
+  // as clicking the row and re-open the editor underneath them.
+  return (
+    <div className="flex min-w-0 items-start gap-1">
+      <div className="min-w-0 flex-1">{collapsed}</div>
+      {placedActions}
+    </div>
+  );
+}
+
+function propertyEditorDraft({
+  field,
+  ctx,
+  draft,
+  rootDraft,
+  setDraft,
+  setRootDraft,
+}: {
+  field: FieldControl;
+  ctx: RenderContext;
+  draft: unknown;
+  rootDraft: Record<string, unknown> | undefined;
+  setDraft: (value: unknown) => void;
+  setRootDraft: (value: Record<string, unknown>) => void;
+}): [FieldControl, RenderContext] {
+  return [
+    {
+      ...field,
+      value: draft,
+      onChange: (next) => {
+        setDraft(next);
+        if (rootDraft)
+          setRootDraft(
+            updatePropertyDraft({
+              root: rootDraft,
+              path: ctx.instancePath,
+              value: next,
+            }),
+          );
+      },
+    },
+    {
+      ...ctx,
+      ...(ctx.rootValue
+        ? {
+            rootValue:
+              rootDraft ??
+              updatePropertyDraft({
+                root: ctx.rootValue,
+                path: ctx.instancePath,
+                value: draft,
+              }),
+          }
+        : {}),
+      ...(ctx.onRootChange
+        ? {
+            onRootChange: (next: Record<string, unknown>) => {
+              setRootDraft(next);
+              setDraft(propertyDraftValue(next, ctx.instancePath));
+            },
+          }
+        : {}),
+    },
+  ];
+}
+
+function usePropertyEditorFocus(editing: boolean) {
+  const scheduleFocus = useContext(PropertyFocusContext);
+  const editor = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLDivElement>(null);
+  const restoringFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!editing && restoringFocus.current) {
+      trigger.current?.focus();
+      restoringFocus.current = false;
+    }
+    const container = editor.current;
+    if (!editing || !container) return;
+    let focusedControl: HTMLElement | null;
+    const focusControl = () => {
+      focusedControl =
+        container.querySelector<HTMLElement>('[contenteditable="true"]') ??
+        container.querySelector<HTMLElement>(
+          "input:not(:disabled):not([type=hidden]), textarea:not(:disabled), select:not(:disabled), [role=combobox]",
+        ) ??
+        container.querySelector<HTMLElement>("button:not(:disabled)");
+      focusedControl?.focus();
+    };
+    focusControl();
+    const observer = new MutationObserver(() => {
+      if (
+        focusedControl &&
+        !focusedControl.isConnected &&
+        document.activeElement === document.body
+      )
+        focusControl();
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [editing]);
+  const advanceFocus = () => {
+    const container = editor.current;
+    const form = container?.closest("[data-json-schema-form]");
+    if (!container || !form || !scheduleFocus)
+      throw new Error("Property editor must belong to a JsonSchemaForm");
+    const fields = () =>
+      Array.from(
+        form.querySelectorAll<HTMLElement>("[data-property-editor]"),
+      ).filter((node) => node.closest("[data-json-schema-form]") === form);
+    const nextIndex = fields().indexOf(container) + 1;
+    const nextField = fields()[nextIndex]?.dataset.propertyEditor;
+    scheduleFocus(() => {
+      const updatedFields = fields();
+      const next =
+        updatedFields.find(
+          (node) => node.dataset.propertyEditor === nextField,
+        ) ?? updatedFields[nextIndex];
+      const control =
+        next?.getAttribute("role") === "button"
+          ? next
+          : next?.querySelector<HTMLElement>(
+              'input:not(:disabled):not([type=hidden]), textarea:not(:disabled), select:not(:disabled), [contenteditable="true"], [role=combobox]',
+            );
+      if (control) control.focus();
+    });
+  };
+  return { editor, trigger, restoringFocus, advanceFocus };
+}
+
+function PropertyEditorTrigger({
+  field,
+  fieldId,
+  readOnly,
+  restoringFocus,
+  trigger,
+  start,
+  children,
+}: {
+  field: FieldControl;
+  fieldId: string;
+  readOnly: boolean;
+  restoringFocus: React.RefObject<boolean>;
+  trigger: React.RefObject<HTMLDivElement | null>;
+  start: () => void;
+  children: ReactNode;
+}) {
+  return (
     <div
       ref={trigger}
       id={fieldId}
@@ -315,17 +421,8 @@ export function PropertyValueEditor({
       }}
     >
       <div className="pointer-events-none [&_*]:pointer-events-none">
-        {renderPreview(pending ? { ...field, value: draft } : field)}
+        {children}
       </div>
-    </div>
-  );
-  if (!pending) return collapsed;
-  // The actions sit outside the trigger, or clicking either of them would count
-  // as clicking the row and re-open the editor underneath them.
-  return (
-    <div className="flex min-w-0 items-start gap-1">
-      <div className="min-w-0 flex-1">{collapsed}</div>
-      {placedActions}
     </div>
   );
 }
@@ -355,7 +452,10 @@ export function PropertiesFieldRow({
         showDensityMenu={false}
         density="comfortable"
         className="rounded-none border-0 border-b"
-        rowClassName={cn("items-center", propertyRowClass[ctx.size])}
+        rowClassName={cn(
+          "items-center @max-md/jsf:gap-y-1 @max-md/jsf:[&>*]:col-span-full",
+          propertyRowClass[ctx.size],
+        )}
         gridTemplateColumns={`minmax(0, ${ctx.layout.labelMaxWidth ?? "12rem"}) minmax(0, ${ctx.layout.valueMaxWidth ?? "1fr"})`}
         items={[
           {

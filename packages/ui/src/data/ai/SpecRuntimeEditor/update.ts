@@ -92,6 +92,11 @@ export function withPermissions(
  * Reads the sandbox ref in object form regardless of which form it is stored
  * in, so the section's controls do not each have to re-narrow the union.
  */
+/** Whether the spec's checkout or worktree already materializes its own working tree. */
+export function workspaceIsolates(value: AISpecRuntimeValue) {
+  return checkoutMode(value) !== "none" || worktreeMode(value) !== "none";
+}
+
 export function sandboxRef(value: AISpecRuntimeValue): AISpecRuntimeSandbox {
   if (typeof value.sandbox === "string") {
     return { mode: value.sandbox.trim() as SpecSandboxMode };

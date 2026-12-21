@@ -2,7 +2,7 @@ import { Icon } from "../data/Icon";
 import { UiKey, UiLink, UiLock, UiWarningTriangle } from "../icons";
 import { cn } from "../lib/utils";
 import { ConnectionTypeIcon } from "./iconProvider";
-import { CONNECTION_LAYER_LABELS } from "./connectionDashboardModel";
+import { connectionLayerDisplay } from "./connectionLayerDisplay";
 import type {
   ConnectionDashboardHealthState,
   ConnectionDashboardItem,
@@ -88,10 +88,11 @@ export function ConnectionDashboardRow({
               <EndpointLine endpoint={connection.endpoint} />
               {connection.layer && (
                 <span
-                  className="text-xs text-muted-foreground"
+                  className="inline-flex items-center gap-1 text-xs text-muted-foreground"
                   title="Storage layer"
                 >
-                  {CONNECTION_LAYER_LABELS[connection.layer] ??
+                  <LayerIcon layer={connection.layer} />
+                  {connectionLayerDisplay.get(connection.layer)?.label ??
                     connection.layer}
                 </span>
               )}
@@ -161,6 +162,11 @@ function HealthDot({
       />
     </button>
   );
+}
+
+function LayerIcon({ layer }: { layer: string }) {
+  const icon = connectionLayerDisplay.get(layer)?.icon;
+  return icon ? <Icon icon={icon} className="size-3" /> : null;
 }
 
 function EndpointLine({

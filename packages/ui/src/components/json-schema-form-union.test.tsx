@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { JsonSchemaForm } from "./JsonSchemaForm";
+import { setFallbackIconProvider } from "../data/icon-fallback";
+import { clickyIconProvider } from "../icons/registry";
+
+beforeAll(() => setFallbackIconProvider(clickyIconProvider()));
+afterAll(() => setFallbackIconProvider(null));
 import type { JsonSchemaProperty } from "./json-schema-form-types";
 
 const scalarBranches: JsonSchemaProperty[] = [{ type: "string" }, { type: "number" }, { type: "boolean" }];
@@ -152,11 +157,37 @@ describe("object union controls", () => {
     expect(screen.getByRole("radio", { name: "Not applicable" })).toBeChecked();
   });
 
-  it("falls back to a select when there are too many branches to segment", () => {
-    const branches = Array.from({ length: 7 }, (_, i): JsonSchemaProperty => ({ title: `Branch ${i + 1}`, type: "object", properties: { [`k${i}`]: { type: "string" } } }));
-    render(<ScalarForm schema={{ oneOf: branches }} initial={undefined} />);
+  it("picks among too many branches to segment with a searchable combobox carrying each branch's icon and description", () => {
+    const branches = Array.from({ length: 7 }, (_, i): JsonSchemaProperty => ({
+      title: `Branch ${i + 1}`, description: `Does thing ${i + 1}`, "x-icon": "terminal",
+      type: "object", required: ["kind"], properties: { kind: { const: `b${i + 1}` }, [`k${i}`]: { type: "string" } },
+    }));
+    render(<ScalarForm schema={{ oneOf: branches }} initial={{ kind: "b1" }} />);
     expect(screen.queryByRole("radiogroup", { name: "Parameter format" })).not.toBeInTheDocument();
-    expect(within(screen.getByRole("combobox", { name: "Parameter format" })).getAllByRole("option")).toHaveLength(branches.length);
+    const picker = screen.getByRole("combobox", { name: "Parameter format" });
+    expect(picker).toHaveValue("Branch 1");
+    fireEvent.focus(picker);
+    fireEvent.change(picker, { target: { value: "thing 6" } });
+    const options = screen.getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["Branch 6Does thing 6"]);
+    expect(options[0]!.querySelector("svg")).not.toBeNull();
+    fireEvent.mouseDown(options[0]!);
+    expect(screen.getByRole("status")).toHaveTextContent('{"parameter":{"kind":"b6"}}');
+  });
+
+  it("writes an object-valued literal branch's constant when it is picked", () => {
+    const automatic = { kind: "auto" };
+    const schema: JsonSchemaProperty = {
+      oneOf: [
+        { title: "Manual", type: "object", properties: { kind: { const: "manual" }, value: { type: "string" } } },
+        { title: "Automatic", type: "object", const: automatic },
+      ],
+    };
+    render(<ScalarForm schema={schema} initial={{ kind: "manual", value: "x" }} />);
+
+    fireEvent.click(screen.getByRole("radio", { name: "Automatic" }));
+    expect(screen.getByRole("radio", { name: "Automatic" })).toBeChecked();
+    expect(screen.getByRole("status")).toHaveTextContent('{"parameter":{"kind":"auto"}}');
   });
 
   it("does not render a satisfied const discriminator as an editable field", () => {

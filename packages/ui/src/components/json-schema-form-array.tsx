@@ -15,8 +15,11 @@ import { CardsArray } from "./json-schema-form-cards-array";
 import { FieldsGrid } from "./json-schema-form-layout";
 import { scalarItemsType } from "./json-schema-form-resolve";
 import { appendInstancePath } from "./json-schema-form-errors";
+import { useArrayRows } from "./json-schema-form-array-rows";
 import { itemMatchesFilter } from "./json-schema-form-filter";
 import { ObjectArrayView } from "./json-schema-form-object-array-view";
+import { AccordionArray } from "./json-schema-form-accordion-array";
+import { objectUnionBranches } from "./json-schema-form-union-model";
 import { TagsComboboxControl } from "./json-schema-form-tags-combobox";
 import {
   arrayValue,
@@ -35,6 +38,19 @@ import type {
 // A comma is the second commit key in every tag list, and what a pasted list is
 // split on. Newlines split too — see splitOnComboboxSeparators.
 const TAG_SEPARATORS = [","];
+
+// A compact list is a tag list of strings — free text, or a string enum's choices.
+function assertCompactList(field: FieldControl, scalarType: ReturnType<typeof scalarItemsType>) {
+  const stringEnumItems =
+    field.itemSchema?.enum !== undefined &&
+    field.itemSchema.enum.every((choice) => typeof choice === "string");
+  if (scalarType !== "string" && !stringEnumItems) {
+    throw new Error(`${field.key} uses x-array-display list without string items`);
+  }
+  if (Array.isArray(field.value) && field.value.some((item) => typeof item !== "string")) {
+    throw new Error(`${field.key} compact list received a non-string value`);
+  }
+}
 
 // ArrayControl routes an array to the control its items call for: a flat list of
 // values (choices, scalars) is ONE tag combobox; object items are cards or a
@@ -56,83 +72,103 @@ export function ArrayControl({
   // a value span). A table shows every read-only cell as a value span instead;
   // see TableArray.
   const readOnly = ctx.readOnly || field.readOnly === true;
-  const choices = enumItemOptions(field);
-  const scalarType = scalarItemsType(field.itemSchema);
   const perItem = field.arrayDisplay === "stacked";
   if (field.arrayDisplay === "list") {
-    // A compact list is a tag list of strings — free text, or a string enum's choices.
-    const stringEnumItems =
-      field.itemSchema?.enum !== undefined &&
-      field.itemSchema.enum.every((choice) => typeof choice === "string");
-    if (scalarType !== "string" && !stringEnumItems) {
-      throw new Error(
-        `${field.key} uses x-array-display list without string items`,
-      );
-    }
-    if (
-      Array.isArray(field.value) &&
-      field.value.some((item) => typeof item !== "string")
-    ) {
-      throw new Error(`${field.key} compact list received a non-string value`);
-    }
+    assertCompactList(field, scalarItemsType(field.itemSchema));
   }
+  if (isCompactArray(field)) {
+    return (
+      <CompactArray
+        field={field}
+        fieldId={fieldId}
+        readOnly={readOnly}
+        size={ctx.size}
+      />
+    );
+  }
+  // A union of object branches (a step list over many kinds) is a list of rows
+  // whose body picks the branch: there is no shared column set for a grid, so
+  // it is the item list, stacked or inline as the form lays out.
+  if (!perItem && objectUnionBranches(field.itemSchema)) {
+    return <AccordionArray field={field} ctx={ctx} readOnly={readOnly} />;
+  }
+  // Object items render as a switchable view: the row grid while the item's
+  // visible columns fit, the item list (one summary row per item, opening
+  // into its form) once they do not — stacked in full, a ten-property item
+  // costs ~700px of screen each. `x-layout: "table"` and
+  // `x-array-display: "accordion"` pick the view it opens in; see
+  // defaultArrayView. `x-array-display: "stacked"` opts back into the
+  // per-item sub-form, except for cards.
+  if (
+    hasObjectItemProperties(field.itemSchema) &&
+    (field.arrayDisplay === "cards" || !perItem)
+  ) {
+    return field.arrayDisplay === "cards" ? (
+      <CardsArray field={field} ctx={ctx} readOnly={readOnly} />
+    ) : (
+      <ObjectArrayView field={field} ctx={ctx} readOnly={readOnly} />
+    );
+  }
+  return (
+    <StackedArray field={field} fieldId={fieldId} ctx={ctx} readOnly={readOnly} />
+  );
+}
+
+// A list of choices is ONE control, not a stack of them: the enum item schema
+// makes the whole array a multi-select whose committed values are pills, so
+// the option set is discoverable in one dropdown instead of repeated per item.
+// A flat list of scalars is the same gesture — type a value, get a pill — with
+// no options to pick from and a comma as a second commit key. Numeric items
+// commit numbers. `x-array-display: "stacked"` opts back into a control per item.
+function isCompactArray(field: FieldControl): boolean {
+  const choices = enumItemOptions(field).length > 0;
+  if (field.arrayDisplay === "filter-pills" && choices) return true;
+  return field.arrayDisplay !== "stacked" && (choices || !!scalarItemsType(field.itemSchema));
+}
+
+function CompactArray({
+  field,
+  fieldId,
+  readOnly,
+  size,
+}: {
+  field: FieldControl;
+  fieldId: string;
+  readOnly: boolean;
+  size: FormSize;
+}) {
+  const choices = enumItemOptions(field);
+  const scalarType = scalarItemsType(field.itemSchema);
   if (field.arrayDisplay === "filter-pills" && choices.length > 0) {
-    return (
-      <FilterPillArray
-        field={field}
-        fieldId={fieldId}
-        readOnly={readOnly}
-        size={ctx.size}
-      />
-    );
+    return <FilterPillArray field={field} fieldId={fieldId} readOnly={readOnly} size={size} />;
   }
-  // A list of choices is ONE control, not a stack of them: the enum item schema
-  // makes the whole array a multi-select whose committed values are pills, so
-  // the option set is discoverable in one dropdown instead of repeated per item.
-  // `x-array-display: "stacked"` opts back into a combobox per item.
-  if (!perItem && choices.length > 0) {
-    return (
-      <TagsComboboxControl
-        field={field}
-        fieldId={fieldId}
-        readOnly={readOnly}
-        size={ctx.size}
-        options={choices}
-      />
-    );
-  }
-  // A flat list of scalars is the same gesture as the enum list above — type a
-  // value, get a pill — so it takes the same control, with no options to pick
-  // from and a comma as a second commit key. Numeric items commit numbers.
-  if (!perItem && scalarType) {
-    return (
-      <TagsComboboxControl
-        field={field}
-        fieldId={fieldId}
-        readOnly={readOnly}
-        size={ctx.size}
-        options={[]}
-        itemType={scalarType}
-        separators={TAG_SEPARATORS}
-      />
-    );
-  }
-  if (hasObjectItemProperties(field.itemSchema)) {
-    if (field.arrayDisplay === "cards") {
-      return <CardsArray field={field} ctx={ctx} readOnly={readOnly} />;
-    }
-    // Object items render as a switchable view: the row grid while the item's
-    // visible columns fit, the item list (one summary row per item, opening
-    // into its form) once they do not — stacked in full, a ten-property item
-    // costs ~700px of screen each. `x-layout: "table"` and
-    // `x-array-display: "accordion"` pick the view it opens in; see
-    // defaultArrayView. `x-array-display: "stacked"` opts back into the
-    // per-item sub-form below.
-    if (field.arrayDisplay !== "stacked") {
-      return <ObjectArrayView field={field} ctx={ctx} readOnly={readOnly} />;
-    }
-  }
+  return (
+    <TagsComboboxControl
+      field={field}
+      fieldId={fieldId}
+      readOnly={readOnly}
+      size={size}
+      options={choices}
+      {...(choices.length === 0 && scalarType
+        ? { itemType: scalarType, separators: TAG_SEPARATORS }
+        : {})}
+    />
+  );
+}
+
+function StackedArray({
+  field,
+  fieldId,
+  ctx,
+  readOnly,
+}: {
+  field: FieldControl;
+  fieldId: string;
+  ctx: RenderContext;
+  readOnly: boolean;
+}) {
   const items = Array.isArray(field.value) ? field.value : [];
+  const { rows, rememberRows } = useArrayRows(field.value);
   const itemSchema = field.itemSchema ?? { type: "string" };
   const childCtx: RenderContext = { ...ctx, readOnly, depth: ctx.depth + 1 };
 
@@ -147,9 +183,9 @@ export function ArrayControl({
         fieldInnerGapClass[ctx.size],
       )}
     >
-      {items.map((item, i) => !itemMatchesFilter({ itemSchema, item, filter: ctx.fieldFilter }) ? null : (
+      {rows.map(({ item, key }, i) => !itemMatchesFilter({ itemSchema, item, filter: ctx.fieldFilter }) ? null : (
         <div
-          key={i}
+          key={key}
           className="flex flex-wrap items-start gap-2"
         >
           {/* The item's row is a FieldWrapper (or a full-width ObjectSection),
@@ -170,7 +206,10 @@ export function ArrayControl({
                 prop: itemSchema,
                 required: false,
                 value: item,
-                onChange: (next) => field.onChange(setIndex(items, i, next)),
+                onChange: (next) => {
+                  rememberRows(setIndex(rows, i, { item: next, key }));
+                  field.onChange(setIndex(items, i, next));
+                },
                 instancePath: appendInstancePath(ctx.instancePath, i),
               },
               childCtx,

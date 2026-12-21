@@ -11,6 +11,19 @@ import {
   runtimeModes,
   withRuntimeMode,
 } from "./RuntimeBar.selection";
+import {
+  HOSTED_RUNTIME_MODES,
+  sandboxOf,
+  withoutWorkspaceSandbox,
+  withCatalogAvailability,
+  withWorkspaceSandbox,
+  workspaceForSandbox,
+  workspaceModeOption,
+  workspaceNameForModeId,
+  workspaceRuntimeMode,
+  type RuntimeBarSandbox,
+  type RuntimeBarWorkspace,
+} from "./RuntimeBar.workspace";
 import { isSelectableModel } from "./availability";
 import {
   effortOptionsForModel,
@@ -36,6 +49,12 @@ export type RuntimeBarProps<T extends RuntimeBarValue = RuntimeBarValue> = {
   /** Model catalog grouped by family and filtered by the selected mode. */
   models?: ChatModel[] | undefined;
   families?: SpecRuntimeFamily[] | undefined;
+  /** Substrate backends offered after the catalog modes. */
+  workspaces?: RuntimeBarWorkspace[] | undefined;
+  /** Resolved sandbox displayed when the editable value inherits it. */
+  effectiveSandbox?: RuntimeBarSandbox | undefined;
+  /** Offers only API modes and workspaces, as a hosted server runs nothing locally. */
+  hosted?: boolean | undefined;
   /** Resolved mode shown when the editable value inherits it from another layer. */
   effectiveMode?: string | undefined;
   /** Resolved model used to identify the inherited provider family without persisting it. */
@@ -60,12 +79,18 @@ export type RuntimeBarProps<T extends RuntimeBarValue = RuntimeBarValue> = {
   className?: string | undefined;
 };
 
+const EMPTY_WORKSPACES: RuntimeBarWorkspace[] = [];
+const EMPTY_MODELS: ChatModel[] = [];
+
 /** Mode-first runtime controls with settings that adapt to the container width. */
 export function RuntimeBar<T extends RuntimeBarValue>({
   value,
   onChange,
-  models = [],
+  models = EMPTY_MODELS,
   families = SPEC_RUNTIME_FAMILIES,
+  workspaces = EMPTY_WORKSPACES,
+  effectiveSandbox,
+  hosted = false,
   effectiveMode,
   effectiveModel,
   reasoningEfforts = DEFAULT_REASONING_EFFORTS,
@@ -87,57 +112,30 @@ export function RuntimeBar<T extends RuntimeBarValue>({
   }
   const preferredFamily =
     preference.model === effectiveModel ? preference.family : undefined;
-  const specMode =
-    value.mode?.trim() ||
-    runtimeModeFromModel(value.model) ||
-    effectiveMode?.trim();
-  const selection = selectionForRuntime(
-    families,
-    specMode,
-    value.id || value.model || (preferredFamily ? undefined : effectiveModel),
-    models,
-    preferredFamily,
-  );
-  const family = familyById(families, selection.family);
-  const modes = runtimeModes(families);
-  const mode = modes.find((entry) => entry.id === selection.mode);
-  if (!mode)
-    throw new Error(
-      `No available runtime mode for ${JSON.stringify(selection.mode)}`,
-    );
-  const groups = modelGroupsForMode({ models, families, mode: mode.id });
-  const resolvedModel = runtimeModelForValue(
-    groups.flatMap((group) => group.models),
-    value,
-  );
-  const selectedModelUnavailable = Boolean(
-    !resolvedModel &&
-    (value.id || value.model) &&
-    runtimeModelForValue(models, value, (entry) => !isSelectableModel(entry)),
-  );
+  const { specMode, family, modes, mode, groups, resolvedModel, selectedModelUnavailable, inheritedModelLabel } =
+    resolveRuntimeIdentity({ value, models, families, effectiveMode, effectiveModel, preferredFamily });
   const supportedEfforts = effortOptionsForModel(
     resolvedModel,
     reasoningEfforts,
   );
-  // The name an Unspecified model would resolve to, so the picker can say what
-  // it inherits instead of leaving the operator guessing.
-  const inheritedModelLabel =
-    value.model || value.id
-      ? undefined
-      : (runtimeModelForValue(
-          models,
-          effectiveModel !== undefined ? { model: effectiveModel } : {},
-          isSelectableModel,
-        )?.label ?? effectiveModel);
+  const sandbox = sandboxOf(value);
+  const authoredWorkspace = workspaceForSandbox(workspaces, sandbox);
+  const workspace = sandbox === undefined
+    ? workspaceForSandbox(workspaces, effectiveSandbox)
+    : authoredWorkspace;
+  const availableWorkspaces = workspaces.map((entry) => withCatalogAvailability(entry, modes));
+  const menuModes = [
+    ...(hosted
+      ? modes.filter((entry) => HOSTED_RUNTIME_MODES.includes(entry.id))
+      : modes),
+    ...availableWorkspaces.map(workspaceModeOption),
+  ];
 
   const applyMode = (familyId: string, modeId: string) => {
     setPreference({ model: effectiveModel, family: familyId });
-    const next = withRuntimeMode({
-      value,
-      models,
-      families,
-      mode: modeId,
-      reasoningEfforts,
+    const next = applyRuntimeMode({
+      value, models, families, reasoningEfforts, modeId, specMode,
+      currentMode: mode.id, modes, availableWorkspaces, authoredWorkspace,
     });
     if (next !== value) onChange(next);
   };
@@ -201,8 +199,8 @@ export function RuntimeBar<T extends RuntimeBarValue>({
       actions={{ ...actions, fields }}
       identity={{
         family,
-        mode,
-        modes,
+        mode: workspace ? workspaceModeOption(workspace) : mode,
+        modes: menuModes,
         groups,
         selectedModel: resolvedModel,
         model: value.model,
@@ -221,6 +219,72 @@ export function RuntimeBar<T extends RuntimeBarValue>({
       }}
     />
   );
+}
+
+function resolveRuntimeIdentity({
+  value, models, families, effectiveMode, effectiveModel, preferredFamily,
+}: {
+  value: RuntimeBarValue;
+  models: ChatModel[];
+  families: SpecRuntimeFamily[];
+  effectiveMode: string | undefined;
+  effectiveModel: string | undefined;
+  preferredFamily: string | undefined;
+}) {
+  const specMode = value.mode?.trim() || runtimeModeFromModel(value.model) || effectiveMode?.trim();
+  const selection = selectionForRuntime(
+    families,
+    specMode,
+    value.id || value.model || (preferredFamily ? undefined : effectiveModel),
+    models,
+    preferredFamily,
+  );
+  const family = familyById(families, selection.family);
+  const modes = runtimeModes(families);
+  const mode = modes.find((entry) => entry.id === selection.mode);
+  if (!mode) throw new Error(`No available runtime mode for ${JSON.stringify(selection.mode)}`);
+  const groups = modelGroupsForMode({ models, families, mode: mode.id });
+  const resolvedModel = runtimeModelForValue(groups.flatMap((group) => group.models), value);
+  const selectedModelUnavailable = Boolean(
+    !resolvedModel && (value.id || value.model) &&
+    runtimeModelForValue(models, value, (entry) => !isSelectableModel(entry)),
+  );
+  const inheritedModelLabel = !value.model && !value.id && effectiveModel !== undefined
+    ? runtimeModelForValue(models, { model: effectiveModel }, isSelectableModel)?.label ?? effectiveModel
+    : undefined;
+  return { specMode, family, modes, mode, groups, resolvedModel, selectedModelUnavailable, inheritedModelLabel };
+}
+
+function applyRuntimeMode<T extends RuntimeBarValue>({
+  value, models, families, reasoningEfforts, modeId, specMode,
+  currentMode, modes, availableWorkspaces, authoredWorkspace,
+}: {
+  value: T;
+  models: ChatModel[];
+  families: SpecRuntimeFamily[];
+  reasoningEfforts: string[];
+  modeId: string;
+  specMode: string | undefined;
+  currentMode: string;
+  modes: ReturnType<typeof runtimeModes>;
+  availableWorkspaces: RuntimeBarWorkspace[];
+  authoredWorkspace: RuntimeBarWorkspace | undefined;
+}): T {
+  const backend = workspaceNameForModeId(modeId);
+  if (backend === undefined) {
+    const leavesWorkspace = availableWorkspaces.some((entry) => entry.name === authoredWorkspace?.name);
+    return withRuntimeMode({
+      value: leavesWorkspace ? withoutWorkspaceSandbox(value) : value,
+      models, families, mode: modeId, reasoningEfforts,
+    });
+  }
+  const target = availableWorkspaces.find((entry) => entry.name === backend);
+  if (!target) throw new Error(`Unknown substrate workspace ${JSON.stringify(backend)}`);
+  if (target.unavailableReason) throw new Error(target.unavailableReason);
+  const base = withWorkspaceSandbox(value, target.name);
+  const mode = workspaceRuntimeMode(target, currentMode, modes);
+  if (mode === currentMode && (specMode === undefined || specMode === currentMode)) return base;
+  return withRuntimeMode({ value: base, models, families, mode, reasoningEfforts });
 }
 
 function withoutCatalogModel<T extends RuntimeBarValue>(value: T): T {

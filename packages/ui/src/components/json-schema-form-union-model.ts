@@ -25,6 +25,39 @@ export function unionBranches(schema: JsonSchemaProperty): JsonSchemaProperty[] 
   return [];
 }
 
+// objectUnionBranches returns the branches of a union whose every branch is an
+// object (a step list over many kinds), or undefined for any other schema. Such
+// an item renders as one row whose body picks the branch.
+export function objectUnionBranches(schema: JsonSchemaProperty | undefined): JsonSchemaProperty[] | undefined {
+  if (!schema || (!schema.oneOf && !schema.anyOf)) return undefined;
+  const branches = unionBranches(schema);
+  return branches.length > 1 && branches.every((branch) => branchType(branch) === "object") ? branches : undefined;
+}
+
+// matchedUnionBranch is the branch a value takes, or undefined when none matches.
+export function matchedUnionBranch(schema: JsonSchemaProperty, value: unknown): JsonSchemaProperty | undefined {
+  return unionBranches(schema).find((branch) => matchesUnionBranch(branch, value));
+}
+
+// carryOverToBranch keeps the values of an object the target branch declares,
+// with the target's discriminator consts, when an object item changes branch:
+// the shared fields (a step's name) survive, the old branch's own fields go.
+// Only the consts are written: the branch's defaults stay implied, so changing
+// a step's kind does not fill the document with every option's default.
+export function carryOverToBranch(target: JsonSchemaProperty, value: unknown): unknown {
+  const { properties } = branchProperties(target);
+  const consts = Object.entries(properties).filter(([, prop]) => prop.const !== undefined).map(([key, prop]) => [key, prop.const]);
+  const kept = isPlainObject(value)
+    ? Object.entries(value).filter(([key, item]) => {
+        const prop = Object.hasOwn(properties, key) ? properties[key] : undefined;
+        if (prop === undefined || prop.const !== undefined) return false;
+        const typed = prop.type !== undefined || prop.enum !== undefined || prop.oneOf !== undefined || prop.anyOf !== undefined;
+        return !typed || matchesUnionBranch(prop, item);
+      })
+    : [];
+  return { ...Object.fromEntries(consts), ...Object.fromEntries(kept) };
+}
+
 // A plain string: no enum, const, pattern or format to keep a value apart from
 // any other text, so one value and a list of them are the same field.
 function plainString(schema: JsonSchemaProperty): boolean {
@@ -104,12 +137,17 @@ export function branchLabels(branches: JsonSchemaProperty[]): string[] {
 // branchProperties merges a branch's own properties with its unconditional
 // `allOf` members (an inlined `$ref` composition), so discriminator consts and
 // closed key sets declared on the referenced schema still identify the branch.
-function branchProperties(schema: JsonSchemaProperty | JsonSchemaConditional): { properties: Record<string, JsonSchemaProperty>; closed: boolean } {
+function branchProperties(schema: JsonSchemaProperty | JsonSchemaConditional): {
+  properties: Record<string, JsonSchemaProperty>;
+  required: Set<string>;
+  closed: boolean;
+} {
   const allOf = "allOf" in schema ? schema.allOf ?? [] : [];
   const members = allOf.filter((member) => member.if === undefined).map(branchProperties);
   const properties = Object.assign({}, ...members.map((member) => member.properties), schema.properties);
+  const required = new Set([...(schema.required ?? []), ...members.flatMap((member) => [...member.required])]);
   const closed = schema.additionalProperties === false || schema.unevaluatedProperties === false || members.some((member) => member.closed);
-  return { properties, closed };
+  return { properties, required, closed };
 }
 
 export function seedUnionBranch(schema: JsonSchemaProperty): unknown {
@@ -134,15 +172,23 @@ export function matchesUnionBranch(schema: JsonSchemaProperty, value: unknown): 
   }
   if (schema.const !== undefined) return schema.const === value;
   if (schema.enum) return schema.enum.includes(value);
+  if (Array.isArray(schema.type)) {
+    return schema.type.some((type) => matchesUnionBranch({ ...schema, type }, value));
+  }
   if (schema.type === "null") return value === null;
   if (schema.type === "array") return Array.isArray(value);
   const nested = flattenBranches([schema]);
   if (nested[0] !== schema) return nested.some((branch) => matchesUnionBranch(branch, value));
-  if (schema.type === "object" || branchType(schema) === "object") {
+  if (schema.type === "object" || (schema.type === undefined && branchType(schema) === "object")) {
     if (!isPlainObject(value)) return false;
-    const { properties, closed } = branchProperties(schema);
-    if (closed && Object.keys(value).some((key) => !(key in properties))) return false;
-    return Object.entries(properties).every(([key, prop]) => prop.const === undefined || value[key] === prop.const);
+    const { properties, required, closed } = branchProperties(schema);
+    if (closed && Object.keys(value).some((key) => !Object.hasOwn(properties, key))) return false;
+    // An absent discriminator holds unless the branch requires it, as in JSON
+    // Schema: a step list whose exec branch alone may omit its `kind` reads a
+    // kindless step as exec, while every branch that requires its kind still
+    // needs it written.
+    return Object.entries(properties).every(([key, prop]) =>
+      prop.const === undefined || (Object.hasOwn(value, key) ? value[key] === prop.const : !required.has(key)));
   }
   if (schema.type === "integer") return typeof value === "number" && Number.isInteger(value);
   return schema.type === typeof value;

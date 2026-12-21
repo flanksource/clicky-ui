@@ -43,7 +43,7 @@ export function registerProductionApi(options: { root: string; middlewares: Midd
   registerExportsMiddleware(app);
   registerBlameMiddleware({ ...app, cwd: workspaceRoot });
   registerConnectionsMiddleware({ ...app, gavel: endpoint, captainURL });
-  registerRuntimeProfilesMiddleware({ ...app, modelsURL: `${captainURL}/api/chat/models`, permissionsURL: `${captainURL}/api/captain/ai/permissions/catalog`, runtimesURL: `${captainURL}/api/chat/runtimes`, resolveURL: `${captainURL}/api/chat/runtime-profiles/resolve`, presetsResolveURL: `${captainURL}/api/chat/runtime-presets/resolve` });
+  registerRuntimeProfilesMiddleware({ ...app, whoamiURL: `${captainURL}/api/v1/whoami?models=true`, permissionsURL: `${captainURL}/api/captain/ai/permissions/catalog`, resolveURL: `${captainURL}/api/chat/runtime-profiles/resolve`, presetsResolveURL: `${captainURL}/api/chat/runtime-presets/resolve` });
   registerWorkspaceFilesMiddleware({ ...app, cwd: workspaceRoot });
   registerPageActivityMiddleware(app);
   return { changed: () => navigation.clearMeta(), close() { closeVocabularies(); } };

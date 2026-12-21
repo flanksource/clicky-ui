@@ -29,6 +29,18 @@ async function assetUrl(url: string): Promise<string> {
   return `data:${response.headers.get("content-type") ?? "application/octet-stream"};base64,${btoa(binary)}`;
 }
 
+const PRIVATE_HOST = /^(?:localhost|.*\.localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[::1\]|\[f[cd][0-9a-f]*:.*\])$/i;
+
+// A font any reader can download stays a link: the reader's browser fetches only the
+// unicode-range subsets the page uses. Fonts served by the export host are embedded.
+function publicUrl(url: URL): boolean {
+  return url.protocol === "https:" && url.origin !== location.origin && !PRIVATE_HOST.test(url.hostname);
+}
+
+function inFontFace(decl: postcss.Declaration): boolean {
+  return decl.parent?.type === "atrule" && (decl.parent as postcss.AtRule).name.toLowerCase() === "font-face";
+}
+
 async function inlineCss(options: { css: string; url: string; parents: string[] }): Promise<string> {
   if (options.parents.includes(options.url)) throw new Error(`HTML export cyclic stylesheet import: ${options.url}`);
   const ast = postcss.parse(options.css, { from: options.url });
@@ -50,12 +62,16 @@ async function inlineCss(options: { css: string; url: string; parents: string[] 
     const urls = [...decl.value.matchAll(/url\(\s*(["']?)([^"')]+)\1\s*\)/g)];
     if (!urls.length) return;
     assets.push((async () => {
-      for (const match of urls.reverse()) {
+      const replacements = await Promise.all(urls.map(async (match) => {
         const target = match[2]!;
-        if (target.startsWith("data:") || target.startsWith("#")) continue;
-        const data = await assetUrl(new URL(target, options.url).href);
-        decl.value = `${decl.value.slice(0, match.index)}url(${JSON.stringify(data)})${decl.value.slice(match.index! + match[0].length)}`;
-      }
+        if (target.startsWith("data:") || target.startsWith("#")) return match[0];
+        const url = new URL(target, options.url);
+        const data = inFontFace(decl) && publicUrl(url) ? url.href : await assetUrl(url.href);
+        return `url(${JSON.stringify(data)})`;
+      }));
+      decl.value = urls.reduceRight((value, match, index) =>
+        `${value.slice(0, match.index)}${replacements[index]}${value.slice(match.index! + match[0].length)}`,
+      decl.value);
     })());
   });
   await Promise.all(assets);
@@ -69,21 +85,29 @@ export async function exportHtml(): Promise<string> {
   // During an export render (export-page.ts) the live root is hidden and the export compile renders after it.
   const exportRender = clone.querySelector<HTMLElement>("[data-page-runtime-export]");
   if (exportRender) { clone.querySelector("[data-page-runtime-live]")?.remove(); exportRender.removeAttribute("data-page-runtime-export"); exportRender.id = "root"; }
-  for (const link of clone.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')) {
-    const response = await fetch(link.href);
-    if (!response.ok) throw new Error(`HTML export stylesheet ${link.href}: HTTP ${response.status}`);
-    const style = document.createElement("style"); style.textContent = await inlineCss({ css: await response.text(), url: link.href, parents: [] }); link.replaceWith(style);
-  }
+  const links = [...clone.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')];
   for (const sheet of document.adoptedStyleSheets) {
     const style = document.createElement("style"); style.textContent = [...sheet.cssRules].map((rule) => rule.cssText).join("\n"); clone.querySelector("head")!.append(style);
   }
-  for (const style of clone.querySelectorAll("style")) style.textContent = await inlineCss({ css: style.textContent, url: location.href, parents: [] });
+  const styles = [...clone.querySelectorAll("style")];
+  await Promise.all([
+    ...links.map(async (link) => {
+      const response = await fetch(link.href);
+      if (!response.ok) throw new Error(`HTML export stylesheet ${link.href}: HTTP ${response.status}`);
+      const style = document.createElement("style");
+      style.textContent = await inlineCss({ css: await response.text(), url: link.href, parents: [] });
+      link.replaceWith(style);
+    }),
+    ...styles.map(async (style) => {
+      style.textContent = await inlineCss({ css: style.textContent, url: location.href, parents: [] });
+    }),
+  ]);
   const originals = [...document.images].filter((image) => !image.closest("[data-page-agent], [data-react-grab]") && !(exportRender && image.closest("[data-page-runtime-live]")));
-  for (const [index, image] of [...clone.querySelectorAll<HTMLImageElement>("img")].entries()) {
+  await Promise.all([...clone.querySelectorAll<HTMLImageElement>("img")].map(async (image, index) => {
     const original = originals[index];
     if (!original) throw new Error("HTML export image disappeared from source document");
     image.src = await assetUrl(original.currentSrc); image.removeAttribute("srcset"); image.removeAttribute("sizes");
-  }
+  }));
   clone.querySelectorAll("picture source").forEach((source) => source.remove());
   return `<!doctype html>\n${clone.outerHTML}`;
 }

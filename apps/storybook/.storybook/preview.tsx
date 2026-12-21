@@ -19,6 +19,7 @@ import {
 // module) resolves runtime names.
 import { setFallbackIconProvider } from "../../../packages/ui/src/data/icon-fallback";
 import { providerIcon } from "../../../packages/ui/src/data/chat/provider-icons";
+import { FlanksourceIcon } from "../../../packages/ui/src/connections/iconProvider";
 import * as UiIcons from "../../../packages/ui/src/icons";
 import { VIEWPORT_PRESETS } from "../../../packages/ui/src/lib/breakpoints";
 import "@flanksource/clicky-ui/styles.css";
@@ -51,12 +52,17 @@ function pascalCase(name: string): string {
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join("");
 }
-setFallbackIconProvider(({ name, className }) => {
+setFallbackIconProvider((props) => {
+  const { name, className } = props;
   if (!name) return null;
   // First the generated Ui* set, then AI provider brand marks (anthropic/openai/…)
-  // so a schema's x-enum-icons can label model options by provider.
+  // so a schema's x-enum-icons can label model options by provider, then the
+  // @flanksource/icons product marks (postgres/redis/…) a connections host
+  // registers, so connection-type icons render as they do in an app.
   const Glyph = UI_ICONS[`Ui${pascalCase(name)}`] ?? providerIcon(name);
-  if (!Glyph) return null;
+  // Called, not rendered: it has no hooks, and an unknown name must stay null so
+  // <Icon> still shows its placeholder.
+  if (!Glyph) return FlanksourceIcon(props);
   return <Glyph {...(className ? { className } : {})} />;
 });
 

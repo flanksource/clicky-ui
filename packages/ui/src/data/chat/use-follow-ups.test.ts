@@ -114,17 +114,17 @@ it.each([
   { permissionMode: "default" },
   { budget: { cost: 1 } },
   { toolPolicy: [{ policy: "deny" }] },
-])("prevents follow-ups that cannot preserve %j", async (body) => {
+])("queues a follow-up sent with request settings %j", async (body) => {
   const { options } = setup();
   const { result } = renderHook(useFollowUps, {
     initialProps: { ...options, body, paused: true },
   });
   await act(async () => {
-    expect(await result.current.submit("Continue", [])).toBe(false);
+    await result.current.submit("Continue", []);
   });
   expect(options.sendMessage).not.toHaveBeenCalled();
-  expect(fetch).not.toHaveBeenCalledWith(
+  expect(fetch).toHaveBeenCalledWith(
     expect.stringContaining("/message"),
-    expect.anything(),
+    expect.objectContaining({ method: "POST" }),
   );
 });

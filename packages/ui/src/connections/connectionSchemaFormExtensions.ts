@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { JsonSchemaForm } from "../components/JsonSchemaForm";
+import { withRootLayout } from "../components/json-schema-form-extensions";
 import { effectiveProperties } from "../components/json-schema-form-conditionals";
 import { rehydrateRefs } from "../components/json-schema-form-refs";
 import type {
@@ -22,6 +22,7 @@ import { type SecretFormLoaders } from "../components/secret-form-extension";
 import { stripTrailingSlashes } from "../lib/string";
 import { ConnectionNamespaceField } from "./connectionNamespaceField";
 import type { ConnectionFormExtensions } from "./connectionsPageModel";
+import { ConnectionKubernetesContext } from "./ConnectionKubernetesContext";
 import { ConnectionKubernetesField } from "./ConnectionKubernetesField";
 import {
   connectionKubernetesSelection,
@@ -59,14 +60,18 @@ export type ConnectionSchemaFormExtensionsOptions = {
   /**
    * Where kubeconfig / kubecontext are edited: `"form"` (default) renders them
    * as a form row; `"external"` leaves them out for a host that places
-   * `ConnectionKubernetesContext` elsewhere, e.g. in the dialog header.
+   * `ConnectionKubernetesContext` elsewhere. Dialogs group cluster and namespace in the header.
    */
-  kubernetes?: "form" | "external";
+  kubernetes?: "form" | "external" | "header";
 };
 
 export type ConnectionSecretSources = {
   secretSources: SecretValueSource[];
   urlSources: SecretValueSource[];
+};
+
+export type ConnectionEditorExtensions = Required<ConnectionFormExtensions> & {
+  header?: (editor: RootEditor) => React.ReactNode;
 };
 
 /** The default `ConnectionJsonFetcher`: a GET with `Accept: application/json` that throws on a non-2xx answer. */
@@ -260,7 +265,7 @@ export function connectionSchemaFormExtensions({
   schema,
   fetcher = fetchConnectionJson,
   kubernetes = "form",
-}: ConnectionSchemaFormExtensionsOptions): Required<ConnectionFormExtensions> {
+}: ConnectionSchemaFormExtensionsOptions): ConnectionEditorExtensions {
   const sources = connectionSecretSources(schema);
   const namespacesUrl = `${stripTrailingSlashes(apiBase)}/connections/namespaces`;
   const createLoaders = (selection: KubernetesSelection) =>
@@ -274,11 +279,26 @@ export function connectionSchemaFormExtensions({
     return { root: properties, nested: properties.properties?.properties ?? {} };
   };
   const base = `${stripTrailingSlashes(apiBase)}/connections`;
+  const hasHeader = (branch: ConnectionBranch) =>
+    kubernetes === "header" && kubernetesOnOneRow(branch) && !branch.root.properties?.readOnly;
+  const headerNamespace = (branch: ConnectionBranch) =>
+    hasHeader(branch) && branch.root.namespace?.["x-clicky-component"] === NAMESPACE_COMPONENT && !branch.root.namespace.readOnly;
   const kubernetesField = (field: FieldControl, context: PostExtensionContext) =>
     createElement(ConnectionKubernetesField, { field, context, base, fetcher });
 
   const layoutPre: PreExtension = (field, ctx) => {
     const editor = rootEditor(ctx);
+    if (field.key === "properties" && field.objectProperties?.kubeconfig && field.objectProperties.kubecontext) {
+      const branch = editor && branchOf(editor.rootValue);
+      const atTop = branch?.root.name && !field.readOnly && kubernetesOnOneRow(branch);
+      if (kubernetes === "external" || atTop || (branch && hasHeader(branch))) {
+        const objectProperties = { ...field.objectProperties };
+        delete objectProperties.kubeconfig;
+        delete objectProperties.kubecontext;
+        if (Object.values(objectProperties).every(hoisted) && !field.schema.allOf?.length) return null;
+        return { ...field, objectProperties };
+      }
+    }
     if (!editor || field.readOnly) return field;
     const branch = branchOf(editor.rootValue);
     if (hoisted(field.schema) && pairsHostPort(branch)) {
@@ -293,11 +313,6 @@ export function connectionSchemaFormExtensions({
     if (field.schema["x-clicky-component"] === "k8s-url-selector") {
       return { ...field, colSpan: "full" };
     }
-    if (namespaceBesideName(branch)) {
-      // The name's row renders the namespace picker beside it.
-      if (field.key === "namespace") return null;
-      if (field.key === "name") return { ...field, colSpan: "full" };
-    }
     return field;
   };
 
@@ -309,9 +324,6 @@ export function connectionSchemaFormExtensions({
       namespacesUrl,
     });
 
-  const columnLabel = (text: string) =>
-    createElement("span", { className: "text-sm font-medium" }, text);
-
   /** Kubeconfig and kubecontext on one labelled row. */
   const kubernetesRow = (editor: RootEditor, branch: ConnectionBranch) => {
     const { kubeconfig, kubecontext } = branch.nested;
@@ -320,13 +332,42 @@ export function connectionSchemaFormExtensions({
     }
     return createElement(
       "div",
-      { className: "grid grid-cols-1 gap-x-2 gap-y-1.5 sm:grid-cols-2", role: "group", "aria-label": "Kubernetes" },
-      columnLabel(kubeconfig.title ?? "Kubeconfig"),
-      columnLabel(kubecontext.title ?? "Kubecontext"),
-      kubernetesField(rootPropertyField(editor, "kubeconfig", kubeconfig), editor),
-      kubernetesField(rootPropertyField(editor, "kubecontext", kubecontext), editor),
+      { className: "grid min-w-0 grid-cols-1 gap-2 pr-9 @md/jsf:grid-cols-2", role: "group", "aria-label": "Kubernetes" },
+      ...(["kubeconfig", "kubecontext"] as const).map(key => {
+        const field = rootPropertyField(editor, key, branch.nested[key]!);
+        return createElement("div", { key, className: "grid min-w-0 gap-1" },
+          createElement("span", { className: "text-sm font-medium" }, field.label),
+          kubernetesField(field, editor),
+        );
+      }),
     );
   };
+
+  const layout = withRootLayout(layoutPre, ctx => {
+    const editor = rootEditor(ctx);
+    if (!editor) return {};
+    const branch = branchOf(editor.rootValue);
+    const relocated: string[] = [];
+    if (headerNamespace(branch)) relocated.push("namespace");
+    if (pairsHostPort(branch)) {
+      relocated.push("properties.port");
+      if (hostPortEndpointKey(branch)) relocated.push("properties.host");
+    }
+    const showCluster = kubernetes === "form" && branch.root.name && !branch.root.properties?.readOnly;
+    const hasCluster = kubernetesOnOneRow(branch);
+    if (
+      hasCluster && (showCluster || kubernetes === "external" || hasHeader(branch)) &&
+      !branch.root.properties?.allOf?.length &&
+      Object.entries(branch.nested).every(([key, prop]) => key === "kubeconfig" || key === "kubecontext" || hoisted(prop))
+    ) {
+      relocated.push("properties");
+    }
+    return {
+      relocated,
+      ...(hasCluster && showCluster ? { header: kubernetesRow(editor, branch) } : {}),
+      ...(ctx.layout.mode === "stacked" && !headerNamespace(branch) && namespaceBesideName(branch) ? { pair: ["name", "namespace"] as const } : {}),
+    };
+  });
 
   /** The URL selector's `Host:Port` mode: host and port inputs editing `properties`. */
   const hostPortEndpointMode = (
@@ -375,54 +416,6 @@ export function connectionSchemaFormExtensions({
   const namespacePost: PostExtension = (field, nodes, context) => {
     const editor = context ? rootEditor(context) : undefined;
     const branch = editor ? branchOf(editor.rootValue) : undefined;
-    // kubeconfig / kubecontext head the form: they pick the cluster the
-    // namespace and secret pickers below read from.
-    if (
-      editor &&
-      branch &&
-      !field.readOnly &&
-      kubernetes === "form" &&
-      field.key === "name" &&
-      context?.instancePath === "/name" &&
-      kubernetesOnOneRow(branch)
-    ) {
-      const named = namespacePost(field, nodes, { ...context, instancePath: "" });
-      return {
-        label: createElement(
-          "div",
-          { className: "flex flex-col gap-2" },
-          kubernetesRow(editor, branch),
-          named.label,
-        ),
-        value: named.value,
-      };
-    }
-    if (editor && branch && field.key === "name" && namespaceBesideName(branch)) {
-      const namespace = branch.root.namespace!;
-      const namespaceControl: FieldControl = {
-        key: "namespace",
-        kind: "string",
-        label: namespace.title ?? "Namespace",
-        required: false,
-        schema: namespace,
-        value: editor.rootValue.namespace,
-        onChange: (next) => editor.onRootChange({ ...editor.rootValue, namespace: next }),
-      };
-      return {
-        label: createElement(
-          "div",
-          { className: "grid grid-cols-2 gap-2" },
-          nodes.label,
-          columnLabel(namespaceControl.label),
-        ),
-        value: createElement(
-          "div",
-          { className: "grid grid-cols-2 gap-2" },
-          nodes.value,
-          namespaceField(namespaceControl, editor.rootValue),
-        ),
-      };
-    }
     if (
       editor &&
       branch &&
@@ -447,49 +440,13 @@ export function connectionSchemaFormExtensions({
       field.schema.properties?.kubeconfig &&
       field.schema.properties?.kubecontext
     ) {
-      const { kubeconfig, kubecontext, ...others } = field.schema.properties;
-      const kubernetesAtTop =
-        !field.readOnly && editor && branch && kubernetesOnOneRow(branch);
-      // Hoisted fields (host/port/database) already render beside the URL.
-      const rest = Object.fromEntries(
-        Object.entries(others).filter(([, property]) => property["x-clicky-hoist"] !== true),
-      );
-      const renderGroup = (title: string, groupSchema: JsonSchemaObject) =>
-        createElement(
-          "section",
-          { className: "space-y-2", "aria-label": title },
-          createElement(
-            "h3",
-            { className: "text-sm font-medium border-b pb-2" },
-            title,
-          ),
-          createElement(JsonSchemaForm, {
-            schema: groupSchema,
-            value: (field.value ?? {}) as Record<string, unknown>,
-            onChange: field.onChange,
-            ...(context?.rootValue ? {rootValue: context.rootValue} : {}),
-            ...(context?.onRootChange ? {onRootChange: context.onRootChange} : {}),
-            ...(context?.instancePath ? {instancePath: context.instancePath} : {}),
-            readOnly: field.readOnly === true,
-            post: [namespacePost],
-            showPreferencesMenu: false,
-          }),
-        );
       return {
-        label: null,
-        value: createElement(
-          "div",
-          { className: "space-y-4" },
-          kubernetes === "external" || kubernetesAtTop ? null :
-            renderGroup("Kubernetes resolution", {
-                type: "object",
-                "x-columns": 2,
-                properties: { kubeconfig, kubecontext },
-              }),
-          Object.keys(rest).length
-            ? renderGroup(field.label, { ...field.schema, type: "object", properties: rest })
+        ...nodes,
+        value: createElement("section", { "aria-label": field.label, className: "contents" },
+          field.objectProperties?.kubeconfig && kubernetes === "form"
+            ? createElement("h3", { className: "text-sm font-medium" }, "Kubernetes resolution")
             : null,
-        ),
+          nodes.value),
       };
     }
     const selection = connectionKubernetesSelection(context?.rootValue);
@@ -531,5 +488,14 @@ export function connectionSchemaFormExtensions({
       return nodes;
     return { label: nodes.label, value: namespaceField(field, context?.rootValue ?? {}) };
   };
-  return { pre: [layoutPre], post: [namespacePost] };
+  return {
+    pre: [layout], post: [namespacePost],
+    header: (editor) => {
+      const branch = branchOf(editor.rootValue);
+      if (!hasHeader(branch)) return null;
+      return createElement(ConnectionKubernetesContext, {
+        ...editor, apiBase, fetcher, showNamespace: headerNamespace(branch),
+      });
+    },
+  };
 }

@@ -372,13 +372,8 @@ export function Chat(props: ChatProps) {
           {!!chips?.length && (
             <Suggestions suggestions={chips} onSelect={pickSuggestion} />
           )}
-          <QueuedMessages messages={followUps.messages} onRemove={followUps.remove} onSendNow={followUps.sendNow} />
-          {followUps.disabledReason && (
-            <p className="text-xs text-muted-foreground">{followUps.disabledReason}</p>
-          )}
+          <QueuedMessages messages={followUps.messages} onRemove={followUps.remove} onSendNow={followUps.sendNow} onInterrupt={followUps.interrupt} />
           <PromptInput
-            disabled={!!followUps.disabledReason}
-            disabledReason={followUps.disabledReason}
             allowSubmitWhileStreaming={followUps.connected}
             submitVariant={followUps.variant}
             status={followUps.status}

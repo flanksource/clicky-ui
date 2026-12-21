@@ -8,7 +8,7 @@ import {
 } from "../rpc/SchemaActionForm";
 import type { ExecutionResponse, ResolvedOperation } from "../rpc/types";
 import { CONNECTION_ERROR_BOX } from "./connectionFormSupport";
-import type { ConnectionFormExtensions } from "./connectionsPageModel";
+import type { ConnectionEditorExtensions } from "./connectionSchemaFormExtensions";
 
 export type ConnectionFormDialogProps = {
   apiBase: string;
@@ -19,7 +19,7 @@ export type ConnectionFormDialogProps = {
   /** A node, or a function of the live form so the title can carry controls over its value. */
   title: ReactNode | ((form: SchemaActionFormSlots) => ReactNode);
   submitLabel: string;
-  extensions: Required<ConnectionFormExtensions>;
+  extensions: ConnectionEditorExtensions;
   footerActions: FormActionsRenderer;
   notice?: ReactNode;
   /** Property keys the form omits, e.g. `["type"]` once the caller fixed the type. */
@@ -71,6 +71,9 @@ export function ConnectionFormDialog({
           onClose={onClose}
           confirmClose={slots.dirty === true}
           title={typeof title === "function" ? title(slots) : title}
+          headerSlot={slots.value && slots.onValueChange && extensions.header?.({
+            rootValue: slots.value, onRootChange: slots.onValueChange,
+          })}
           size="2xl"
           footer={slots.footer}
         >

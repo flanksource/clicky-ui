@@ -113,9 +113,8 @@ it("proxies preset selections to Captain's preset resolver through plain middlew
       handlers.set(route, handler);
     } },
     logger: { error: vi.fn() },
-    modelsURL: "unused",
+    whoamiURL: "unused",
     permissionsURL: "unused",
-    runtimesURL: "unused",
     resolveURL: "http://captain/api/chat/runtime-profiles/resolve",
     presetsResolveURL: "http://captain/api/chat/runtime-presets/resolve",
   });

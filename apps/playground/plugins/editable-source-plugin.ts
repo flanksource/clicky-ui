@@ -4,7 +4,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
 
 import { SVG_EDITABLE_TAGS } from "../src/visual-edit/svg-schemas";
-import { editableOpeningNodes, parseTsx } from "./editable-jsx";
+import { editableOpeningNodes, parseTsx, structuralChildTest } from "./editable-jsx";
 import { EDITABLE_SOURCE_ATTRIBUTE, formatEditableSource } from "@flanksource/page-runtime/markers";
 import { sourceHash } from "./source-hash";
 
@@ -36,10 +36,17 @@ export function playgroundEditableSource(options: { pagesDir: string }): Plugin 
         ts.forEachChild(node, visit);
       };
       visit(ast);
-      if (targets.size === 0) return null;
-      let helper = "__playgroundEditableElement";
-      while (code.includes(helper)) helper += "_";
-      edited.prepend(`import { editableElement as ${helper} } from "@flanksource/page-runtime/editing";`);
+      // A removable boundary replaces the child's element type, which such a parent rejects; the marker alone still traces it.
+      const structuralChild = structuralChildTest(ast);
+      for (const node of targets) if (structuralChild(node)) targets.delete(node);
+      if (targets.size === 0 && openings.length === 0) return null;
+      const helperBase = "__playgroundEditableElement";
+      let helperLength = helperBase.length;
+      for (const [existing] of code.matchAll(/__playgroundEditableElement_*/g)) {
+        helperLength = Math.max(helperLength, existing.length + 1);
+      }
+      const helper = helperBase.padEnd(helperLength, "_");
+      if (targets.size > 0) edited.prepend(`import { editableElement as ${helper} } from "@flanksource/page-runtime/editing";`);
       for (const node of targets) {
         const child = ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent);
         edited.appendLeft(node.getStart(ast), `${child ? "{" : ""}${helper}(`);

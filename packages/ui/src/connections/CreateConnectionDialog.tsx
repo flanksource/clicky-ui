@@ -45,7 +45,6 @@ export function CreateConnectionDialog({
 }: CreateConnectionDialogProps) {
   const client = useMemo(() => createOperationsApiClient({ baseUrl: apiBase }), [apiBase]);
   const schema = useConnectionSchema(client);
-  // Kubeconfig and kubecontext render as a form row, as ConnectionsPage's add form does.
   const { extensions, error: extensionsError } = useConnectionFormExtensions({
     apiBase,
     schema: schema.data,

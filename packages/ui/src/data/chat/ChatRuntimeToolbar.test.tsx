@@ -41,7 +41,7 @@ describe("ChatRuntimeToolbar narrow layout", () => {
     expect(toolbarRow).toHaveClass("min-w-0");
   });
 
-  it("sizes the bar slot to the full bar and wraps the context gauge instead of collapsing the bar", () => {
+  it("keeps the context gauge on the bar's row so the composer stays two rows", () => {
     render(
       <ChatRuntimeToolbar
         models={MOCK_MODELS}
@@ -58,9 +58,9 @@ describe("ChatRuntimeToolbar narrow layout", () => {
     const gauge = screen.getByLabelText(/^Context/).closest(
       "div.ml-auto",
     ) as HTMLElement;
-    // A zero basis would fit the bar beside the gauge at any width and force
-    // it to collapse; content basis makes the gauge wrap to its own row first.
-    expect(toolbar).toHaveClass("flex-wrap");
+    // The bar measures itself and compacts when the gauge leaves too little
+    // room; wrapping would push the gauge onto a third composer row.
+    expect(toolbar).not.toHaveClass("flex-wrap");
     expect(barSlot).toHaveClass("flex-auto");
     expect(barSlot).not.toHaveClass("flex-1");
     expect(gauge.parentElement).toBe(toolbar);

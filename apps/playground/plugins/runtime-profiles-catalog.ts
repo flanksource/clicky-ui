@@ -15,32 +15,39 @@ export type RuntimePermissionTarget = {
   mode: string;
 };
 
-export async function loadRuntimeProfileRuntimeCatalog(
-  runtimesURL: string,
-): Promise<RuntimeCatalogFamily[]> {
-  const response = await fetch(runtimesURL);
+// Captain serves its provider, model and runtime catalogs together at `GET /api/v1/whoami?models=true`; each loader
+// reads its own list from that document.
+async function loadWhoamiCatalog(
+  whoamiURL: string,
+  field: "models" | "runtimes",
+): Promise<unknown[]> {
+  const response = await fetch(whoamiURL);
   if (!response.ok) {
     throw new Error(
-      `Captain runtime catalog request failed with ${response.status} ${response.statusText}`,
+      `Captain whoami catalog request failed with ${response.status} ${response.statusText}`,
     );
   }
   const document: unknown = await response.json();
-  return assertRuntimeCatalog(document);
+  if (!isRecord(document)) {
+    throw new Error("Captain whoami catalog must be an object");
+  }
+  const list = document[field];
+  if (!Array.isArray(list)) {
+    throw new Error(`Captain whoami catalog.${field} must be an array`);
+  }
+  return list;
+}
+
+export async function loadRuntimeProfileRuntimeCatalog(
+  whoamiURL: string,
+): Promise<RuntimeCatalogFamily[]> {
+  return assertRuntimeCatalog(await loadWhoamiCatalog(whoamiURL, "runtimes"));
 }
 
 export async function loadRuntimeProfileModelCatalog(
-  modelsURL: string,
+  whoamiURL: string,
 ): Promise<ChatModel[]> {
-  const response = await fetch(modelsURL);
-  if (!response.ok) {
-    throw new Error(
-      `Captain model catalog request failed with ${response.status} ${response.statusText}`,
-    );
-  }
-  const value: unknown = await response.json();
-  if (!Array.isArray(value)) {
-    throw new Error("Captain model catalog must be an array");
-  }
+  const value = await loadWhoamiCatalog(whoamiURL, "models");
   for (const [index, candidate] of value.entries()) {
     if (!isRecord(candidate)) {
       throw new Error(`model at index ${index} must be an object`);
@@ -94,10 +101,7 @@ function assertPermissionCatalogItem(
   requiredString(value.id, `Captain permission ${context} id`);
 }
 
-function assertRuntimeCatalog(value: unknown): RuntimeCatalogFamily[] {
-  if (!Array.isArray(value)) {
-    throw new Error("Captain runtime catalog must be an array");
-  }
+function assertRuntimeCatalog(value: unknown[]): RuntimeCatalogFamily[] {
   if (value.length === 0) {
     throw new Error("Captain runtime catalog contains no runtime families");
   }

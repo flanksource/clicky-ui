@@ -1,4 +1,5 @@
 import { RuntimeBar, type RuntimeBarProps } from "../runtime/RuntimeBar";
+import type { ChatModel } from "../chat/types";
 import type { RuntimeBarAction } from "../runtime/RuntimeBarActions";
 import {
   runtimeFieldSupport,
@@ -17,7 +18,12 @@ import type {
   AISpecRuntimeCommit,
   AISpecRuntimeValue,
 } from "./SpecRuntimeEditor.model";
-import type { SpecSectionId } from "./SpecRuntimeEditor/types";
+import { workspacesFromSandboxCatalog } from "./sandbox-workspaces";
+import { withIsolatorAvailability } from "./SpecRuntimeEditor/workspace-availability";
+import type {
+  SpecRuntimeSandboxCatalog,
+  SpecSectionId,
+} from "./SpecRuntimeEditor/types";
 
 export type SpecRuntimeBarProps = Pick<
   RuntimeBarProps<AISpecRuntimeValue>,
@@ -37,12 +43,19 @@ export type SpecRuntimeBarProps = Pick<
   inheritedCommits?: AISpecRuntimeCommit[] | undefined;
   /** Host settings appended after the spec's own fields, e.g. run presets. */
   fields?: RuntimeBarAction[] | undefined;
+  /** Its substrate backends are offered as workspaces in the mode menu. */
+  sandboxCatalog?: SpecRuntimeSandboxCatalog | undefined;
+  /** Offers only API modes and workspaces. */
+  hosted?: boolean | undefined;
 };
+
+const EMPTY_FIELDS: RuntimeBarAction[] = [];
+const EMPTY_MODELS: ChatModel[] = [];
 
 export function SpecRuntimeBar({
   value,
   onChange,
-  models = [],
+  models = EMPTY_MODELS,
   families: catalog,
   effectiveMode,
   effectiveModel,
@@ -53,7 +66,9 @@ export function SpecRuntimeBar({
   variant = "run",
   sections,
   inheritedCommits,
-  fields: hostFields = [],
+  fields: hostFields = EMPTY_FIELDS,
+  sandboxCatalog,
+  hosted = false,
 }: SpecRuntimeBarProps) {
   const families = catalog?.length ? catalog : SPEC_RUNTIME_FAMILIES;
   const family = familyForModel(
@@ -75,6 +90,7 @@ export function SpecRuntimeBar({
   const change = (next: AISpecRuntimeValue) => {
     if (!readOnly) onChange(next);
   };
+  const visibleSections = sections && new Set(sections);
   const fields = runtimeSpecFields({
     value,
     onChange: change,
@@ -86,8 +102,8 @@ export function SpecRuntimeBar({
     inheritedCommits,
   }).filter(
     (field) =>
-      !sections ||
-      sections.includes(
+      !visibleSections ||
+      visibleSections.has(
         field.id === "permissions.mode"
           ? "permissions"
           : field.id === "workflow.commits"
@@ -105,6 +121,8 @@ export function SpecRuntimeBar({
         onChange={change}
         models={models}
         families={families}
+        workspaces={withIsolatorAvailability(workspacesFromSandboxCatalog(sandboxCatalog), value)}
+        hosted={hosted}
         effectiveMode={effectiveMode}
         effectiveModel={effectiveModel}
         reasoningEfforts={reasoningEfforts}
