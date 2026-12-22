@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useInsertionEffect, useRef, useState } from "react";
 
 export type ReportProgressBase = { version: number; revision: string };
 
@@ -100,14 +100,18 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
   const version = options.version ?? 1;
   const keyRef = useRef(key);
   const latest = useRef(progress);
-  useLayoutEffect(() => {
+  // Insertion effects run before every layout effect, so a child may save from its own layout effect.
+  useInsertionEffect(() => {
     keyRef.current = key;
     latest.current = progress;
-    return () => {
-      // Revokes this instance's authority so a pending import cannot write after unmount or a key switch.
-      keyRef.current = "";
-    };
   });
+  // Revokes this instance's authority so a pending import cannot write after unmount.
+  useInsertionEffect(
+    () => () => {
+      keyRef.current = "";
+    },
+    [],
+  );
 
   const persist = useCallback(
     (next: T) => {
@@ -134,6 +138,7 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
 
   const importJson = useCallback(
     (raw: string) => {
+      if (keyRef.current !== key) return false;
       try {
         persist(parseReportProgress(raw, { revision, version, validate }));
         return true;
@@ -142,7 +147,7 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
         return false;
       }
     },
-    [persist, revision, version, validate],
+    [key, persist, revision, version, validate],
   );
 
   return {
