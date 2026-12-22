@@ -2230,7 +2230,7 @@ function DataTableInner<T extends Record<string, unknown>>({
       : footer !== undefined
         ? typeof footer === "function"
           ? footer({
-              visibleRowCount: pagination?.counted?.onPage ?? sorted.length,
+              visibleRowCount: sorted.length,
               totalRowCount: data.length,
               loading,
             })
@@ -3735,7 +3735,7 @@ function DataTablePaginationFooter({
   const rangeLabel =
     total != null
       ? `${rangeStart}-${rangeEnd} of ${approximate ? `~${total}+` : total}${pagination.counted ? ` ${pagination.counted.noun}` : ""}`
-      : `${visibleRowCount} row${visibleRowCount === 1 ? "" : "s"}`;
+      : `${visibleRowCount} ${pagination.counted?.noun ?? (visibleRowCount === 1 ? "row" : "rows")}`;
 
   // A surface with neither a page callback nor a cursor has no second page to
   // offer. It still reports what it is showing and still resizes — a count is a

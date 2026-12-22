@@ -8,7 +8,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import type { RenderLink } from "./EndpointList";
-import { historyAllowed } from "../lib/history-guard";
+import { historyAllowed, onUrlReplaced } from "../lib/history-guard";
 
 // A RouterAdapter bundles the three navigation concerns clicky-ui nav surfaces
 // need — the current location, how to render a link, and how to navigate
@@ -56,7 +56,11 @@ function subscribeToHistory(onChange: () => void): () => void {
     if (historyAllowed(event)) onChange();
   };
   window.addEventListener("popstate", follow);
-  return () => window.removeEventListener("popstate", follow);
+  const forget = onUrlReplaced(onChange);
+  return () => {
+    window.removeEventListener("popstate", follow);
+    forget();
+  };
 }
 
 /** Live browser adapter: location from history, real <a href> links that

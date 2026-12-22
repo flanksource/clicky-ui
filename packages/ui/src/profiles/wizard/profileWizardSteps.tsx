@@ -233,7 +233,7 @@ export function FieldsStep({
           />
         </label>
       </section>
-      <ProfileViewPicker draft={draft} discovered={discovered} onDraftChange={onDraftChange} />
+      <ProfileViewPicker draft={draft} onDraftChange={onDraftChange} />
       <ProfileFieldManager
         discovered={discovered}
         configured={draft.columns ?? []}
@@ -247,11 +247,9 @@ export function FieldsStep({
 
 function ProfileViewPicker({
   draft,
-  discovered,
   onDraftChange,
 }: {
   draft: ProfileWizardDraft;
-  discovered: ProfileColumn[];
   onDraftChange: (draft: ProfileWizardDraft) => void;
 }) {
   const selected = profileView(draft);
@@ -260,7 +258,7 @@ function ProfileViewPicker({
       <legend className="mb-1.5 text-sm font-medium">Show as</legend>
       <div className="grid gap-2 md:grid-cols-3">
         {PROFILE_VIEW_OPTIONS.map((option) => {
-          const unavailable = profileViewUnavailable(option.value, discovered);
+          const unavailable = profileViewUnavailable(option.value, draft.columns ?? []);
           return (
             <label
               key={option.value}

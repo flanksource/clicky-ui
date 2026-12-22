@@ -95,6 +95,16 @@ describe("surfaceNavSection", () => {
     expect(group?.items.map((item) => item.label)).toEqual(["all"]);
   });
 
+  it("keeps every destination when two surfaces share one place in the tree", () => {
+    const head = surface("Schedules");
+    const run = hierarchical("Run", "Schedules");
+    const flat = surfaceNavSection("Schedule", [head, run], options());
+    expect(flat.items.map(({ label, to }) => [label, to])).toEqual([["Schedules", "/profile-schedules"], ["Run", "/profile-run"]]);
+    const folder = surfaceNavSection("Schedule", [head, run, hierarchical("Late", "Schedules/late")], options());
+    expect(folder.groups?.[0]?.item?.to).toBe("/profile-schedules");
+    expect(folder.groups?.[0]?.items.map((item) => item.to)).toEqual(["/profile-run", "/profile-late"]);
+  });
+
   it("leaves a pure folder with no destination of its own", () => {
     const section = surfaceNavSection(
       "Profiles",

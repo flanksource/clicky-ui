@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { replaceUrl } from "../lib/history-guard";
 import { useBrowserRouter } from "../rpc/router";
 import { useUnsavedChangesGuard } from "./use-unsaved-changes-guard";
 
@@ -53,6 +54,15 @@ describe("useUnsavedChangesGuard", () => {
       expect(confirm).toHaveBeenCalledTimes(1);
       expect(result.current).toEqual(["/listing/edit", "/listing/edit"]);
       expect(window.location.pathname).toBe("/listing/edit");
+    });
+
+    it("puts back the query the page had reached, not the one it was first edited at", async () => {
+      openEditor();
+      const { result } = editor(() => false);
+      act(() => replaceUrl("/listing/edit?tab=columns"));
+      await act(back);
+      expect(window.location.pathname + window.location.search).toBe("/listing/edit?tab=columns");
+      expect(result.current).toEqual(["/listing/edit", "/listing/edit"]);
     });
 
     it("leaves when the reader agrees, and without asking when nothing changed", async () => {

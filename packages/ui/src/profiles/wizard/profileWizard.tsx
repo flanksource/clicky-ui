@@ -4,7 +4,7 @@ import { Modal } from "../../overlay/Modal";
 import type { ResolvedOperation } from "../../rpc/types";
 import type { OperationsApiClient } from "../../rpc/useOperations";
 import { useQuery } from "@tanstack/react-query";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { ProfileWizardQueryStep, type ProfileSample } from "./profileWizardQueryStep";
 import {
   profileConnectionID,
@@ -24,6 +24,7 @@ import {
   type ConnectionChoice,
 } from "./profileWizardSteps";
 import { stepHelp } from "./profileWizardHelp";
+import type { CatalogPreview } from "../query/catalogPreview";
 import {
   profileView,
   profileViewUnavailable,
@@ -57,6 +58,7 @@ export function ProfileWizard({
   const [activeField, setActiveField] = useState(
     initialDraft.columns?.[0]?.name ?? "",
   );
+  const picked = useRef<CatalogPreview | undefined>(undefined);
   const [connectionSearch, setConnectionSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -277,6 +279,7 @@ export function ProfileWizard({
               connectionID={connectionID}
               draft={draft}
               discovered={discovered}
+              picked={picked}
               onDraftChange={updateQueryDraft}
               onSample={acceptSample}
             />

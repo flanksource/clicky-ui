@@ -27,6 +27,9 @@ const RESERVED_REQUEST_KEYS = [
 
 const COLUMN_FILTER_PREFIX = "filter.";
 
+/** Providers whose time parameters can bound a result column (see supportsSQLIdentifiers in query/param_validate.go). */
+export const SQL_PROVIDERS = ["sql", "postgres", "mysql", "sqlserver", "clickhouse", "sqlite", "recordstore"];
+
 /** Providers that turn include/exclude selections into backend query clauses
  *  (query.SupportsNativeFilters). */
 const NATIVE_FILTER_PROVIDERS = ["opensearch", "opentelemetry"];
@@ -68,7 +71,14 @@ function validateOneParam(
   }
 
   const field = param.field?.trim();
-  if (field) {
+  if (field && (param.role === "time-from" || param.role === "time-to")) {
+    if (!SQL_PROVIDERS.includes(providerType ?? "")) {
+      return `Parameter "${name}" binds its ${param.role} role to field "${field}", which only a SQL provider applies, not "${providerType ?? ""}"`;
+    }
+    if (param.type !== "datetime" && param.type !== "date") {
+      return `Parameter "${name}" binds its ${param.role} role to field "${field}", so it must be a datetime or date`;
+    }
+  } else if (field) {
     if (param.type !== "list") {
       return `Parameter "${name}" sets a field but is not a list; only a list binds to a backend field`;
     }

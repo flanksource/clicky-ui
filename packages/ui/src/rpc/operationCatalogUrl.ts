@@ -1,3 +1,5 @@
+import { replaceUrl } from "../lib/history-guard";
+
 // A prefixed key namespaces one query param under a host-chosen segment, e.g.
 // "tr.limit" for prefix "tr" and param "limit". This is how OperationCatalog's
 // urlState={{prefix}} avoids colliding with a host route's own query params
@@ -52,6 +54,6 @@ export function writeOperationFiltersToUrl(
     next !==
     `${window.location.pathname}${window.location.search}${window.location.hash}`
   ) {
-    window.history.replaceState(window.history.state, "", next);
+    replaceUrl(next);
   }
 }
