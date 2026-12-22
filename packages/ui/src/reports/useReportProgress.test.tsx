@@ -1,8 +1,10 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   parseReportProgress,
   useReportProgress,
+  type ReportProgress,
   type ReportProgressBase,
 } from "./useReportProgress";
 
@@ -161,6 +163,51 @@ describe("useReportProgress", () => {
     });
     expect(ok).toBe(true);
     expect(result.current.progress.cases).toEqual({ z: [] });
+  });
+
+  it("rejects save, reset and import through callbacks retained from a previous revision", () => {
+    const { result, rerender } = renderHook(({ revision }) => useReportProgress<Progress>(options(revision)), {
+      initialProps: { revision: "rev-a" },
+    });
+    const stale = result.current;
+    rerender({ revision: "rev-b" });
+    let imported = true;
+    act(() => {
+      stale.save((p) => ({ ...p, cases: { a: [] } }));
+      stale.reset();
+      imported = stale.importJson('{"version":1,"revision":"rev-a","cases":{"z":[]}}');
+    });
+    expect(imported).toBe(false);
+    expect(localStorage.length).toBe(0);
+    expect(result.current.progress).toEqual(create("rev-b"));
+    expect(result.current.error).toBe("");
+  });
+
+  it("accepts saves from child layout effects on mount, update and revision switch", () => {
+    function Child({ save, step }: { save: ReportProgress<Progress>["save"]; step: string }) {
+      useLayoutEffect(() => {
+        save((p) => ({ ...p, cases: { ...p.cases, [step]: [] } }));
+      }, [save, step]);
+      return null;
+    }
+    function Parent({ revision, step }: { revision: string; step: string }) {
+      const { save } = useReportProgress<Progress>(options(revision));
+      return <Child save={save} step={step} />;
+    }
+    const stored = (revision: string) => JSON.parse(localStorage.getItem(`test.progress.v1:${revision}`)!).cases;
+
+    const { rerender } = render(<Parent revision="rev-a" step="mount" />);
+    rerender(<Parent revision="rev-a" step="update" />);
+    expect(stored("rev-a")).toEqual({ mount: [], update: [] });
+    rerender(<Parent revision="rev-b" step="switch" />);
+    expect(stored("rev-b")).toEqual({ switch: [] });
+  });
+
+  it("rejects saves after unmount", () => {
+    const { result, unmount } = renderHook(() => useReportProgress<Progress>(options()));
+    unmount();
+    result.current.save((p) => ({ ...p, cases: { a: [] } }));
+    expect(localStorage.length).toBe(0);
   });
 
   it("reset restores create() and persists it", () => {
