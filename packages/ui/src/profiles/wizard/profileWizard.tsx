@@ -1,5 +1,6 @@
 import { Button } from "../../components/button";
 import type { ClickyNode } from "../../data/Clicky";
+import { useLatest } from "../../hooks/use-latest";
 import { Modal } from "../../overlay/Modal";
 import type { ResolvedOperation } from "../../rpc/types";
 import type { OperationsApiClient } from "../../rpc/useOperations";
@@ -28,6 +29,7 @@ import type { CatalogPreview } from "../query/catalogPreview";
 import {
   profileView,
   profileViewUnavailable,
+  sampleDescribes,
   suggestedProfileView,
   withoutViewBindings,
   withProfileView,
@@ -107,7 +109,9 @@ export function ProfileWizard({
     setDraft(withoutViewBindings(next));
   };
 
-  const acceptSample = ({ columns }: ProfileSample) => {
+  const latestDraft = useLatest(draft);
+  const acceptSample = ({ columns, sourceDraft }: ProfileSample) => {
+    if (!sampleDescribes(sourceDraft, latestDraft.current)) return;
     setDiscovered(columns);
     setActiveField((current) =>
       columns.some((field) => field.name === current)

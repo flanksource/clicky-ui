@@ -37,6 +37,11 @@ export function suggestedProfileView(columns: ProfileColumn[]): ProfileView {
   return (["traces", "logs"] as const).find((view) => !profileViewUnavailable(view, columns)) ?? "table";
 }
 
+/** Whether a sample still describes the draft: one that finishes after the query was edited says nothing about it. */
+export function sampleDescribes(sampled: ProfileWizardDraft, draft: ProfileWizardDraft): boolean {
+  return sampled.query === draft.query && sampled.provider?.connection === draft.provider?.connection;
+}
+
 export function profileView(draft: ProfileWizardDraft): ProfileView {
   return draft.render === "logs" || draft.render === "traces" ? draft.render : "table";
 }
