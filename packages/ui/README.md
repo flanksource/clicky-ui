@@ -360,6 +360,24 @@ The preset wires up:
 - Spacing utilities (`gap-density-2`, `p-density-4`, etc.) scaled by the active density.
 - Semantic colour tokens, including `text-negative` for negative money amounts (distinct from `destructive`).
 
+## Develop against the source from another app
+
+A Vite app next to this checkout can run clicky-ui from source, so that saving a component hot-reloads the app. Load the plugin from the checkout, only when you want source mode:
+
+```ts
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const checkout = path.resolve(__dirname, "../../clicky-ui/packages/ui");
+
+export default defineConfig(async ({ command }) => {
+  const clicky = command === "serve" && (await import(pathToFileURL(path.join(checkout, "scripts/clicky-dev.ts")).href)).clickyDev({ checkout });
+  return { plugins: [clicky, tailwindcss(), react()] };
+});
+```
+
+The plugin derives its aliases from the `exports` in `package.json`, shares the app's copies of React and other peers, and lets Vite serve the checkout. Its aliases take precedence over any the app declares for `@flanksource/clicky-ui`, so remove those. `react-grab`, the browser runtime files, schemas and lint plugins still come from the installed package. `tsc` in the app also reads the installed package's types. Node must be able to load TypeScript (22.18 or later).
+
 ## Theme source for Tailwind v4 hosts
 
 `styles.css` is precompiled. An application that runs its own Tailwind v4 build and scans Clicky UI's classes should import `theme.css` instead, so every token the components use (including `bg-table-header` and the density-driven table padding) compiles in the host:

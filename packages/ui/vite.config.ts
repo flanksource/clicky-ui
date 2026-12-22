@@ -13,6 +13,8 @@ const VM_INCOMPATIBLE_TESTS = [
   // Loads the Storybook Vitest config through Vite: rolldown rejects config
   // objects created in another realm.
   "scripts/ci-config.test.ts",
+  // Starts a Vite server, with the same realm restriction.
+  "scripts/clicky-dev.test.ts",
   // Replaces window.location to observe reload(), which jsdom's location
   // forbids inside a VM context.
   "src/hooks/event-hub.test.ts",
