@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateProfileParams } from "../fields/profileParamModel";
 import type { ProfileWizardDraft } from "./profileWizardModel";
-import { profileView, profileViewUnavailable, suggestedProfileView, withoutViewBindings, withProfileView } from "./profileWizardView";
+import { profileView, profileViewUnavailable, sampleDescribes, suggestedProfileView, withoutViewBindings, withProfileView } from "./profileWizardView";
 
 const logs = [
   { name: "body", type: "json" },
@@ -62,6 +62,13 @@ describe("the view a wizard profile opens in", () => {
     const authored = { ...draft(logs), params: [since] };
     expect(withProfileView(authored, "table").params).toEqual([since]);
     expect(withProfileView(authored, "logs").params).toEqual([since]);
+  });
+
+  it("takes a sample only for the query and connection it was read from", () => {
+    const sampled = draft(logs);
+    expect(sampleDescribes(sampled, { ...sampled, profile: "renamed", columns: [] })).toBe(true);
+    expect(sampleDescribes(sampled, { ...sampled, query: "SELECT * FROM other" })).toBe(false);
+    expect(sampleDescribes(sampled, { ...sampled, provider: { type: "postgres", connection: "connection://a/c" } })).toBe(false);
   });
 
   it("saves parameters the profile editor accepts", () => {
