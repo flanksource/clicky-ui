@@ -183,6 +183,27 @@ describe("useReportProgress", () => {
     expect(result.current.error).toBe("");
   });
 
+  it("rejects a pending import and retained callbacks after switching away and back", async () => {
+    const { result, rerender } = renderHook(({ revision }) => useReportProgress<Progress>(options(revision)), {
+      initialProps: { revision: "rev-a" },
+    });
+    const stale = result.current;
+    const confirm = vi.fn(() => true);
+    const pending = stale.importFile(new File(['{"version":1,"revision":"rev-a","cases":{"old":[]}}'], "p.json"), {
+      confirm,
+    });
+    rerender({ revision: "rev-b" });
+    rerender({ revision: "rev-a" });
+    act(() => {
+      result.current.save((p) => ({ ...p, cases: { newer: [] } }));
+      stale.save((p) => ({ ...p, cases: { stale: [] } }));
+    });
+    await act(async () => expect(await pending).toBe(false));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(result.current.progress.cases).toEqual({ newer: [] });
+    expect(JSON.parse(localStorage.getItem("test.progress.v1:rev-a")!).cases).toEqual({ newer: [] });
+  });
+
   it("accepts saves from child layout effects on mount, update and revision switch", () => {
     function Child({ save, step }: { save: ReportProgress<Progress>["save"]; step: string }) {
       useLayoutEffect(() => {
