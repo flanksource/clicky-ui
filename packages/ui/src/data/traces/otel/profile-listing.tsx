@@ -1,5 +1,6 @@
 import { ClickyNodeRenderer, type ClickyNode } from "../../Clicky";
 import type { DataTableColumn } from "../../DataTable";
+import { Timestamp } from "../../cells/Timestamp";
 import type { SortState } from "../../../hooks/use-sort";
 
 const presentedCell = (row: Record<string, unknown>, name: string) =>
@@ -60,7 +61,13 @@ export function profileTraceListing(
       ),
       render: (_value, row) => {
         const cell = presentedCell(row, column.name);
-        return cell ? <ClickyNodeRenderer node={cell} /> : null;
+        if (!cell) return null;
+        // The rendered text of an instant drops its zone and its milliseconds;
+        // the value beside it keeps both.
+        const instant = cell.filterValue;
+        if (typeof instant === "string" && (column.format === "date" || column.kind === "timestamp"))
+          return <Timestamp value={instant} format="precise" />;
+        return <ClickyNodeRenderer node={cell} />;
       },
       sortable: Boolean(column.sortKey),
       // The timestamp kind is what lets DataTable hoist the server time range

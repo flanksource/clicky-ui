@@ -27,3 +27,11 @@ it("exports a contiguous loaded prefix across pages with the visible snapshot an
     ),
   ).toEqual(["Loaded rows (720)", "All matching"]);
 });
+
+it("names what the rows are in the export ranges", () => {
+  const pagination = { page: 0, pageSize: 100, total: 2647, onPageSizeChange: () => {} };
+  const labels = (rowNoun?: string) =>
+    exportScopeOptions({ scopes: ["page", "all"], ...(rowNoun ? { rowNoun } : {}) }, pagination).map((x) => x.label);
+  expect(labels()).toEqual(["Current page", "All 2,647 rows"]);
+  expect(labels("spans")).toEqual(["Current page of spans", "All 2,647 spans"]);
+});

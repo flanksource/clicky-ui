@@ -40,6 +40,7 @@ import {
 import { mapTimestampColumn } from "../fields/profileColumnModel";
 import { sampleParamSchema } from "./profileBuilderModel";
 import { profileSamplePayload } from "../query/profileSamplePayload";
+import { sampledQuery, type CatalogPreview } from "../query/catalogPreview";
 import { lookupProfileSampleFilterValues } from "../query/profileSampleFilterLookup";
 import {
   profileSampleFilterColumns,
@@ -124,6 +125,7 @@ export function ProfileBuilderWorkspace({
     () => rootValue.limits,
   );
   const filterColumns = useRef<ProfileColumn[]>([]);
+  const picked = useRef<CatalogPreview | undefined>(undefined);
 
   useEffect(() => {
     if (!query && descriptor.data?.defaultQuery) {
@@ -335,7 +337,9 @@ export function ProfileBuilderWorkspace({
             compileBaseUrl={baseUrl}
             className="h-full min-h-0"
             onCatalogSelect={(node) => {
-              if (node.query) setQuery(node.query);
+              const nodeQuery = node.profileQuery ?? node.query;
+              if (nodeQuery) setQuery(nodeQuery);
+              picked.current = node;
               const nextOptions = node.options ?? {};
               setCatalogOptions(nextOptions);
               setLiveOptions({ ...browserOptions, ...nextOptions });
@@ -346,7 +350,7 @@ export function ProfileBuilderWorkspace({
                   ...rootValue,
                   params,
                   profile: rootValue.profile || "sample",
-                  query: request.query,
+                  query: sampledQuery(request.query, picked.current),
                   provider: {
                     ...rootValue.provider,
                     options: effectiveOptions(request.options),
@@ -362,7 +366,7 @@ export function ProfileBuilderWorkspace({
                 ...rootValue,
                 params,
                 profile: rootValue.profile || "sample",
-                query: request.query,
+                query: sampledQuery(request.query, picked.current),
                 provider: {
                   ...rootValue.provider,
                   options: effectiveOptions(request.options),

@@ -110,6 +110,8 @@ export type CatalogNode = {
   label: string;
   kind: string;
   query?: string;
+  /** `query` without its preview limit, for a profile: its own paging bounds the rows. */
+  profileQuery?: string;
   options?: Record<string, unknown>;
   children?: CatalogNode[];
 };

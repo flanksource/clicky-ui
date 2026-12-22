@@ -24,13 +24,21 @@ import {
   type ConnectionChoice,
 } from "./profileWizardSteps";
 import { stepHelp } from "./profileWizardHelp";
+import {
+  profileView,
+  profileViewUnavailable,
+  suggestedProfileView,
+  withoutViewBindings,
+  withProfileView,
+} from "./profileWizardView";
 
 type ProfileWizardProps = {
   client: OperationsApiClient;
   action: ResolvedOperation;
   initialValue: Record<string, unknown>;
   onClose: () => void;
-  onSuccess: () => void | Promise<void>;
+  /** Called with the name of the profile that was saved. */
+  onSuccess: (profile: string) => void | Promise<void>;
 };
 
 export function ProfileWizard({
@@ -89,8 +97,12 @@ export function ProfileWizard({
   );
 
   const updateQueryDraft = (next: ProfileWizardDraft) => {
-    if (next.query !== draft.query) setDiscovered([]);
-    setDraft(next);
+    if (next.query === draft.query) {
+      setDraft(next);
+      return;
+    }
+    setDiscovered([]);
+    setDraft(withoutViewBindings(next));
   };
 
   const acceptSample = ({ columns }: ProfileSample) => {
@@ -104,18 +116,16 @@ export function ProfileWizard({
       const configuredByName = new Map(
         (current.columns ?? []).map((field) => [field.name, field]),
       );
-      return {
-        ...current,
-        columns:
-          configuredByName.size === 0
-            ? columns
-            : columns
-                .filter((field) => configuredByName.has(field.name))
-                .map((field) => ({
-                  ...field,
-                  ...configuredByName.get(field.name),
-                })),
-      };
+      if (configuredByName.size === 0)
+        return withProfileView({ ...current, columns }, suggestedProfileView(columns));
+      const kept = columns
+        .filter((field) => configuredByName.has(field.name))
+        .map((field) => ({ ...field, ...configuredByName.get(field.name) }));
+      const view = profileView(current);
+      return withProfileView(
+        { ...current, columns: kept },
+        profileViewUnavailable(view, kept) ? "table" : view,
+      );
     });
   };
 
@@ -132,7 +142,7 @@ export function ProfileWizard({
           response.error || response.message || "Profile creation failed",
         );
       }
-      await onSuccess();
+      await onSuccess(draft.profile?.trim() ?? "");
     } catch (saveError) {
       setError(profileWizardErrorMessage(saveError, "Profile creation failed"));
     } finally {

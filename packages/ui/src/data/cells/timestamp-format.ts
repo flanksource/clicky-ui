@@ -14,7 +14,7 @@ export const TIMESTAMP_RANGE_PRESETS: TimeRangePreset[] = [
 
 export type TimestampMode = "auto" | "absolute" | "relative" | "time";
 
-export type TimestampFormat = "relative" | "time" | "short" | "iso";
+export type TimestampFormat = "relative" | "time" | "short" | "iso" | "precise";
 
 export type TimestampOptions = {
   /** Rendering mode for timestamp cells. */
@@ -229,6 +229,18 @@ export function formatTimestamp(
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",
+      });
+    // Events a millisecond apart are what logs and spans are read for.
+    case "precise":
+      return date.toLocaleString(undefined, {
+        month: "short",
+        day: "2-digit",
+        ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        fractionalSecondDigits: 3,
+        hourCycle: "h23",
       });
     case "short":
       return date.toLocaleString(undefined, {

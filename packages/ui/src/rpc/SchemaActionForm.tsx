@@ -191,6 +191,7 @@ export function SchemaActionForm({
           value={value}
           onChange={setValue}
           errors={formErrors}
+          untouched={!dirty}
           hiddenKeys={hiddenKeys}
           pre={formPre}
           post={formPost}

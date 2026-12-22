@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from "react";
+import { guardHistory } from "../lib/history-guard";
 import { useLatest } from "./use-latest";
 
 export const DEFAULT_UNSAVED_CHANGES_MESSAGE =
@@ -22,10 +23,11 @@ export type UnsavedChangesGuard = {
 
 /**
  * Guards unsaved edits. While `dirty`, closing or reloading the tab triggers
- * the browser's own leave-page prompt (`beforeunload`).
+ * the browser's own leave-page prompt (`beforeunload`), and the browser's Back
+ * and Forward ask before clicky-ui's browser router follows them.
  *
- * In-app navigation cannot be blocked from here: the RouterAdapter has no
- * blocking seam, so a host `navigate` or `<Link>` click is not intercepted.
+ * Other in-app navigation cannot be blocked from here: the RouterAdapter has
+ * no blocking seam, so a host `navigate` or `<Link>` click is not intercepted.
  * Route those through `confirmNavigation()`.
  */
 export function useUnsavedChangesGuard(
@@ -44,6 +46,14 @@ export function useUnsavedChangesGuard(
   }, [dirty]);
 
   const latest = useLatest({ dirty, message, confirm });
+  useEffect(() => {
+    if (!dirty) return;
+    return guardHistory({
+      url: window.location.href,
+      allow: () => latest.current.confirm(latest.current.message),
+    });
+  }, [dirty, latest]);
+
   const confirmNavigation = useCallback(() => {
     const { dirty: isDirty, message: text, confirm: ask } = latest.current;
     return !isDirty || ask(text);

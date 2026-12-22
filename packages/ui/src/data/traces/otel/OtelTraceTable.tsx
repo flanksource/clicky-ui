@@ -85,6 +85,8 @@ export function OtelTraceTable({
   ...tableProps
 }: OtelTraceTableProps) {
   const listingRows = listing?.rows;
+  const listingColumns = listing?.columns;
+  const listedColumns = useMemo(() => listingColumns && withLoadedSpans(listingColumns), [listingColumns]);
   const result = useMemo(() => {
     try {
       const traces = spanTraces(spans);
@@ -102,7 +104,14 @@ export function OtelTraceTable({
                 });
                 if (position < 0)
                   throw new Error(`Trace ${root.traceId} is missing its mapped root row`);
-                return { position, row: { ...listingRows[position]!, _traceId: trace.summary.traceId } };
+                return {
+                  position,
+                  row: {
+                    ...listingRows[position]!,
+                    _traceId: trace.summary.traceId,
+                    _loaded: { spans: trace.summary.spanCount, errors: trace.summary.errors, partial: Boolean(root.parentId) },
+                  },
+                };
               })
               .sort((a, b) => a.position - b.position)
               .map(({ row }) => row)
@@ -124,6 +133,7 @@ export function OtelTraceTable({
     ? opened.trace
     : result.traces?.find((trace) => trace.summary.traceId === selectedTraceId);
   const openError = openTrace?.error ?? opened?.error;
+  const timeRange = tableProps.externalTimeRange;
   const openHeader = openTrace && (
     <OpenTraceHeader trace={openTrace} filters={tableProps.externalFilters} search={tableProps.externalSearch} />
   );
@@ -134,6 +144,7 @@ export function OtelTraceTable({
       {!(selectedTraceId && openTrace) && (
         <p className="shrink-0 text-sm text-muted-foreground">
           Traces from loaded rows. Filters and paging can leave traces incomplete.
+          {listing && " A partial trace shows its first loaded span, not the trace: open it to load every span."}
         </p>
       )}
       {result.error && !(selectedTraceId && openTrace) ? (
@@ -163,11 +174,10 @@ export function OtelTraceTable({
           ) : openTrace?.onLoadMore ? openHeader : openTrace?.loading ? (
             <p role="status">Loading trace…</p>
           ) : (
-            <p role="status">
-              {openTrace
-                ? "The source holds no spans for this trace."
-                : "This trace is not in the loaded rows. Return to traces or adjust the profile filters."}
-            </p>
+            <>
+              {openTrace && timeRange && <FilterBar filters={[]} timeRange={timeRange} />}
+              <p role="status">{missingTrace(Boolean(openTrace), timeRange)}</p>
+            </>
           )}
         </>
       ) : listing ? (
@@ -177,7 +187,10 @@ export function OtelTraceTable({
             ? { filterBarProps: { trailing: <ServerTimingBadge metrics={serverTiming} /> } }
             : {})}
           data={result.rows!}
-          columns={listing.columns}
+          columns={listedColumns!}
+          {...(tableProps.pagination
+            ? { pagination: { ...tableProps.pagination, counted: spansOnPage(spans.length, result.rows!.length) } }
+            : {})}
           autoFilter={false}
           getRowId={(row) => String(row._traceId)}
           onRowClick={(row) => onSelectTrace(String(row._traceId))}
@@ -199,6 +212,69 @@ export function OtelTraceTable({
       )}
     </div>
   );
+}
+
+function spansOnPage(spans: number, traces: number) {
+  return { noun: `spans · ${traces.toLocaleString()} ${traces === 1 ? "trace" : "traces"} on this page`, onPage: spans };
+}
+
+function missingTrace(fetched: boolean, range: OtelTraceTableProps["externalTimeRange"]): string {
+  if (!fetched) return "This trace is not in the loaded rows. Return to traces or adjust the profile filters.";
+  if (!range?.from) return "The source holds no spans for this trace.";
+  return `No spans of this trace start between ${range.from} and ${range.to || "now"}. Widen the time range to look further.`;
+}
+
+type ListedRow = Record<string, unknown>;
+type LoadedSpans = { spans: number; errors: number; partial: boolean };
+
+/**
+ * A listed trace is only the spans that reached this page. When its root is not
+ * one of them the row's cells belong to some other span, whose status and
+ * duration say nothing about the trace, so they are muted and the row says so.
+ */
+function withLoadedSpans(columns: DataTableColumn<ListedRow>[]): DataTableColumn<ListedRow>[] {
+  const spans: DataTableColumn<ListedRow> = {
+    key: "_loaded",
+    label: "Loaded spans",
+    shrink: true,
+    sortable: false,
+    filterable: false,
+    render: (_value, row) => {
+      const loaded = row._loaded as LoadedSpans;
+      return (
+        <span className="flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+          {loaded.spans.toLocaleString()}
+          {loaded.errors > 0 && (
+            <span className="font-medium text-destructive">
+              {loaded.errors.toLocaleString()} {loaded.errors === 1 ? "error" : "errors"}
+            </span>
+          )}
+          {loaded.partial && (
+            <span
+              className="rounded border border-amber-500/50 px-1 text-xs text-amber-700 dark:text-amber-400"
+              title="The root span is not loaded. The other cells show the first loaded span, not the trace."
+            >
+              Partial
+            </span>
+          )}
+        </span>
+      );
+    },
+  };
+  const own = columns.map((column) => {
+    const render = column.render;
+    if (!render) return column;
+    return {
+      ...column,
+      render: (value: unknown, row: ListedRow) =>
+        (row._loaded as LoadedSpans).partial ? (
+          <span className="italic opacity-60">{render(value, row)}</span>
+        ) : (
+          render(value, row)
+        ),
+    };
+  });
+  return [...own.slice(0, 1), spans, ...own.slice(1)];
 }
 
 // The listing's filter bar, carried into the open trace: the same controls

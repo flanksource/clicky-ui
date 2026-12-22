@@ -805,9 +805,13 @@ export function parametersToFormConfig(
     const rangeMeta = rangeStartMeta ?? rangeEndMeta;
     const explicitTimeEnabled =
       rangeStartMeta?.timeEnabled ?? rangeEndMeta?.timeEnabled;
+    // An unset edge is not "any time" when the operation declares a default:
+    // the server applies it, so the control names it.
+    const edge = (param: OpenAPIParameter) =>
+      values[param.name] || String(param.schema?.default ?? "");
     config.timeRange = {
-      from: values[rangeStart.name] ?? "",
-      to: values[rangeEnd.name] ?? "",
+      from: edge(rangeStart),
+      to: edge(rangeEnd),
       onApply: (from, to) =>
         setValues((current) =>
           rewind({ ...current, [rangeStart.name]: from, [rangeEnd.name]: to }),

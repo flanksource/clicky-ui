@@ -52,6 +52,8 @@ export type ClickyDownloadOptions = {
   recorded?: { loaded: number; through: number };
   /** Show all advertised download formats in the overflow menu. */
   all?: boolean;
+  /** Plural noun for the exported rows, e.g. "spans". Defaults to "rows". */
+  rowNoun?: string;
   /** Override the download menu label. */
   label?: string;
   /** Formats advertised by the endpoint. Defaults to Clicky's legacy set. */
@@ -152,11 +154,13 @@ export function exportScopeOptions(
     scope,
     label: download?.recorded
       ? scope === "page"
-        ? `Loaded rows (${download.recorded.loaded.toLocaleString()})`
+        ? `Loaded ${download.rowNoun ?? "rows"} (${download.recorded.loaded.toLocaleString()})`
         : "All matching"
       : scope === "all" || scope === undefined
-        ? allRowsLabel(pagination)
-        : "Current page",
+        ? allRowsLabel(pagination, download?.rowNoun ?? "rows")
+        : download?.rowNoun
+          ? `Current page of ${download.rowNoun}`
+          : "Current page",
     note: (format: string) => downloadDescription(format as ClickyRemoteFormat, scope, download),
   }));
 }
@@ -164,13 +168,13 @@ export function exportScopeOptions(
 // allRowsLabel states the total when the backend gave one. A "gte" total is a
 // lower bound a backend stopped counting at, so it is rendered as one rather
 // than as a count nobody promised.
-function allRowsLabel(pagination?: DataTablePagination): string {
+function allRowsLabel(pagination: DataTablePagination | undefined, noun: string): string {
   const total = pagination?.total;
-  if (total === undefined) return "All rows";
+  if (total === undefined) return `All ${noun}`;
   const count = total.toLocaleString();
   return pagination?.totalRelation === "gte"
-    ? `All ${count}+ rows`
-    : `All ${count} rows`;
+    ? `All ${count}+ ${noun}`
+    : `All ${count} ${noun}`;
 }
 
 // runClickyDownload is prepareDownload for a caller that awaits it. The export
