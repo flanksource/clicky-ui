@@ -1,1 +1,0 @@
-import{n as e}from"./rolldown-runtime-BCiCTKAo.js";function t(e){return Object.fromEntries(Object.entries(e).filter(([,e])=>e!==void 0).map(([e,t])=>[`data-markdown-`+e,String(t)]))}function n(){return(n=e((()=>{})))()}export{t as n,n as t};
