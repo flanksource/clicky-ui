@@ -1,5 +1,6 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useBrowserRouter } from "../rpc/router";
 import { useUnsavedChangesGuard } from "./use-unsaved-changes-guard";
 
 function fireBeforeUnload(): BeforeUnloadEvent {
@@ -20,6 +21,53 @@ describe("useUnsavedChangesGuard", () => {
     expect(fireBeforeUnload().defaultPrevented).toBe(true);
     rerender({ dirty: false });
     expect(fireBeforeUnload().defaultPrevented).toBe(false);
+  });
+
+  describe("browser Back", () => {
+    // The guard stops the event it refuses, so nothing can wait on it.
+    const back = async () => {
+      window.history.back();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    };
+    const openEditor = () => {
+      window.history.pushState(null, "", "/listing");
+      window.history.pushState(null, "", "/listing/edit");
+    };
+
+    // Two routers, as every useRouter subscribes its own: the reader is still
+    // asked once.
+    const editor = (confirm: () => boolean) =>
+      renderHook(
+        ({ dirty }) => {
+          useUnsavedChangesGuard(dirty, { confirm });
+          return [useBrowserRouter().pathname, useBrowserRouter().pathname];
+        },
+        { initialProps: { dirty: true } },
+      );
+
+    it("keeps the editor open when the reader declines to leave", async () => {
+      openEditor();
+      const confirm = vi.fn(() => false);
+      const { result } = editor(confirm);
+      await act(back);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(result.current).toEqual(["/listing/edit", "/listing/edit"]);
+      expect(window.location.pathname).toBe("/listing/edit");
+    });
+
+    it("leaves when the reader agrees, and without asking when nothing changed", async () => {
+      openEditor();
+      const confirm = vi.fn(() => true);
+      const { result, rerender } = editor(confirm);
+      await act(back);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(result.current).toEqual(["/listing", "/listing"]);
+      openEditor();
+      rerender({ dirty: false });
+      await act(back);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(window.location.pathname).toBe("/listing");
+    });
   });
 
   it("removes the listener on unmount", () => {

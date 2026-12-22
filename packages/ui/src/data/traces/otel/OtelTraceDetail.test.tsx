@@ -71,3 +71,12 @@ it("clips long SQL statements until explicitly expanded", () => {
   fireEvent.click(screen.getByRole("button", { name: /Show all .* characters/ }));
   expect(screen.getByText(statement.trim(), { selector: "pre" })).toBeTruthy();
 });
+
+it("finds failed spans by searching for error", () => {
+  const spans = traceExample.spans.map(span => ({ ...span, status: span.spanId === "orders" ? "ERROR" : "OK" }));
+  render(<OtelTraceDetail trace={{ ...traceExample, spans }} selectedSpanId="root" onSelectSpan={() => undefined} />);
+  fireEvent.change(screen.getByPlaceholderText(/search|filter|find/i), { target: { value: "error" } });
+  const ids = Array.from(document.querySelectorAll<HTMLElement>("[data-row-id]")).map(row => row.dataset.rowId);
+  expect(ids).toContain("orders");
+  expect(ids).not.toContain("model");
+});

@@ -17,12 +17,15 @@ export function SchemaActionFields({
   value,
   onChange,
   errors,
+  untouched,
   hiddenKeys,
   pre,
   post,
   lookupFetcher,
 }: Pick<JsonSchemaFormProps, "schema" | "value" | "onChange"> & {
   errors: JsonSchemaFormProps["errors"];
+  /** Nothing has been edited, so a blank required field is not yet a mistake. */
+  untouched: boolean;
   hiddenKeys: JsonSchemaFormProps["hiddenKeys"];
   pre: JsonSchemaFormProps["pre"];
   post: JsonSchemaFormProps["post"];
@@ -34,6 +37,7 @@ export function SchemaActionFields({
         schema={schema}
         value={value}
         onChange={onChange}
+        deferRequired={untouched}
         {...(errors ? { errors } : {})}
         {...(hiddenKeys ? { hiddenKeys } : {})}
         {...(pre ? { pre } : {})}

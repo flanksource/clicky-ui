@@ -20,6 +20,20 @@ function timeRangeParameters(format: "date" | "date-time"): OpenAPIParameter[] {
 }
 
 describe("time range parameter schemas", () => {
+  it("names the default window the server applies until an edge is chosen", () => {
+    const parameters: OpenAPIParameter[] = [
+      { name: "from", in: "query", schema: { type: "string", default: "now-1h" }, "x-clicky": { role: "time-from" } },
+      { name: "to", in: "query", schema: { type: "string", default: "now" }, "x-clicky": { role: "time-to" } },
+    ];
+    const range = (values: Record<string, string>) => {
+      const { from, to } = parametersToFormConfig(parameters, values, () => {}).timeRange!;
+      return { from, to };
+    };
+    expect(range({})).toEqual({ from: "now-1h", to: "now" });
+    expect(range({ from: "", to: "" })).toEqual({ from: "now-1h", to: "now" });
+    expect(range({ from: "now-24h" })).toEqual({ from: "now-24h", to: "now" });
+  });
+
   it("hides time controls for date-only role parameters", () => {
     const config = parametersToFormConfig(
       timeRangeParameters("date"),

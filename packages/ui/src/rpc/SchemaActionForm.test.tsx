@@ -141,11 +141,10 @@ describe("SchemaActionForm", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Description/ }), {
       target: { value: "example" },
     });
-    // The one "Required" under the untouched name is the form's own inline
-    // hint for an empty required field; the edited form shows the same field's
-    // validation error once, not once per schema that requires it.
+    // The untouched form says nothing is missing yet; the edited one shows the
+    // field's validation error once, not once per schema that requires it.
     expect({ pristine, edited: shown() }).toEqual({
-      pristine: { dirty: false, saveDisabled: true, summary: false, required: 1 },
+      pristine: { dirty: false, saveDisabled: true, summary: false, required: 0 },
       edited: { dirty: true, saveDisabled: true, summary: true, required: 1 },
     });
   });

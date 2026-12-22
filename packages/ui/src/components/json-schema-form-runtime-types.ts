@@ -195,6 +195,8 @@ export interface RenderContext extends FormErrorContext {
   hideReadOnlyFields: boolean;
   // Drop fields whose value is empty; see JsonSchemaFormProps.hideEmpty.
   hideEmpty: boolean;
+  // Say nothing about blank required fields; see JsonSchemaFormProps.deferRequired.
+  deferRequired?: boolean;
   // Commit a properties-layout edit on blur instead of parking it behind a
   // tick/cross; see JsonSchemaFormProps.autoSave.
   autoSave: boolean;
@@ -339,6 +341,11 @@ export interface JsonSchemaFormProps extends FormErrorProps {
    * question.
    */
   hideEmpty?: boolean;
+  /**
+   * Leave a blank required field unremarked beyond its asterisk. For a form
+   * nobody has edited yet: a field still to be filled in is not a mistake.
+   */
+  deferRequired?: boolean;
   /**
    * Drop the properties layout's per-field confirm step: leaving a field or
    * pressing Enter commits it through `onChange`, and no check/cancel pair is

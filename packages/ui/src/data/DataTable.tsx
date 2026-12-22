@@ -360,6 +360,11 @@ export type DataTablePagination = {
   /** Total row count if known; enables "Page X of Y". */
   total?: number;
   /**
+   * What the pages hold when the table groups it into fewer rows of its own:
+   * its plural noun, e.g. "spans", and how many of them are on this page.
+   */
+  counted?: { noun: string; onPage: number };
+  /**
    * Whether `total` is a count ("eq") or a lower bound ("gte"). A backend that
    * stops counting past a threshold reports a bound, and rendering it as a
    * count would state a number nobody promised.
@@ -2225,7 +2230,7 @@ function DataTableInner<T extends Record<string, unknown>>({
       : footer !== undefined
         ? typeof footer === "function"
           ? footer({
-              visibleRowCount: sorted.length,
+              visibleRowCount: pagination?.counted?.onPage ?? sorted.length,
               totalRowCount: data.length,
               loading,
             })
@@ -3457,7 +3462,7 @@ function DataTableInner<T extends Record<string, unknown>>({
         {error == null && pagination ? (
           <DataTablePaginationFooter
             pagination={pagination}
-            visibleRowCount={sorted.length}
+            visibleRowCount={pagination.counted?.onPage ?? sorted.length}
             infinite={!!infinite}
           />
         ) : null}
@@ -3729,7 +3734,7 @@ function DataTablePaginationFooter({
       : visibleRowCount;
   const rangeLabel =
     total != null
-      ? `${rangeStart}-${rangeEnd} of ${approximate ? `~${total}+` : total}`
+      ? `${rangeStart}-${rangeEnd} of ${approximate ? `~${total}+` : total}${pagination.counted ? ` ${pagination.counted.noun}` : ""}`
       : `${visibleRowCount} row${visibleRowCount === 1 ? "" : "s"}`;
 
   // A surface with neither a page callback nor a cursor has no second page to

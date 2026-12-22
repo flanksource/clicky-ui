@@ -63,6 +63,22 @@ describe("EntityExplorerApp surfaceFilter", () => {
     expect(screen.queryByRole("link", { name: "Traces" })).toBeNull();
   });
 
+  it("lists a surface that others name as their parent at the head of their section", async () => {
+    surfaces.push(
+      { key: "run", entity: "run", title: "Run", parent: "schedule" },
+      { key: "schedule", entity: "schedule", title: "Schedules" },
+    );
+    try {
+      render(<Harness path="/connection" surfaceFilter={(surface) => surface.key !== "connection"} />);
+      expect(await screen.findByRole("link", { name: "Schedules" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Other" })).toBeNull();
+      const links = screen.getAllByRole("link").map((link) => link.textContent);
+      expect(links.indexOf("Schedules")).toBe(links.indexOf("Run") - 1);
+    } finally {
+      surfaces.splice(-2);
+    }
+  });
+
   it("collapses a surface group from its heading and restores it", async () => {
     render(<Harness path="/connection" surfaceFilter={() => true} />);
     const toggle = await screen.findByRole("button", { name: "Profiles" });

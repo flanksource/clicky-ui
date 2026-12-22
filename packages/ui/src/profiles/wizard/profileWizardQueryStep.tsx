@@ -16,6 +16,8 @@ import { ConnectionQueryWorkspace } from "../connections/connectionQueryWorkspac
 import { useProfileInspection } from "./useProfileInspection";
 import { profileApiPath } from "../profileApi";
 import { profileSamplePayload } from "../query/profileSamplePayload";
+import { sampledQuery, type CatalogPreview } from "../query/catalogPreview";
+import { withProfileView } from "./profileWizardView";
 import { lookupProfileSampleFilterValues } from "../query/profileSampleFilterLookup";
 import {
   profileSampleFilterColumns,
@@ -81,6 +83,7 @@ export function ProfileWizardQueryStep({
   );
   const [selectedDatabase, setSelectedDatabase] = useState("");
   const filterColumns = useRef<ProfileColumn[]>([]);
+  const picked = useRef<CatalogPreview | undefined>(undefined);
   const { baseUrl, descriptor, inspection } = useProfileInspection({
     connectionID,
     providerOptions,
@@ -227,7 +230,8 @@ export function ProfileWizardQueryStep({
           });
         }}
         onCatalogSelect={(node) => {
-          const nextQuery = node.query ?? query;
+          const nextQuery = node.profileQuery ?? node.query ?? query;
+          picked.current = node;
           const nextOptions = node.options ?? {};
           setQuery(nextQuery);
           setCatalogOptions(nextOptions);
@@ -244,8 +248,8 @@ export function ProfileWizardQueryStep({
         lookupFilterValues={(request) =>
           lookupProfileSampleFilterValues({
             draft: {
-              ...draft,
-              query: request.query,
+              ...withProfileView(draft, "table"),
+              query: sampledQuery(request.query, picked.current),
               provider: {
                 ...draft.provider,
                 options: effectiveOptions(request.options),
@@ -276,7 +280,12 @@ export function ProfileWizardQueryStep({
               },
               body: JSON.stringify(
                 profileSamplePayload({
-                  draft: nextDraft,
+                  // The chosen view's window and span mapping are bound to the
+                  // last sample's columns, which this one is here to discover.
+                  draft: {
+                    ...withProfileView(nextDraft, "table"),
+                    query: sampledQuery(request.query, picked.current),
+                  },
                   request,
                   params: defaultParamValues(nextDraft.params),
                   filterColumns: filterColumns.current,

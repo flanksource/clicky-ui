@@ -258,7 +258,8 @@ function buildField(
   // never invalid only to sighted users. softError reads value/required/kind —
   // never `invalid` — so deriving it from `field` here is not circular.
   const errors = errorsAtInstancePath(ctx.errors, instancePath);
-  const soft = errors.length === 0 ? softError(field) : undefined;
+  const hint = errors.length === 0 ? softError(field) : undefined;
+  const soft = ctx.deferRequired && hint?.keyword === "required" ? undefined : hint;
   const messages: JsonSchemaFormError[] =
     errors.length > 0 ? errors : soft ? [{ instancePath, ...soft }] : [];
   if (messages.length > 0) field = { ...field, invalid: true };

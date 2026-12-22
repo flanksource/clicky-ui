@@ -74,7 +74,7 @@ it("sorts the listing through the server's sort keys and keeps the server's row 
   const sorting = profileListingSort(table, { value: { key: "op_sort", dir: "asc" }, onChange: onServerSort });
   render(<OtelTraceTable {...props} spans={[first, second]} listing={profileTraceListing(rows, table)} {...sorting} />);
   // spanTraces orders newest first; the listing keeps the rows as the server sent them.
-  expect(screen.getAllByRole("row").slice(1).map(row => row.textContent)).toEqual([first.operation, second.operation]);
+  expect(screen.getAllByRole("row").slice(1).map(row => row.querySelector("td")!.textContent)).toEqual([first.operation, second.operation]);
   // The server's ascending sort marks this column, so a click asks for descending.
   fireEvent.click(screen.getByRole("button", { name: /Operation/ }));
   expect(onServerSort).toHaveBeenCalledWith({ key: "op_sort", dir: "desc" });
@@ -92,7 +92,7 @@ it("lists a trace at its parentless root even when an orphan span starts earlier
   const root = { ...traceExample.spans[0]!, traceId, spanId: "root-c", parentId: undefined, operation: "parentless root", startedAt: "2026-11-02T10:00:01Z" };
   const rows = [orphan, root].map(span => ({ _trace: span, operation: span.operation }));
   render(<OtelTraceTable {...props} spans={[orphan, root]} listing={profileTraceListing(rows, operationTable(rows))} />);
-  expect(screen.getAllByRole("row").slice(1).map(row => row.textContent)).toEqual([root.operation]);
+  expect(screen.getAllByRole("row").slice(1).map(row => row.querySelector("td")!.textContent)).toEqual([root.operation]);
 });
 
 it("reports a trace whose root row is absent from the listing instead of throwing while rendering", () => {
@@ -220,4 +220,36 @@ it("reports a failed trace fetch instead of an empty waterfall", () => {
 it("reports invalid data instead of rendering a misleading trace", () => {
   render(<OtelTraceTable {...props} spans={[traceExample.spans[0]!, traceExample.spans[0]!]} />);
   expect(screen.getByRole("alert")).toHaveTextContent("duplicate span ids");
+});
+
+it("marks a listed trace whose root is not loaded as partial, and counts its loaded spans and errors", () => {
+  const whole = traceExample.spans.map((span, index) => ({ ...span, status: index === 1 ? "ERROR" : "OK" }));
+  const listed = (spans: typeof whole) => {
+    const rows = spans.map(span => ({ _trace: span }));
+    const table: ClickyNode = {
+      kind: "table",
+      columns: [{ name: "operation", label: "Operation" }],
+      rows: spans.map(span => ({ cells: { operation: { kind: "text", text: span.operation, plain: span.operation } } })),
+    };
+    return render(
+      <OtelTraceTable {...props} spans={spans} listing={profileTraceListing(rows, table)}
+        pagination={{ page: 0, pageSize: 100, total: 2647, onPageSizeChange: vi.fn() }} />,
+    );
+  };
+  const { unmount } = listed(whole);
+  expect(screen.getByText("1 error")).toBeInTheDocument();
+  expect(screen.queryByText("Partial")).toBeNull();
+  expect(screen.getByText(`1-${whole.length} of 2647 spans · 1 trace on this page`)).toBeInTheDocument();
+  unmount();
+  listed(whole.filter(span => span.parentId));
+  expect(screen.getByText("Partial")).toBeInTheDocument();
+});
+
+it("says a time window may be what hides an open trace, and offers to change it", () => {
+  render(
+    <OtelTraceTable {...props} selectedTraceId="gone" openTrace={{ spans: [], loading: false }}
+      externalTimeRange={{ from: "now-1h", to: "now", onApply: vi.fn() }} />,
+  );
+  expect(screen.getByText(/start between now-1h and now\. Widen the time range/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /time/i })).toBeInTheDocument();
 });

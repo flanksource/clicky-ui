@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
 import type { ClickyNode } from "../../Clicky";
+import { formatTimestamp } from "../../cells/timestamp-format";
 import { profileListingSort, profileTraceListing } from "./profile-listing";
 
 const table: ClickyNode = {
@@ -77,5 +79,20 @@ describe("profileTraceListing", () => {
     { name: "has a different row count", node: { ...table, rows: [] } as ClickyNode },
   ])("rejects a rendered node that $name", ({ node }) => {
     expect(() => profileTraceListing(rows, node)).toThrow("Trace listing requires a rendered table matching the span rows");
+  });
+});
+
+describe("instants in the trace listing", () => {
+  it("shows an instant in the reader's zone with its milliseconds", () => {
+    const instant = "2026-12-22T18:26:27.689Z";
+    const listing = profileTraceListing([{ _trace: { spanId: "a" } }], {
+      kind: "table",
+      columns: [{ name: "started_at", label: "Time", type: "datetime", format: "date" }],
+      rows: [{ cells: { started_at: { kind: "text", text: "2026-12-22 18:26:27", plain: "2026-12-22 18:26:27", filterValue: instant } } }],
+    });
+    render(<>{listing.columns[0]!.render!(undefined, listing.rows[0]!)}</>);
+    const cell = screen.getByTitle(instant);
+    expect(cell).toHaveTextContent(formatTimestamp(new Date(instant), "precise"));
+    expect(cell).toHaveTextContent(".689");
   });
 });

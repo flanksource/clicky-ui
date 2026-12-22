@@ -8,6 +8,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import type { RenderLink } from "./EndpointList";
+import { historyAllowed } from "../lib/history-guard";
 
 // A RouterAdapter bundles the three navigation concerns clicky-ui nav surfaces
 // need — the current location, how to render a link, and how to navigate
@@ -51,8 +52,11 @@ function isPlainLeftClick(event: ReactMouseEvent<HTMLAnchorElement>): boolean {
 }
 
 function subscribeToHistory(onChange: () => void): () => void {
-  window.addEventListener("popstate", onChange);
-  return () => window.removeEventListener("popstate", onChange);
+  const follow = (event: Event) => {
+    if (historyAllowed(event)) onChange();
+  };
+  window.addEventListener("popstate", follow);
+  return () => window.removeEventListener("popstate", follow);
 }
 
 /** Live browser adapter: location from history, real <a href> links that

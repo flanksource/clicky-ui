@@ -1,3 +1,4 @@
+import { carriedTimeRange } from "./carriedTimeRange";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ExplorerNavContext, type ExplorerNavSlot } from "./explorer-nav-context";
 import { ThemeSwitcher } from "../components/theme-switcher";
@@ -115,8 +116,8 @@ export function EntityExplorerApp({
 }: EntityExplorerAppProps) {
   const formPre = formExtensions?.pre;
   const formPost = formExtensions?.post;
-  const { pathname, renderLink, navigate } = useRouter();
-  const { spec } = useOperations(client);
+  const { pathname, search = "", renderLink, navigate } = useRouter();
+  const { spec, operations } = useOperations(client);
   const surfaces = useMemo(() => getClickySurfaces(spec), [spec]);
   const navSurfaces = useMemo(
     () => (surfaceFilter ? surfaces.filter(surfaceFilter) : surfaces),
@@ -157,11 +158,14 @@ export function EntityExplorerApp({
     }),
     [],
   );
+  const activeSurfaceKey = resolvedRoute.kind === "surface" ? resolvedRoute.surface?.key : undefined;
   const navSections = useMemo<AppShellNavSection[]>(() => {
     const sections: AppShellNavSection[] = surfaceGroups.map((group) =>
       surfaceNavSection(group.label, group.surfaces, {
         isActive: (surface) => isSurfaceRouteActive(resolvedRoute, surface.key),
-        hrefFor: (surface) => withBasePath(basePath, `/${surface.key}`),
+        hrefFor: (surface) =>
+          withBasePath(basePath, `/${surface.key}`) +
+          (surface.key === activeSurfaceKey ? "" : carriedTimeRange(operations, { from: activeSurfaceKey, to: surface.key, search })),
       }),
     );
     if (showApiExplorer) {
@@ -177,7 +181,7 @@ export function EntityExplorerApp({
       });
     }
     return sections;
-  }, [surfaceGroups, basePath, resolvedRoute, showApiExplorer, explorerDefinition]);
+  }, [surfaceGroups, basePath, resolvedRoute, activeSurfaceKey, operations, search, showApiExplorer, explorerDefinition]);
 
   const [navContainer, setNavContainer] = useState<HTMLElement | null>(null);
   const [navClaims, setNavClaims] = useState(0);
@@ -428,17 +432,22 @@ type SurfaceGroup = {
 
 // groupSurfacesByParent buckets surfaces by their ClickySurface.parent slug,
 // preserving the order surfaces appeared in the spec. Surfaces with no parent
-// fall into a trailing "" bucket labelled "Other".
+// fall into a trailing "" bucket labelled "Other", except one other surfaces
+// name as their parent: it heads their section, rather than sitting under
+// "Other" with the same name as the section beside it.
 function groupSurfacesByParent(surfaces: ClickySurface[]): SurfaceGroup[] {
   const order: string[] = [];
   const buckets = new Map<string, ClickySurface[]>();
+  const parents = new Set(surfaces.map((surface) => surface.parent).filter(Boolean));
   for (const surface of surfaces) {
-    const parent = surface.parent ?? "";
+    const heads = !surface.parent && [surface.key, surface.entity].find((name) => parents.has(name));
+    const parent = heads || (surface.parent ?? "");
     if (!buckets.has(parent)) {
       buckets.set(parent, []);
       order.push(parent);
     }
-    buckets.get(parent)!.push(surface);
+    if (heads) buckets.get(parent)!.unshift(surface);
+    else buckets.get(parent)!.push(surface);
   }
   return order.map((parent) => ({
     parent,

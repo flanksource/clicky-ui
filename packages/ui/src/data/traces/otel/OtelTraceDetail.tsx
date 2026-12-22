@@ -88,7 +88,7 @@ export function OtelTraceDetail({ trace: TRACE, selectedSpanId, onSelectSpan, re
     if (!q && categories.size === 0 && !onlySuspects && !visibleSpanIds) return undefined;
     const hits = TRACE.spans.filter(span =>
       (!visibleSpanIds || visibleSpanIds.has(span.spanId)) &&
-      (!q || [span.operation, span.service, ...Object.values(span.attributes ?? {}).map(String)].some(text => text.toLowerCase().includes(q))) &&
+      (!q || [span.operation, span.service, isError(span) ? "error" : span.status, ...Object.values(span.attributes ?? {}).map(String)].some(text => text.toLowerCase().includes(q))) &&
       (categories.size === 0 || categories.has(category(span))) &&
       (!onlySuspects || suspects.has(span.spanId)));
     return withAncestors(index, hits.map(span => span.spanId));
@@ -234,7 +234,7 @@ function Toolbar(props: {
   const counts = props.trace.spans.reduce((acc, span) => ({ ...acc, [category(span)]: (acc[category(span)] ?? 0) + 1 }), {} as Partial<Record<Category, number>>);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <SearchInput className="w-72" placeholder="Filter by name, table or attribute" value={props.query} onChange={props.setQuery} />
+      <SearchInput className="w-72" placeholder="Filter by name, status or attribute" value={props.query} onChange={props.setQuery} />
       {(Object.keys(counts) as Category[]).map(c => {
         const on = props.categories.has(c);
         return (

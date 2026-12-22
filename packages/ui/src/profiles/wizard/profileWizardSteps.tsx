@@ -7,6 +7,7 @@ import {
   type ProfileColumn,
   type ProfileWizardDraft,
 } from "./profileWizardModel";
+import { PROFILE_VIEW_OPTIONS, profileView, profileViewUnavailable, withProfileView } from "./profileWizardView";
 
 export type ConnectionChoice = {
   value: string;
@@ -232,6 +233,7 @@ export function FieldsStep({
           />
         </label>
       </section>
+      <ProfileViewPicker draft={draft} discovered={discovered} onDraftChange={onDraftChange} />
       <ProfileFieldManager
         discovered={discovered}
         configured={draft.columns ?? []}
@@ -240,6 +242,47 @@ export function FieldsStep({
         onActiveNameChange={onActiveFieldChange}
       />
     </div>
+  );
+}
+
+function ProfileViewPicker({
+  draft,
+  discovered,
+  onDraftChange,
+}: {
+  draft: ProfileWizardDraft;
+  discovered: ProfileColumn[];
+  onDraftChange: (draft: ProfileWizardDraft) => void;
+}) {
+  const selected = profileView(draft);
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-1.5 text-sm font-medium">Show as</legend>
+      <div className="grid gap-2 md:grid-cols-3">
+        {PROFILE_VIEW_OPTIONS.map((option) => {
+          const unavailable = profileViewUnavailable(option.value, discovered);
+          return (
+            <label
+              key={option.value}
+              className={`flex items-start gap-3 rounded-lg border p-3 ${selected === option.value ? "border-primary bg-primary/8" : ""} ${unavailable ? "opacity-60" : "cursor-pointer hover:bg-muted/60"}`}
+            >
+              <input
+                type="radio"
+                name="profile-view"
+                className="mt-0.5"
+                checked={selected === option.value}
+                disabled={unavailable !== undefined}
+                onChange={() => onDraftChange(withProfileView(draft, option.value))}
+              />
+              <span>
+                <span className="block text-sm font-medium">{option.label}</span>
+                <span className="block text-xs text-muted-foreground">{unavailable ?? option.description}</span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }
 
@@ -258,6 +301,9 @@ export function ReviewStep({
       </ReviewCard>
       <ReviewCard label="Source" value={connection || "Not selected"}>
         {draft.provider?.type || "Unknown provider"}
+      </ReviewCard>
+      <ReviewCard label="Show as" value={PROFILE_VIEW_OPTIONS.find((option) => option.value === profileView(draft))!.label}>
+        {windowDefault(draft) ? `Opens on ${windowDefault(draft)} to now` : "No default time window"}
       </ReviewCard>
       <section className="rounded-xl border bg-card p-5 lg:col-span-2">
         <div className="flex items-center justify-between gap-4">
@@ -302,6 +348,11 @@ export function ReviewStep({
       </section>
     </div>
   );
+}
+
+function windowDefault(draft: ProfileWizardDraft): string | undefined {
+  const start = draft.params?.find((param) => param.role === "time-from")?.default;
+  return start === undefined ? undefined : String(start);
 }
 
 function ReviewCard({
