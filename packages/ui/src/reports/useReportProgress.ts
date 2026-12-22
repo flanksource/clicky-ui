@@ -1,4 +1,4 @@
-import { useCallback, useInsertionEffect, useRef, useState } from "react";
+import { useCallback, useInsertionEffect, useMemo, useRef, useState } from "react";
 
 export type ReportProgressBase = { version: number; revision: string };
 
@@ -98,24 +98,26 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
   const { progress, error } = current;
   const { revision, create, validate, filename } = options;
   const version = options.version ?? 1;
-  const keyRef = useRef(key);
+  // A new identity per key transition, so callbacks stay stale after switching away and back.
+  const generation = useMemo(() => ({ key }), [key]);
+  const owner = useRef<{ key: string } | null>(generation);
   const latest = useRef(progress);
   // Insertion effects run before every layout effect, so a child may save from its own layout effect.
   useInsertionEffect(() => {
-    keyRef.current = key;
+    owner.current = generation;
     latest.current = progress;
   });
   // Revokes this instance's authority so a pending import cannot write after unmount.
   useInsertionEffect(
     () => () => {
-      keyRef.current = "";
+      owner.current = null;
     },
     [],
   );
 
   const persist = useCallback(
     (next: T) => {
-      if (keyRef.current !== key) return;
+      if (owner.current !== generation) return;
       let message = "";
       try {
         window.localStorage.setItem(key, JSON.stringify(next));
@@ -125,20 +127,20 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
       latest.current = next;
       setState({ key, progress: next, error: message });
     },
-    [key],
+    [generation, key],
   );
 
   const save = useCallback(
     (next: T | ((previous: T) => T)) => {
-      if (keyRef.current !== key) return;
+      if (owner.current !== generation) return;
       persist(typeof next === "function" ? next(latest.current) : next);
     },
-    [key, persist],
+    [generation, persist],
   );
 
   const importJson = useCallback(
     (raw: string) => {
-      if (keyRef.current !== key) return false;
+      if (owner.current !== generation) return false;
       try {
         persist(parseReportProgress(raw, { revision, version, validate }));
         return true;
@@ -147,7 +149,7 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
         return false;
       }
     },
-    [key, persist, revision, version, validate],
+    [generation, persist, revision, version, validate],
   );
 
   return {
@@ -172,12 +174,12 @@ export function useReportProgress<T extends ReportProgressBase>(options: ReportP
       try {
         next = parseReportProgress(await readFileText(file), { revision, version, validate });
       } catch (err) {
-        if (keyRef.current === key) setState((previous) => ({ ...previous, error: `Import failed. ${String(err)}` }));
+        if (owner.current === generation) setState((previous) => ({ ...previous, error: `Import failed. ${String(err)}` }));
         return false;
       }
-      if (keyRef.current !== key) return false;
+      if (owner.current !== generation) return false;
       if (importOptions?.confirm && !importOptions.confirm()) return false;
-      if (keyRef.current !== key) return false;
+      if (owner.current !== generation) return false;
       persist(next);
       return true;
     },
