@@ -10,7 +10,7 @@ import type {
   PreExtension,
 } from "../../components/json-schema-form-types";
 import { Icon } from "../../data/Icon";
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import type { QueryBrowserCompletionField } from "../../data/query-browser/QueryBrowser.completion";
 import {
   applyProviderSourceEdit,
@@ -20,6 +20,7 @@ import {
   providerSourceSchema,
 } from "./profileEditorModel";
 import { profileFormExtensions } from "../profileApi";
+import type { CatalogPreview } from "../query/catalogPreview";
 import {
   ProfileWizardQueryStep,
   type ProfileSample,
@@ -224,10 +225,13 @@ export function ProfileQuerySection({
   draft,
   discovered,
   sampleStale,
+  picked,
   runSlot,
   onChange,
   onSample,
 }: EditorSectionProps & {
+  /** The catalog entry last picked, held by the editor across section changes. */
+  picked?: RefObject<CatalogPreview | undefined>;
   discovered: ProfileColumn[];
   sampleStale: boolean;
   /** Where the query workspace renders Run; see QueryBrowserProps.runSlot. */
@@ -260,6 +264,7 @@ export function ProfileQuerySection({
           connectionID={connectionID}
           draft={draft}
           discovered={discovered}
+          {...(picked ? { picked } : {})}
           runSlot={runSlot}
           omitOptions={Object.keys(providerOptionsSchema(providerType, "connection").properties ?? {})}
           onDraftChange={onChange}

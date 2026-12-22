@@ -1,3 +1,5 @@
+import { act, renderHook } from "@testing-library/react";
+import { useBrowserRouter } from "./router";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   readOperationFiltersFromUrl,
@@ -98,5 +100,14 @@ describe("operationCatalogUrl", () => {
         false,
       );
     });
+  });
+});
+
+describe("a router beside the catalog", () => {
+  it("sees filters written to the URL", () => {
+    window.history.replaceState(null, "", "/logs");
+    const { result } = renderHook(() => useBrowserRouter());
+    act(() => writeOperationFiltersToUrl({ from: "now-6h" }, ["from"]));
+    expect(result.current.search).toBe("?from=now-6h");
   });
 });

@@ -61,18 +61,23 @@ function nodeIsActive(
   );
 }
 
+/** Surfaces sharing one place in the tree each keep a destination, the later ones under their own title. */
+function leafItems(node: PathTreeNode<ClickySurface>, options: SurfaceNavOptions): AppShellNavItem[] {
+  return node.items.map((surface, index) => navItem(surface, index === 0 ? node.label : surface.title, options));
+}
+
 function toNavGroup(
   node: PathTreeNode<ClickySurface>,
   options: SurfaceNavOptions,
 ): AppShellNavGroup {
-  const own = node.items[0];
-  const leaves: AppShellNavItem[] = [];
+  const [own, ...sharing] = node.items;
+  const leaves: AppShellNavItem[] = sharing.map((surface) => navItem(surface, surface.title, options));
   const groups: AppShellNavGroup[] = [];
   for (const child of node.children) {
     if (child.children.length) {
       groups.push(toNavGroup(child, options));
-    } else if (child.items[0]) {
-      leaves.push(navItem(child.items[0], child.label, options));
+    } else {
+      leaves.push(...leafItems(child, options));
     }
   }
   return {
@@ -122,8 +127,8 @@ export function surfaceNavSection(
   for (const node of roots) {
     if (node.children.length) {
       groups.push(toNavGroup(node, options));
-    } else if (node.items[0]) {
-      items.push(navItem(node.items[0], node.label, options));
+    } else {
+      items.push(...leafItems(node, options));
     }
   }
   return {

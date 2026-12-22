@@ -1022,6 +1022,26 @@ describe("DataTable", () => {
     expect(screen.queryByText("3 of 3 rows")).toBeNull();
   });
 
+  it("names what its pages count, whether or not the total is known", () => {
+    const pagination = { page: 0, pageSize: 100, counted: { noun: "spans", onPage: 5 }, onPageChange: vi.fn() };
+    const footer = vi.fn(() => null);
+    const table = (total?: number) => (
+      <DataTable
+        data={[{ id: "trace" }]}
+        columns={[{ key: "id", label: "Trace" }]}
+        getRowId={(row) => String(row.id)}
+        footer={footer}
+        pagination={{ ...pagination, ...(total === undefined ? {} : { total }) }}
+      />
+    );
+    const { rerender } = render(table(42));
+    expect(screen.getByText("1-5 of 42 spans")).toBeInTheDocument();
+    rerender(table());
+    expect(screen.getByText("5 spans")).toBeInTheDocument();
+    // The host's own footer counts table rows, on both sides.
+    expect(footer).toHaveBeenLastCalledWith({ visibleRowCount: 1, totalRowCount: 1, loading: false });
+  });
+
   it("introduces each group with a full-width header that collapses its rows", () => {
     render(
       <DataTable

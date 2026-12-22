@@ -1,3 +1,4 @@
+import { SQL_PROVIDERS } from "../fields/profileParamModel";
 import type { ParamDraft, ProfileColumn, ProfileWizardDraft } from "./profileWizardModel";
 
 export type ProfileView = "table" | "logs" | "traces";
@@ -7,9 +8,6 @@ export const PROFILE_VIEW_OPTIONS: { value: ProfileView; label: string; descript
   { value: "logs", label: "Logs", description: "Log lines by time, with levels, message search and a time window" },
   { value: "traces", label: "Traces", description: "Spans grouped into traces, with a waterfall and a time window" },
 ];
-
-/** The providers whose time parameters bound a result column without a query template. */
-const SQL_PROVIDERS = ["sql", "postgres", "mysql", "sqlserver", "clickhouse", "sqlite"];
 
 const TIME_NAMES = ["timestamp", "@timestamp", "ts", "time", "started_at", "start_time", "startedat", "starttime", "created_at"];
 const ID_NAMES = ["id", "_id", "uuid", "row_id", "event_id"];
@@ -45,6 +43,9 @@ export function profileView(draft: ProfileWizardDraft): ProfileView {
 
 const isWindowParam = (param: ParamDraft) => param.role === "time-from" || param.role === "time-to";
 
+/** A window bound to a result column is the view's; one without a field is read by the author's own query. */
+const isViewWindow = (param: ParamDraft) => isWindowParam(param) && Boolean(param.field);
+
 /**
  * Sets the view and everything it needs to be useful: its columns in reading
  * order, newest first, and a time window that defaults to the last hour so
@@ -54,7 +55,7 @@ const isWindowParam = (param: ParamDraft) => param.role === "time-from" || param
 export function withProfileView(draft: ProfileWizardDraft, view: ProfileView): ProfileWizardDraft {
   const { render: _render, order: _order, spans: _spans, ...rest } = draft;
   const columns = draft.columns ?? [];
-  const params = (draft.params ?? []).filter((param) => !isWindowParam(param));
+  const params = (draft.params ?? []).filter((param) => !isViewWindow(param));
   const next: ProfileWizardDraft = { ...rest };
   if (params.length) next.params = params;
   else delete next.params;
@@ -70,7 +71,7 @@ export function withProfileView(draft: ProfileWizardDraft, view: ProfileView): P
     ...(view === "traces" ? { spans: { startedAt: { source } } } : {}),
     // Only a unique last column makes an order pages can resume from.
     ...(id ? { order: [{ column: source, desc: true }, { column: id.source ?? id.name, unique: true }] } : {}),
-    ...(SQL_PROVIDERS.includes(draft.provider?.type ?? "") ? { params: [...params, ...windowParams(source)] } : {}),
+    ...(SQL_PROVIDERS.includes(draft.provider?.type ?? "") && !params.some(isWindowParam) ? { params: [...params, ...windowParams(source)] } : {}),
   };
 }
 

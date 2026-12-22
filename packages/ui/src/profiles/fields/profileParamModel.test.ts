@@ -43,6 +43,19 @@ describe("validateProfileParams", () => {
     expect(validateProfileParams([{ name: "limit", role: "limit" }], "sql")).toBeNull();
   });
 
+  describe("a time window bound to a result column", () => {
+    const from = { name: "from", type: "datetime" as const, role: "time-from" as const, field: "timestamp" };
+
+    it("is accepted on a SQL provider", () => {
+      expect(validateProfileParams([from, { ...from, name: "to", role: "time-to" }], "postgres")).toBeNull();
+    });
+
+    it("is rejected where the provider folds the window itself, or on a type that is no time", () => {
+      expect(validateProfileParams([from], "opensearch")).toContain("only a SQL provider");
+      expect(validateProfileParams([{ ...from, type: "string" }], "postgres")).toContain("datetime or date");
+    });
+  });
+
   describe("a bound list parameter", () => {
     it("is rejected on a provider that applies no native filters", () => {
       const error = validateProfileParams(

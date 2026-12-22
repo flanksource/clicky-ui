@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   fetchJSON,
@@ -54,6 +55,8 @@ type ProfileWizardQueryStepProps = {
   discovered: ProfileColumn[];
   onDraftChange: (draft: ProfileWizardDraft) => void;
   onSample: (sample: ProfileSample) => void;
+  /** The catalog entry last picked, held by a host that unmounts this step so a later sample stays bounded. */
+  picked?: RefObject<CatalogPreview | undefined>;
   /** Where the query workspace's Run button renders; omitted keeps it in the query header. */
   runSlot?: HTMLElement | null | undefined;
   /**
@@ -69,6 +72,7 @@ export function ProfileWizardQueryStep({
   discovered,
   onDraftChange,
   onSample,
+  picked: hostPicked,
   runSlot,
   omitOptions = [],
 }: ProfileWizardQueryStepProps) {
@@ -83,7 +87,8 @@ export function ProfileWizardQueryStep({
   );
   const [selectedDatabase, setSelectedDatabase] = useState("");
   const filterColumns = useRef<ProfileColumn[]>([]);
-  const picked = useRef<CatalogPreview | undefined>(undefined);
+  const ownPicked = useRef<CatalogPreview | undefined>(undefined);
+  const picked = hostPicked ?? ownPicked;
   const { baseUrl, descriptor, inspection } = useProfileInspection({
     connectionID,
     providerOptions,

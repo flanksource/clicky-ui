@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { validateProfileParams } from "../fields/profileParamModel";
 import type { ProfileWizardDraft } from "./profileWizardModel";
 import { profileView, profileViewUnavailable, suggestedProfileView, withoutViewBindings, withProfileView } from "./profileWizardView";
 
@@ -54,6 +55,17 @@ describe("the view a wizard profile opens in", () => {
     expect(next.render).toBe("logs");
     expect(next).not.toHaveProperty("params");
     expect(next).not.toHaveProperty("order");
+  });
+
+  it("keeps a window the author declared, and adds no second one", () => {
+    const since = { name: "since", type: "datetime" as const, role: "time-from" as const, default: "now-6h" };
+    const authored = { ...draft(logs), params: [since] };
+    expect(withProfileView(authored, "table").params).toEqual([since]);
+    expect(withProfileView(authored, "logs").params).toEqual([since]);
+  });
+
+  it("saves parameters the profile editor accepts", () => {
+    expect(validateProfileParams(withProfileView(draft(logs), "logs").params, "postgres")).toBeNull();
   });
 
   it("takes the view's settings back out for a table, keeping the author's own params", () => {

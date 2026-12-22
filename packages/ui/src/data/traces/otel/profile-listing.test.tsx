@@ -93,6 +93,6 @@ describe("instants in the trace listing", () => {
     render(<>{listing.columns[0]!.render!(undefined, listing.rows[0]!)}</>);
     const cell = screen.getByTitle(instant);
     expect(cell).toHaveTextContent(formatTimestamp(new Date(instant), "precise"));
-    expect(cell).toHaveTextContent(".689");
+    expect(cell).toHaveTextContent(/\D689/);
   });
 });

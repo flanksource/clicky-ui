@@ -14,6 +14,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -46,6 +47,7 @@ import {
   profileFieldEditorEmptyMessage,
 } from "../fields/profileFieldEditor";
 import { useProfileFieldState } from "../fields/profileFieldState";
+import type { CatalogPreview } from "../query/catalogPreview";
 import type { ProfileSample } from "../wizard/profileWizardQueryStep";
 import { useProfileInspection } from "../wizard/useProfileInspection";
 import {
@@ -148,6 +150,7 @@ export function ProfileEditor({
   // rows (often megabytes of documents) never travel back on an edit.
   const [sampleId, setSampleId] = useState<string>();
   const [previewStatus, setPreviewStatus] = useState<ProfileMappingPreviewStatus>("idle");
+  const picked = useRef<CatalogPreview | undefined>(undefined);
   const [activeField, setActiveField] = useState(
     initialDraft.columns?.[0]?.name ?? "",
   );
@@ -347,6 +350,7 @@ export function ProfileEditor({
           draft={draft}
           discovered={discovered}
           sampleStale={sampleStale}
+          picked={picked}
           runSlot={runSlot}
           onChange={setDraft}
           onSample={acceptSample}
