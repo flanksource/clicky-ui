@@ -19,6 +19,8 @@ export {
   type FolderTab,
   type FolderTabContext,
 } from "./file-findings/FolderFindings";
+export { Problems, type ProblemsProps } from "./file-findings/Problems";
+export type { Problem, ProblemLocation } from "./file-findings/problem-model";
 export { AnnotatedCode, type AnnotatedCodeProps } from "./file-findings/LazyAnnotatedCode";
 export {
   FileReview,

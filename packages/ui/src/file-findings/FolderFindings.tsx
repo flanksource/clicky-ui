@@ -1,16 +1,14 @@
 import { useMemo, type ReactNode } from "react";
-import { ProblemRow } from "../data/diagnostics/ProblemRow";
-import { Icon } from "../data/Icon";
-import { UiFileCode, UiListChecks } from "../icons";
+import { UiListChecks } from "../icons";
 import { Tabs, type TabItem } from "../layout/Tabs";
 import type { DropdownMenuItem } from "../overlay/DropdownMenu";
-import { bySeverityThenLine } from "./file-review/marks";
-import { matchesProblemFilters, type ProblemFilters } from "./file-review/problem-filters";
-import { ProblemFilterBar } from "./file-review/ProblemsList";
+import type { ProblemFilters } from "./file-review/problem-filters";
 import { FOLDER_PROBLEMS_VIEW } from "./file-review/views";
 import { NodeActions } from "./NodeActions";
+import { Problems } from "./Problems";
+import { findingProblem } from "./problem-model";
 import { SeverityCounts } from "./SeverityCounts";
-import { fileRefKey, type FileFinding, type FileRef } from "./types";
+import type { FileFinding, FileRef } from "./types";
 
 export type FolderTabContext = {
   folder: FileRef;
@@ -42,21 +40,7 @@ export type FolderFindingsProps = {
   tabs?: readonly FolderTab[] | undefined;
 };
 
-type FileGroup = { ref: FileRef; findings: FileFinding[] };
-
-/** Findings grouped by file in the order they arrive (the tree's order), each group worst first. */
-function groupByFile(findings: readonly FileFinding[]): FileGroup[] {
-  const groups = new Map<string, FileGroup>();
-  for (const finding of findings) {
-    const ref = { workDir: finding.workDir, file: finding.file };
-    const key = fileRefKey(ref);
-    const group = groups.get(key) ?? { ref, findings: [] };
-    group.findings.push(finding);
-    groups.set(key, group);
-  }
-  return [...groups.values()].map((group) => ({ ...group, findings: group.findings.sort(bySeverityThenLine) }));
-}
-
+/** Grouped by file in the order findings arrive (the tree's order), each file worst first. */
 function FolderProblems({
   findings,
   problemFilters,
@@ -64,49 +48,21 @@ function FolderProblems({
   onOpenFile,
   getFindingActions,
 }: Pick<FolderFindingsProps, "findings" | "problemFilters" | "onProblemFiltersChange" | "onOpenFile" | "getFindingActions">) {
-  const shown = useMemo(() => findings.filter((f) => matchesProblemFilters(f, problemFilters)), [findings, problemFilters]);
-  const groups = useMemo(() => groupByFile(shown), [shown]);
+  const problems = useMemo(() => findings.map(findingProblem), [findings]);
   return (
-    <>
-      <ProblemFilterBar findings={findings} shown={shown.length} filters={problemFilters} onFiltersChange={onProblemFiltersChange} />
-      {groups.length === 0 ? (
-        <p className="p-6 text-center text-xs text-muted-foreground">No problems match the current filters.</p>
-      ) : (
-        groups.map(({ ref, findings: group }) => (
-          <section key={fileRefKey(ref)} data-folder-file={ref.file}>
-            <button
-              type="button"
-              onClick={() => onOpenFile(ref)}
-              title={`Open ${ref.file}`}
-              className="flex w-full min-w-0 items-center gap-2 border-b border-border bg-muted/30 px-2 py-1 text-left text-xs font-medium hover:bg-muted"
-            >
-              <Icon icon={UiFileCode} className="shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate font-mono">{ref.file}</span>
-              <SeverityCounts findings={group} />
-            </button>
-            <ul>
-              {group.map((f, index) => (
-                <li key={`${f.line}:${f.column ?? 0}:${index}`} data-problem-line={f.line}>
-                  <ProblemRow
-                    message={f.message}
-                    severity={f.severity}
-                    metadata={`${f.source} ${f.rule ?? ""}`}
-                    location={`${f.line}${f.column ? `:${f.column}` : ""}`}
-                    actions={[
-                      { label: "Open in file", onSelect: () => onOpenFile(ref, f.line) },
-                      { label: "Copy description", onSelect: () => void navigator.clipboard.writeText(f.message) },
-                      ...(getFindingActions?.(f) ?? []),
-                    ]}
-                  >
-                    {null}
-                  </ProblemRow>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))
-      )}
-    </>
+    <Problems
+      problems={problems}
+      groupByDocument
+      filters={problemFilters}
+      onFiltersChange={onProblemFiltersChange}
+      onOpen={({ finding }) => onOpenFile({ workDir: finding.workDir, file: finding.file }, finding.line)}
+      openLabel="Open in file"
+      onOpenDocument={(location) => {
+        if (location.kind !== "file") throw new Error(`FolderFindings: expected a file location, got ${location.kind}`);
+        onOpenFile({ workDir: location.workDir, file: location.file });
+      }}
+      getActions={getFindingActions && (({ finding }) => getFindingActions(finding))}
+    />
   );
 }
 

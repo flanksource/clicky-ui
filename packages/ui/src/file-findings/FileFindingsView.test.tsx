@@ -200,8 +200,8 @@ describe("FileFindingsView", () => {
     const FOLDER: FileTreeSelection = { kind: "folder", ref: { workDir: WORK_DIR, file: "pkg/server" } };
     const WITH_FOLDER = [...FINDINGS, finding(ROUTES_FILE, 2, "error", "Route has no handler")];
     const folderGroups = (container: HTMLElement) =>
-      Array.from(container.querySelectorAll<HTMLElement>("[data-folder-file]"), (group) => ({
-        file: group.dataset.folderFile,
+      Array.from(container.querySelectorAll<HTMLElement>("[data-problem-document]"), (group) => ({
+        file: group.dataset.problemDocument,
         lines: Array.from(group.querySelectorAll<HTMLElement>("[data-problem-line]"), (row) => row.dataset.problemLine),
       }));
 
@@ -213,7 +213,7 @@ describe("FileFindingsView", () => {
       fireEvent.click(await screen.findByText("pkg/server"));
       const groups = folderGroups(container);
       const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
-      const routes = container.querySelector<HTMLElement>(`[data-folder-file="${ROUTES_FILE}"]`)!;
+      const routes = container.querySelector<HTMLElement>(`[data-problem-document="${ROUTES_FILE}"]`)!;
       fireEvent.click(within(routes).getByRole("button", { name: "Problem actions" }));
       fireEvent.click(screen.getByRole("menuitem", { name: "Open in file" }));
 
@@ -319,7 +319,7 @@ describe("FileFindingsView", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
       const hiddenAfterCollapse = screen.queryByText("routes.go") === null;
-      const routes = document.querySelector<HTMLElement>(`[data-folder-file="${ROUTES_FILE}"]`)!;
+      const routes = document.querySelector<HTMLElement>(`[data-problem-document="${ROUTES_FILE}"]`)!;
       fireEvent.click(within(routes).getByRole("button", { name: "Problem actions" }));
       fireEvent.click(screen.getByRole("menuitem", { name: "Open in file" }));
 
