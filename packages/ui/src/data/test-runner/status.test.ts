@@ -205,12 +205,12 @@ describe("collapseSingleChildChains", () => {
       name: "Ping one context",
       ...state,
       detail: { foreach: { count: 1, completed: 0 } },
-      children: [leaf("0: uat-zimbabwe", { passed: true })],
+      children: [leaf("0: tenant-x", { passed: true })],
     };
     const [kept] = collapseSingleChildChains([step]);
     expect(kept.name).toBe("Ping one context");
     expect(kept.detail).toEqual({ foreach: { count: 1, completed: 0 } });
-    expect(kept.children?.map((c) => c.name)).toEqual(["0: uat-zimbabwe"]);
+    expect(kept.children?.map((c) => c.name)).toEqual(["0: tenant-x"]);
   });
 });
 

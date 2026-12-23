@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { DataTable, type DataTableColumn } from "../../data/DataTable";
 import type { DebugClient } from "../debugClient";
 import { ExecutionDetail } from "../ExecutionDetail";
+import { formatLatency } from "../formatLatency";
 import type { ExecutionSummary } from "../types";
 
 /**
@@ -66,7 +67,7 @@ const COLUMNS: DataTableColumn<QueryRow>[] = [
     label: "Duration",
     align: "right",
     shrink: true,
-    render: (value) => `${Number(value ?? 0).toFixed(1)}ms`,
+    render: (value) => formatLatency(Number(value ?? 0)),
     sortValue: (value) => Number(value ?? 0),
   },
   { key: "status", label: "Status", kind: "status", shrink: true, minWidth: 90 },

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { clockTime, policySummary, readQuery, readStepDetail, splitExecutionDetail, stepKindCopy, waitDecidedBy, type StepDetail } from "./stepKind";
 
 const STEP = { id: "plan", kind: "todo_prompt" };
@@ -109,7 +109,22 @@ describe("policySummary", () => {
   });
 });
 
+/** The sections with every deferred body written out. */
+const written = (step: StepDetail) =>
+  stepKindCopy(step).map((section) => ({ ...section, body: typeof section.body === "function" ? section.body() : section.body }));
+
 describe("stepKindCopy", () => {
+  it("does not serialize the outputs or the wait until a body is read", () => {
+    const toJSON = vi.fn(() => ({ rows: 1 }));
+    const step = stepOf({ step: STEP, wait: WAIT });
+    const sections = stepKindCopy({ ...step, outputs: { toJSON }, wait: { ...step.wait!, outputs: { toJSON } } });
+    expect(toJSON).not.toHaveBeenCalled();
+    expect(sections.map((section) => (section.body as () => string)())).toEqual([
+      JSON.stringify({ rows: 1 }, null, 2),
+      expect.stringContaining('outputs: {"rows":1}'),
+    ]);
+  });
+
   it("lays out wait, attempts, exports and events as brief sections", () => {
     const step = stepOf({
       step: STEP,
@@ -118,7 +133,7 @@ describe("stepKindCopy", () => {
       exports: { TODO_ID: { value: "a1b2c3", step: "todo" } },
       events: [{ type: "response", url: "/api/todos/item", status: 500 }],
     });
-    expect(stepKindCopy(step)).toEqual([
+    expect(written(step)).toEqual([
       {
         title: "Wait",
         body: [
@@ -174,7 +189,7 @@ describe("wait expression and cause", () => {
   });
 
   it("adds the deciding expression and the cause to the brief", () => {
-    const body = stepKindCopy(stepOf({ step: STEP, wait: { ...WAIT, outcome: "failed", expression: POLICY.failWhen, cause: CAUSE } }))[0]!.body;
+    const body = written(stepOf({ step: STEP, wait: { ...WAIT, outcome: "failed", expression: POLICY.failWhen, cause: CAUSE } }))[0]!.body;
     expect(body).toContain(`decided by: ${POLICY.failWhen}`);
     expect(body).toContain(`cause: ${CAUSE}`);
   });
