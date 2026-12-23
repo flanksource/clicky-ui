@@ -84,26 +84,9 @@ export function ConnectionDashboardRow({
             >
               {connection.name}
             </span>
-            <div className="order-3 w-full min-w-0 md:order-none md:w-auto md:flex-1">
+            <div className="order-3 flex w-full min-w-0 items-center gap-2 md:order-none md:w-auto md:flex-1">
               <EndpointLine endpoint={connection.endpoint} />
-              {connection.layer && (
-                <span
-                  className="inline-flex items-center gap-1 text-xs text-muted-foreground"
-                  title="Storage layer"
-                >
-                  <LayerIcon layer={connection.layer} />
-                  {connectionLayerDisplay.get(connection.layer)?.label ??
-                    connection.layer}
-                </span>
-              )}
-              {connection.source && (
-                <div
-                  className="truncate text-xs text-muted-foreground"
-                  title={connection.source}
-                >
-                  {connection.source}
-                </div>
-              )}
+              <LayerBadge layer={connection.layer} source={connection.source} />
             </div>
             <div className="order-4 flex w-full flex-wrap items-center gap-1.5 md:order-none md:w-auto md:shrink-0">
               <SecretChip count={connection.secretCount} />
@@ -164,9 +147,31 @@ function HealthDot({
   );
 }
 
-function LayerIcon({ layer }: { layer: string }) {
-  const icon = connectionLayerDisplay.get(layer)?.icon;
-  return icon ? <Icon icon={icon} className="size-3" /> : null;
+/** Where a connection is stored: its filename, or its layer when it has no file, coloured by layer. */
+function LayerBadge({
+  layer,
+  source,
+}: {
+  layer: string | undefined;
+  source: string | undefined;
+}) {
+  if (!layer && !source) return null;
+  const display = layer ? connectionLayerDisplay.get(layer) : undefined;
+  const label = display?.label ?? layer;
+  return (
+    <span
+      className={cn(
+        "inline-flex min-w-0 max-w-[16rem] shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] ring-1 ring-inset",
+        display?.chip ?? "bg-muted text-muted-foreground ring-border",
+      )}
+      title={source ? [label, source].filter(Boolean).join(": ") : "Storage layer"}
+    >
+      {display ? <Icon icon={display.icon} className="size-3 shrink-0" /> : null}
+      <span className="truncate">
+        {source ? source.slice(source.lastIndexOf("/") + 1) : label}
+      </span>
+    </span>
+  );
 }
 
 function EndpointLine({

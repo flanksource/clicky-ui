@@ -43,6 +43,8 @@ export type ConnectionDashboardSurfaceProps = {
   layout?: "dashboard" | "list";
   /** Each type's label, from the schema's `x-enum-labels`: the list layout's headings. */
   typeLabels?: Record<string, string>;
+  /** The dashboard layout's own actions, at the end of the storage-layer filter's line. */
+  toolbarActions?: ReactNode;
 };
 
 /**
@@ -73,7 +75,7 @@ export function ConnectionDashboardSurface(
   if (props.layout === "list") return <ConnectionDashboardContent {...props} layer="" />;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
+      <div role="toolbar" aria-label="Connections" className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           Storage layer
           <Combobox
@@ -110,6 +112,7 @@ export function ConnectionDashboardSurface(
           />
         </div>
         <ConnectionStorageStatus apiBase={props.apiBase} />
+        {props.toolbarActions ? <div className="ml-auto">{props.toolbarActions}</div> : null}
       </div>
       <ConnectionDashboardContent {...props} layer={layer} />
     </div>
