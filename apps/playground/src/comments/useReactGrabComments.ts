@@ -1,9 +1,10 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { useToast } from "@flanksource/clicky-ui";
 import { commentPlugin, type ContextMenuActionContext } from "@flanksource/clicky-ui/react-grab";
 
 import type { CommentScreenshotCapture } from "../../plugins/comments-model";
 import { commentAnchor, commentTarget } from "./dom-anchor";
-import { grabberPlugin, registerGrabberPlugin } from "./react-grab-actions";
+import { grabberPlugin, registerGrabberPlugin } from "../../../../packages/ui/src/comments/gavel/react-grab-actions";
 import { captureScreenshot, screenshotCaptureSupported } from "./screenshot";
 
 type Selection = {
@@ -21,6 +22,7 @@ export function useReactGrabComments(options: {
 }) {
   const current = useRef(options);
   current.current = options;
+  const { toast } = useToast();
 
   useEffect(() => {
     let unregister: (() => void) | undefined;
@@ -47,6 +49,8 @@ export function useReactGrabComments(options: {
       return { anchor, element: commentTarget(context.element, content) };
     };
     const plugin = grabberPlugin({
+      idPrefix: "playground",
+      notify: toast,
       enabled,
       captureSupported: screenshotCaptureSupported,
       capture: captureScreenshot,

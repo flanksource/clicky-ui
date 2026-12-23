@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { EXPORTS_ROUTE, serveExport, storeExport } from "./exports-server";
+import { serveExport, storeExport } from "./exports-server";
+import { EXPORTS_ROUTE } from "../src/routes";
 
 function captureResponse() {
   const headers: Record<string, unknown> = {};
@@ -54,9 +55,9 @@ describe("exports store", () => {
     ["../escape.svg", 400],
     ["page-card.js", 400],
     ["nested/page-card.svg", 400],
-  ])("rejects export name %s", (name, statusCode) => {
+  ])("rejects export name %s", (name, status) => {
     expect(() => storeExport(dir, name, Buffer.from(svg))).toThrow(
-      expect.objectContaining({ statusCode }),
+      expect.objectContaining({ status }),
     );
   });
 
@@ -69,6 +70,6 @@ describe("exports store", () => {
   it("reports a missing export as not found", () => {
     expect(() =>
       serveExport(dir, "page-card.html", captureResponse().res),
-    ).toThrow(expect.objectContaining({ statusCode: 404 }));
+    ).toThrow(expect.objectContaining({ status: 404 }));
   });
 });

@@ -1,5 +1,6 @@
 import type { Violation } from "../../../packages/ui/src/data/lint/types";
 import { commentVocabularyItems } from "./vocabulary-registry";
+import { badRequest, validated } from "./http";
 import {
   vocabularyReferences,
   type CommentVocabularyItem,
@@ -176,7 +177,7 @@ export { COMMENT_STATUSES, RESOLVED_STATUS, UNRESOLVED_STATUSES };
 
 export function assertPage(page: unknown): string {
   if (typeof page !== "string" || page === "") {
-    throw new Error("a comment requires a non-empty page slug");
+    throw badRequest("a comment requires a non-empty page slug");
   }
   return page;
 }
@@ -187,7 +188,7 @@ export function assertStatus(status: unknown): string {
     typeof status !== "string" ||
     !COMMENT_STATUSES.includes(status as never)
   ) {
-    throw new Error(
+    throw badRequest(
       `status ${JSON.stringify(status)} is not one of ${COMMENT_STATUSES.join(", ")}`,
     );
   }
@@ -199,7 +200,7 @@ export function assertRating(rating: unknown): CommentRating {
     typeof rating !== "string" ||
     !COMMENT_RATINGS.includes(rating as CommentRating)
   ) {
-    throw new Error(
+    throw badRequest(
       `rating ${JSON.stringify(rating)} is not one of ${COMMENT_RATINGS.join(", ")}`,
     );
   }
@@ -211,7 +212,7 @@ export function assertReviewDecision(value: unknown): ReviewDecision {
     typeof value !== "string" ||
     !REVIEW_DECISIONS.includes(value as ReviewDecision)
   ) {
-    throw new Error(
+    throw badRequest(
       `review decision ${JSON.stringify(value)} is not one of ${REVIEW_DECISIONS.join(", ")}`,
     );
   }
@@ -220,7 +221,7 @@ export function assertReviewDecision(value: unknown): ReviewDecision {
 
 export function assertElementContext(input: unknown): CommentElementContext {
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    throw new Error("comment element context must be an object");
+    throw badRequest("comment element context must be an object");
   }
   const candidate = input as Record<string, unknown>;
   const allowedFields = new Set([
@@ -235,23 +236,24 @@ export function assertElementContext(input: unknown): CommentElementContext {
     (key) => !allowedFields.has(key),
   );
   if (unexpected) {
-    throw new Error(
+    throw badRequest(
       `comment element context has unexpected field ${JSON.stringify(unexpected)}`,
     );
   }
   const source = candidate["source"];
   if (candidate["pageUrl"] !== undefined) {
     if (typeof candidate["pageUrl"] !== "string") {
-      throw new Error("comment element pageUrl must be a URL string");
+      throw badRequest("comment element pageUrl must be a URL string");
     }
-    externalUrl(candidate["pageUrl"]);
+    const pageUrl = candidate["pageUrl"];
+    validated(() => externalUrl(pageUrl));
   }
   const html = candidate["html"];
   if (typeof source !== "string" || source === "") {
-    throw new Error("comment element source must be a non-empty string");
+    throw badRequest("comment element source must be a non-empty string");
   }
   if (typeof html !== "string" || html === "") {
-    throw new Error("comment element html must be a non-empty string");
+    throw badRequest("comment element html must be a non-empty string");
   }
   const truncatedLength =
     COMMENT_ELEMENT_HTML_LIMIT + COMMENT_ELEMENT_HTML_TRUNCATION.length;
@@ -260,7 +262,7 @@ export function assertElementContext(input: unknown): CommentElementContext {
     (html.length !== truncatedLength ||
       !html.endsWith(COMMENT_ELEMENT_HTML_TRUNCATION))
   ) {
-    throw new Error(
+    throw badRequest(
       `comment element html exceeds the ${COMMENT_ELEMENT_HTML_LIMIT}-character capture limit`,
     );
   }
@@ -269,7 +271,7 @@ export function assertElementContext(input: unknown): CommentElementContext {
     componentName !== undefined &&
     (typeof componentName !== "string" || componentName === "")
   ) {
-    throw new Error("comment element componentName must be a non-empty string");
+    throw badRequest("comment element componentName must be a non-empty string");
   }
   if (candidate["screenshot"] !== undefined) {
     assertStoredScreenshot(candidate["screenshot"]);
@@ -303,7 +305,7 @@ function assertLocatorText(value: unknown, field: string): void {
     ? COMMENT_LOCATOR_SELECTOR_LIMIT
     : COMMENT_LOCATOR_TEXT_LIMIT;
   if (typeof value !== "string" || value === "" || value.length > limit) {
-    throw new Error(
+    throw badRequest(
       `comment element locator ${field} must be a non-empty string of at most ${limit} characters`,
     );
   }
@@ -311,7 +313,7 @@ function assertLocatorText(value: unknown, field: string): void {
 
 function assertLocators(input: unknown): void {
   if (!Array.isArray(input) || input.length === 0) {
-    throw new Error("comment element locators must be a non-empty array");
+    throw badRequest("comment element locators must be a non-empty array");
   }
   for (const locator of input) {
     if (
@@ -319,12 +321,12 @@ function assertLocators(input: unknown): void {
       typeof locator !== "object" ||
       Array.isArray(locator)
     ) {
-      throw new Error("comment element locator must be an object");
+      throw badRequest("comment element locator must be an object");
     }
     const entry = locator as Record<string, unknown>;
     const kind = entry["kind"];
     if (typeof kind !== "string" || !Object.hasOwn(LOCATOR_FIELDS, kind)) {
-      throw new Error(
+      throw badRequest(
         `comment element locator has unknown kind ${JSON.stringify(kind)}`,
       );
     }
@@ -335,7 +337,7 @@ function assertLocators(input: unknown): void {
         key !== "kind" && !required.includes(key) && !optional.includes(key),
     );
     if (unexpected) {
-      throw new Error(
+      throw badRequest(
         `comment element ${kind} locator has unexpected field ${JSON.stringify(unexpected)}`,
       );
     }
@@ -344,7 +346,7 @@ function assertLocators(input: unknown): void {
     if (kind === "markdown") {
       const { path, line } = entry;
       if (!Array.isArray(path)) {
-        throw new Error(
+        throw badRequest(
           "comment element markdown locator path must be an array of heading texts",
         );
       }
@@ -355,7 +357,7 @@ function assertLocators(input: unknown): void {
         line !== undefined &&
         !(Number.isInteger(line) && (line as number) > 0)
       ) {
-        throw new Error(
+        throw badRequest(
           "comment element markdown locator line must be a positive integer",
         );
       }
@@ -369,13 +371,13 @@ function assertLocators(input: unknown): void {
         typeof heading !== "object" ||
         Array.isArray(heading)
       ) {
-        throw new Error("comment element locator heading must be an object");
+        throw badRequest("comment element locator heading must be an object");
       }
       const fields = heading as Record<string, unknown>;
       if (
         Object.keys(fields).some((key) => key !== "selector" && key !== "text")
       ) {
-        throw new Error(
+        throw badRequest(
           "comment element locator heading has unexpected fields",
         );
       }
@@ -397,15 +399,15 @@ function assertExactKeys(
   what: string,
 ): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`${what} must be an object`);
+    throw badRequest(`${what} must be an object`);
   }
   const record = value as Record<string, unknown>;
   const unexpected = Object.keys(record).find((key) => !keys.includes(key));
   if (unexpected !== undefined) {
-    throw new Error(`${what} has unexpected field ${JSON.stringify(unexpected)}`);
+    throw badRequest(`${what} has unexpected field ${JSON.stringify(unexpected)}`);
   }
   const missing = keys.find((key) => !(key in record));
-  if (missing !== undefined) throw new Error(`${what} requires "${missing}"`);
+  if (missing !== undefined) throw badRequest(`${what} requires "${missing}"`);
   return record;
 }
 
@@ -414,14 +416,14 @@ const STYLE_EDIT_TEXT_LIMIT = 4000;
 
 function assertStyleText(value: unknown, what: string): string {
   if (typeof value !== "string" || value === "" || value.length > STYLE_EDIT_TEXT_LIMIT) {
-    throw new Error(`${what} must be a non-empty string of at most ${STYLE_EDIT_TEXT_LIMIT} characters`);
+    throw badRequest(`${what} must be a non-empty string of at most ${STYLE_EDIT_TEXT_LIMIT} characters`);
   }
   return value;
 }
 
 function assertStyleScalar(value: unknown, what: string): string | number {
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new Error(`${what} must be a finite number`);
+    if (!Number.isFinite(value)) throw badRequest(`${what} must be a finite number`);
     return value;
   }
   return assertStyleText(value, what);
@@ -429,7 +431,7 @@ function assertStyleScalar(value: unknown, what: string): string | number {
 
 function assertPosition(value: unknown, what: string): number {
   if (!Number.isInteger(value) || (value as number) < 1) {
-    throw new Error(`${what} must be a positive integer`);
+    throw badRequest(`${what} must be a positive integer`);
   }
   return value as number;
 }
@@ -438,18 +440,18 @@ function assertPosition(value: unknown, what: string): number {
 export function assertStyleEdit(input: unknown): StoredStyleEdit {
   const edit = assertExactKeys(input, ["marker", "tag", "changes", "refusal"], "styleEdit");
   const marker = assertStyleText(edit["marker"], "styleEdit.marker");
-  parseEditableSource(marker);
+  validated(() => parseEditableSource(marker));
   const tag = assertStyleText(edit["tag"], "styleEdit.tag");
-  if (!STYLE_EDIT_NAME.test(tag)) throw new Error(`styleEdit.tag ${JSON.stringify(tag)} is not an element name`);
+  if (!STYLE_EDIT_NAME.test(tag)) throw badRequest(`styleEdit.tag ${JSON.stringify(tag)} is not an element name`);
   const changes = edit["changes"];
   if (!Array.isArray(changes) || changes.length === 0) {
-    throw new Error("styleEdit.changes must be a non-empty array of {attribute, from, to}");
+    throw badRequest("styleEdit.changes must be a non-empty array of {attribute, from, to}");
   }
   changes.forEach((entry, index) => {
     const change = assertExactKeys(entry, ["attribute", "from", "to"], `styleEdit.changes[${index}]`);
     const attribute = assertStyleText(change["attribute"], `styleEdit.changes[${index}].attribute`);
     if (!STYLE_EDIT_NAME.test(attribute)) {
-      throw new Error(`styleEdit.changes[${index}].attribute ${JSON.stringify(attribute)} is not an attribute name`);
+      throw badRequest(`styleEdit.changes[${index}].attribute ${JSON.stringify(attribute)} is not an attribute name`);
     }
     for (const key of ["from", "to"]) {
       const value = change[key];
@@ -480,7 +482,7 @@ function assertStructuredFields(candidate: Record<string, unknown>): void {
       )
     )
   ) {
-    throw new Error("checklist must be [{label, status}]");
+    throw badRequest("checklist must be [{label, status}]");
   }
   if (
     refs !== undefined &&
@@ -494,7 +496,7 @@ function assertStructuredFields(candidate: Record<string, unknown>): void {
       )
     )
   ) {
-    throw new Error("refs must be [{label, items: string[], mono?}]");
+    throw badRequest("refs must be [{label, items: string[], mono?}]");
   }
   if (promptRun !== undefined) {
     const run = promptRun as Partial<StoredPromptRun> | null;
@@ -506,7 +508,7 @@ function assertStructuredFields(candidate: Record<string, unknown>): void {
       (run.variables !== undefined &&
         (run.variables === null || typeof run.variables !== "object"))
     ) {
-      throw new Error(
+      throw badRequest(
         "promptRun must be {promptId, promptName, runId, sessionId?, variables}",
       );
     }
@@ -515,23 +517,23 @@ function assertStructuredFields(candidate: Record<string, unknown>): void {
     lint !== undefined &&
     !Array.isArray((lint as { violations?: unknown } | null)?.violations)
   ) {
-    throw new Error("lint must be {violations: []}");
+    throw badRequest("lint must be {violations: []}");
   }
 }
 
 export function assertComment(input: unknown): StoredComment {
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    throw new Error("comment payload must be an object");
+    throw badRequest("comment payload must be an object");
   }
   const candidate = input as Record<string, unknown>;
   for (const key of ["id", "createdAt"] as const) {
     const value = candidate[key];
     if (typeof value !== "string" || value === "") {
-      throw new Error(`comment payload requires a non-empty string "${key}"`);
+      throw badRequest(`comment payload requires a non-empty string "${key}"`);
     }
   }
   if (typeof candidate["body"] !== "string") {
-    throw new Error('comment payload requires a string "body"');
+    throw badRequest('comment payload requires a string "body"');
   }
   if (candidate["rating"] !== undefined) assertRating(candidate["rating"]);
   if (candidate["reviewDecision"] !== undefined)
@@ -541,13 +543,13 @@ export function assertComment(input: unknown): StoredComment {
     candidate["rating"] === undefined &&
     candidate["reviewDecision"] !== "approved"
   ) {
-    throw new Error("comment payload requires body or rating");
+    throw badRequest("comment payload requires body or rating");
   }
   if (
     !("author" in candidate) ||
     (candidate["author"] !== null && typeof candidate["author"] !== "object")
   ) {
-    throw new Error('comment payload requires an "author" object or null');
+    throw badRequest('comment payload requires an "author" object or null');
   }
   if (candidate["status"] !== undefined) assertStatus(candidate["status"]);
   if (candidate["agentRun"] !== undefined) {
@@ -565,7 +567,7 @@ export function assertComment(input: unknown): StoredComment {
           (run.target.channel !== undefined &&
             typeof run.target.channel !== "string")))
     ) {
-      throw new Error(
+      throw badRequest(
         `agentRun must be {sessionId?, requestedAt, state: ${AGENT_RUN_STATES.join("|")}, target?: {label, channel?}}`,
       );
     }
@@ -576,16 +578,16 @@ export function assertComment(input: unknown): StoredComment {
   assertStructuredFields(candidate);
   const isReply = typeof candidate["parentId"] === "string";
   if (isReply && candidate["reviewDecision"] !== undefined) {
-    throw new Error("review decisions belong on thread roots");
+    throw badRequest("review decisions belong on thread roots");
   }
   const anchor = candidate["anchor"];
   const isAnchoredRoot =
     !isReply && typeof anchor === "string" && anchor !== "__document__";
   if (isAnchoredRoot && candidate["element"] === undefined) {
-    throw new Error("an anchored root requires element context");
+    throw badRequest("an anchored root requires element context");
   }
   if (isReply && candidate["element"] !== undefined) {
-    throw new Error("replies inherit their root element context");
+    throw badRequest("replies inherit their root element context");
   }
   return input as StoredComment;
 }
@@ -594,17 +596,17 @@ export async function addComment(
   dir: string,
   page: string,
   comment: StoredComment,
-  selector?: CodeRangeSelector,
+  options: { selector?: CodeRangeSelector; requestId?: string } = {},
 ): Promise<StoredComment> {
   assertPage(page);
   const { vocabularyRefs: _untrusted, ...fields } = comment;
-  const vocabularyRefs = vocabularyReferences(
+  const vocabularyRefs = validated(() => vocabularyReferences(
     comment.body,
     commentVocabularyItems(dir),
-  );
-  const validated = vocabularyRefs.length
+  ));
+  const record = vocabularyRefs.length
     ? { ...fields, vocabularyRefs }
     : fields;
-  assertComment(validated);
-  return (await commentsClient(dir)).add(page, validated, selector);
+  assertComment(record);
+  return (await commentsClient(dir)).add(page, record, options);
 }

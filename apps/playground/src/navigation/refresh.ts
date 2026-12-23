@@ -9,6 +9,9 @@ export const NAVIGATION_REFRESH_EVENT = "playground:navigation-refresh";
 export const DOCUMENTS_REFRESH_EVENT = "playground:documents-refresh";
 export const FEEDBACK_UPDATED_EVENT = "playground-feedback-updated";
 
+/** Files changed in a repository on disk; `detail` is a `WorkspaceFilesDetail`. Only the folders affected re-load. */
+export const WORKSPACE_FILES_EVENT = "playground:workspace-files";
+
 /** A page's source was saved: activity changed but the tree kept its shape. */
 export const ACTIVITY_REFRESH_EVENT = "playground:activity-refresh";
 

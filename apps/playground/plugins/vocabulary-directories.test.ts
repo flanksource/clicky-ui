@@ -8,16 +8,15 @@ import { readBrowserProject, frameSource, withFrameProviders } from "./productio
 import { extractPageGuidance, memoryGuidanceHost } from "./markdown-extractor";
 import { productionBrowserRoutes } from "./production-browser-routes";
 import { productionMiddleware } from "./production-middleware";
+import { playgroundRoot } from "./testing/playground-root";
 
 const directories: string[] = [];
 afterEach(() => { for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 const item = { type: "shape", id: "circle", label: "Circle", description: "A round shape", references: ["shapes.md"], variant: "round" };
 function fixture() {
-  mkdirSync(".tmp", { recursive: true });
-  const root = realpathSync(mkdtempSync(resolve(".tmp/vocabulary-roots-")));
-  directories.push(root);
-  for (const dir of ["src/pages", "src/vocabularies/shapes", "data", "docs"]) mkdirSync(join(root, dir), { recursive: true });
-  writeFileSync(join(root, "docs/browser-mode-compatibility.json"), JSON.stringify({ version: 1, configuration: { aliases: {}, libraryImports: [] }, pages: [] }));
+  const { base, root } = playgroundRoot("vocabulary-roots-");
+  directories.push(base);
+  for (const dir of ["src/pages", "src/vocabularies/shapes", "data"]) mkdirSync(join(root, dir), { recursive: true });
   return { root, pagesDir: join(root, "src/pages"), roots: [join(root, "src/vocabularies")], sourceRoots: sourceRoots([{ directory: join(root, "src"), url: "/runtime/" }, { directory: root, url: "/fixtures/" }, { directory: join(root, "src/vocabularies"), url: "/vocabularies/" }]) };
 }
 function page(file: string, declaration: unknown = { alias: "shapes", instructions: "Read shapes as geometry.", items: [item] }) {

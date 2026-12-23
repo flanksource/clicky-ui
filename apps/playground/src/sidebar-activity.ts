@@ -3,6 +3,7 @@ import updatedAtBuild from "virtual:playground-page-activity";
 import { assertFeedbackActivity, type FeedbackActivity } from "../plugins/comment-activity";
 import { LIVE_SERVER } from "./live-server";
 import { ACTIVITY_REFRESH_EVENT, FEEDBACK_UPDATED_EVENT, NAVIGATION_REFRESH_EVENT } from "./navigation/refresh";
+import { COMMENTS_ROUTE, PAGE_ACTIVITY_ROUTE } from "./routes";
 
 const ACTIVITY_EVENTS = ["focus", FEEDBACK_UPDATED_EVENT, ACTIVITY_REFRESH_EVENT, NAVIGATION_REFRESH_EVENT] as const;
 
@@ -41,7 +42,7 @@ export function usePageActivity() {
     };
     const refreshComments = async (request: number) => {
       try {
-        const summary = await fetch("/__playground/comments/activity", { signal });
+        const summary = await fetch(`${COMMENTS_ROUTE}/activity`, { signal });
         if (!summary.ok) throw new Error(`Comment activity failed (${summary.status})`);
         const payload = await summary.json() as { pages: unknown };
         assertFeedbackActivity(payload.pages);
@@ -54,7 +55,7 @@ export function usePageActivity() {
     const refreshUpdates = async (request: number) => {
       if (!LIVE_SERVER) { settle("updates", request, () => { setUpdatesError(null); setUpdatesReady(true); }); return; }
       try {
-        const response = await fetch("/__playground/page-activity", { signal });
+        const response = await fetch(PAGE_ACTIVITY_ROUTE, { signal });
         const data = await response.json() as { updated: Record<string, string>; error?: string };
         if (!response.ok) throw new Error(data.error ?? `Page activity failed (${response.status})`);
         if (!data.updated || typeof data.updated !== "object" || Array.isArray(data.updated) || Object.values(data.updated).some((date) => typeof date !== "string" || !Number.isFinite(Date.parse(date)))) throw new Error("Invalid page update timestamps");

@@ -114,7 +114,8 @@ it("reads vocabulary metadata through plain middleware and declares runtime sour
   const item = { type: "shape", id: "circle", label: "Circle", description: "Round node", references: ["shapes.md"] };
   const declare = (items: string) => writeFileSync(join(vocabulary, "index.tsx"), `throw new Error('page executed'); export const vocabulary = {alias:'shapes', instructions:'Read shapes as geometry.', items:${items}}; export default () => <div />;`);
   declare(JSON.stringify([item]));
-  cleanups.push(registerVocabulariesMiddleware({ ...options, roots: [vocabularies], sourceRoots: [{ directory: options.dir, url: "/runtime/sources/" }] }));
+  const loader = registerVocabulariesMiddleware({ ...options, roots: [vocabularies], sourceRoots: [{ directory: options.dir, url: "/runtime/sources/" }] });
+  cleanups.push(loader.close);
   const response = await fetch(`${options.origin}/__playground/vocabularies`);
   const snapshot = await response.json();
   expect({ status: response.status, items: snapshot.items, catalogs: snapshot.catalogs }).toEqual({
@@ -125,6 +126,9 @@ it("reads vocabulary metadata through plain middleware and declares runtime sour
   expect((await fetch(`${options.origin}/__playground/vocabularies`, { method: "POST" })).status).toBe(405);
   expect((await fetch(`${options.origin}/unclaimed`)).status).toBe(404);
   declare("fetch('/untrusted')");
-  const invalid = await fetch(`${options.origin}/__playground/comments/schema`);
+  loader.changed(join(vocabulary, "index.tsx"));
+  // Comment routes are not held up by a bad page; discovery reports it.
+  expect((await fetch(`${options.origin}/__playground/comments/schema`)).status).toBe(404);
+  const invalid = await fetch(`${options.origin}/__playground/vocabularies`);
   expect({ status: invalid.status, error: (await invalid.json()).error }).toEqual({ status: 500, error: expect.stringContaining("metadata") });
 });

@@ -12,7 +12,7 @@ import {
   createFolder,
   createSource,
   folderPath,
-  listFolderPages,
+  listPages,
   listFolders,
   pagePath,
   pagesFilePath,
@@ -22,8 +22,8 @@ import {
   writePagesFile,
   writeSource,
 } from "./pages-store";
-
-export const SOURCES_ROUTE = "/__playground/sources";
+import { badRequest, jsonRoute, readJsonBody, sendJson } from "./http";
+import { SOURCES_ROUTE } from "../src/routes";
 
 export type SourceRoute =
   | "folders"
@@ -90,40 +90,12 @@ export function filterDeletedPageModules<T extends { file: string | null }>(
   return modules.filter((module) => module.file !== file);
 }
 
-async function readJsonBody(
-  req: IncomingMessage,
-): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  const raw = Buffer.concat(chunks).toString("utf8");
-  if (raw === "")
-    throw new Error(`${req.method} ${SOURCES_ROUTE} expects a JSON body`);
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    throw new Error(
-      `request body is not valid JSON (${(error as Error).message})`,
-    );
-  }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("request body must be a JSON object");
-  }
-  return parsed as Record<string, unknown>;
-}
-
-function sendJson(res: ServerResponse, status: number, payload: unknown): void {
-  res.statusCode = status;
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
-  res.end(JSON.stringify(payload));
-}
 
 function requireSource(body: Record<string, unknown>): string {
   const source = body["source"];
   if (typeof source !== "string")
-    throw new Error('request requires a string "source"');
+    throw badRequest('request requires a string "source"');
   return source;
 }
 
@@ -151,7 +123,7 @@ function optionalTitle(body: Record<string, unknown>): string | undefined {
   const title = body["title"];
   if (title === undefined) return undefined;
   if (typeof title !== "string" || title.trim() === "") {
-    throw new Error('"title" must be a non-empty string');
+    throw badRequest('"title" must be a non-empty string');
   }
   return title;
 }
@@ -361,7 +333,7 @@ async function handle(
       const folder = assertSlug(folderParam);
       const directory = folderPath(pagesDir, folder);
       // Resolved before the delete: once a page is gone its extension is too.
-      const files = listFolderPages(pagesDir, folder).map((slug) =>
+      const files = listPages(pagesDir, { folder }).map(({ slug }) =>
         pagePath(pagesDir, slug),
       );
       const result = await deleteFolder({ pagesDir, commentsDir, folder });
@@ -373,12 +345,8 @@ async function handle(
   }
 }
 
-/**
- * Lets the in-browser Monaco editor read and write artifact sources under
- * `src/pages/`. Dev-server only: `vite build` output has no file backend, and
- * writes are confined to validated slugs inside the pages directory.
- */
-export function playgroundSources(options: SourcesOptions): Plugin {
+/** A deleted page leaves the module graph at once, so HMR does not reload it. */
+export function playgroundSources({ pagesDir }: { pagesDir: string }): Plugin {
   return {
     name: "playground-sources",
     apply: "serve",
@@ -386,51 +354,16 @@ export function playgroundSources(options: SourcesOptions): Plugin {
       order: "post",
       handler({ type, file, modules }) {
         if (type !== "delete") return;
-        return filterDeletedPageModules(options.pagesDir, file, modules);
+        return filterDeletedPageModules(pagesDir, file, modules);
       },
-    },
-    configureServer(server) {
-      // A file written through this endpoint is new to the watcher, and the
-      // client navigates to it immediately afterwards. Announcing the add up
-      // front makes `import.meta.glob` in the registry re-evaluate
-      // deterministically instead of racing chokidar.
-      const events: SourceEvents = {
-        created: (file) => server.watcher.emit("add", file),
-        changed: (file) => server.watcher.emit("change", file),
-        deleted: (file) => server.watcher.emit("unlink", file),
-        folderCreated: (folder) => server.watcher.emit("addDir", folder),
-        folderDeleted: (folder) => server.watcher.emit("unlinkDir", folder),
-      };
-
-      registerSourcesMiddleware({ ...options, middlewares: server.middlewares, logger: server.config.logger, events });
     },
   };
 }
 
-
+/**
+ * Lets the in-browser Monaco editor read and write artifact sources under
+ * `src/pages/`. Writes are confined to validated slugs inside that directory.
+ */
 export function registerSourcesMiddleware({ middlewares, logger, events, ...options }: SourcesOptions & { middlewares: MiddlewareApp; logger: ErrorLogger; events: SourceEvents }): void {
-  middlewares.use(SOURCES_ROUTE, (req, res, next) => {
-    void (async () => {
-      try {
-        await handle(options, events, req, res);
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : String(error);
-        logger.error(
-          `[playground-sources] ${req.method} failed: ${message}`,
-        );
-        if (res.headersSent) {
-          next(error);
-          return;
-        }
-        sendJson(
-          res,
-          error instanceof PageStoreError ? error.statusCode : 400,
-          {
-            error: message,
-          },
-        );
-      }
-    })();
-  });
+  middlewares.use(SOURCES_ROUTE, jsonRoute(logger, "playground-sources", (req, res) => handle(options, events, req, res)));
 }

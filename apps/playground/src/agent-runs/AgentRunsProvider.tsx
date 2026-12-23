@@ -10,6 +10,9 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ActionError,
+  Button,
+  Modal,
   isUnresolved,
   useCommentContextOptional,
   type Comment,
@@ -17,7 +20,10 @@ import {
 } from "@flanksource/clicky-ui";
 import { UiRobotAi } from "@flanksource/clicky-ui/icons";
 import { AgentIdentityProvider, type AgentIdentityMetadata } from "@flanksource/clicky-ui/chat";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
+import { errorMessage } from "../api";
+import { queryClient, useQueryError } from "../query-client";
 import {
   fetchAgentSessions,
   forgetAgentSession,
@@ -39,7 +45,8 @@ import { AgentSessionPanel } from "./AgentSessionPanel";
 import { RunAgentDialog } from "./RunAgentDialog";
 import { useCaptainSessions } from "./useCaptainSessions";
 import { useProjectSession } from "./useProjectSession";
-import { fetchComments, PLAYGROUND_COMMENT_CONFIG, type AgentRunOptions, type PageComment } from "../comments/useComments";
+import { fetchComments } from "../comments/comments-query";
+import { PLAYGROUND_COMMENT_CONFIG, type AgentRunOptions, type PageComment } from "../comments/useComments";
 
 type AgentRunsContext = {
   page?: string;
@@ -102,14 +109,12 @@ export function useAgentRuns(): AgentRunsContext {
 }
 
 const NO_LIVE_SESSION = /no live agent session/;
+const AGENT_SESSIONS_KEY = ["agent-sessions"] as const;
+const SESSIONS_POLL_MS = 5000;
 
 /** An unresolved thread root on `page`; a comment that names no page belongs to the page the provider is open on. */
 function isOpenRoot(comment: Comment, page: string | undefined): boolean {
   return !comment.parentId && ((comment as Partial<PageComment>).page ?? page) === page && isUnresolved(PLAYGROUND_COMMENT_CONFIG, comment.status);
-}
-
-function describeError(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }
 
 function runAgentTitle(
@@ -144,9 +149,14 @@ export function AgentRunsProvider({
   projectScope?: boolean;
   children: ReactNode;
 }) {
-  const [data, setData] = useState<AgentSessionsView | null>(null);
+  // Settings are the same for every page, so the last page's answer stands in while this one's loads.
+  const sessionsQuery = useQuery({ queryKey: [...AGENT_SESSIONS_KEY, page ?? ""], queryFn: () => fetchAgentSessions(page), refetchInterval: SESSIONS_POLL_MS, placeholderData: keepPreviousData }, queryClient);
+  const data = sessionsQuery.data ?? null;
+  const loadFailure = useQueryError(sessionsQuery, page ?? "");
+  const loadError = loadFailure ? errorMessage(loadFailure) : null;
   const projectSession = useProjectSession(projectScope, page, data);
-  const [panelError, setPanelError] = useState<string | null>(null);
+  /** What a failed action reported: kept until dismissed, unlike a failed load. */
+  const [actionError, setActionError] = useState<unknown>(null);
   const [panel, setPanel] = useState<{ focusSessionId: string | null } | null>(
     null,
   );
@@ -163,27 +173,8 @@ export function AgentRunsProvider({
   useLayoutEffect(() => { threadsRef.current = threads; }, [threads]);
   const openThreads = threads.filter(comment => isOpenRoot(comment, page)).length;
 
-  const refresh = useCallback(async () => {
-    try {
-      setData(await fetchAgentSessions(page));
-      setPanelError(null);
-    } catch (cause) {
-      setPanelError(describeError(cause));
-    }
-  }, [page]);
-
-  useEffect(() => {
-    void refresh();
-    const update = () => {
-      if (document.visibilityState === "visible") void refresh();
-    };
-    const timer = window.setInterval(update, 5000);
-    window.addEventListener("focus", update);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", update);
-    };
-  }, [refresh]);
+  /** Reads the sessions again, dropping a read sent before whatever just changed them. */
+  const refresh = useCallback(() => queryClient.invalidateQueries({ queryKey: AGENT_SESSIONS_KEY }), []);
 
   const selectedTarget = projectScope ? projectSession.target ?? (page ? data?.pages[page]?.defaultTarget : undefined) : page ? pageSelection.targetFor(page) : undefined;
   const pageTarget = selectedTarget?.kind === "playground" ? undefined : selectedTarget;
@@ -270,7 +261,7 @@ export function AgentRunsProvider({
       try {
         choosePageTarget(adoption.page, { kind: "managed", sessionId: started.sessionId, label: runtimeModel ? `${adoption.page} · ${runtimeModel}` : started.sessionId });
       } catch (cause) {
-        setPanelError(describeError(cause));
+        setActionError(cause);
       }
       setAdoption(null);
     } else if (newer.length === Object.keys(adoption.before).length && newer.every(run => run.state === "error")) {
@@ -307,7 +298,7 @@ export function AgentRunsProvider({
         await sendAllToNewSession();
       } catch (cause) {
         // The runtime was cleared since the last poll; ask for one instead.
-        if (!NO_LIVE_SESSION.test(describeError(cause))) throw cause;
+        if (!NO_LIVE_SESSION.test(errorMessage(cause))) throw cause;
         openDialog({ mode: "assign-all" });
       }
     },
@@ -325,7 +316,7 @@ export function AgentRunsProvider({
       try {
         await send(comment, next ? { target: next } : {});
       } catch (cause) {
-        const message = describeError(cause);
+        const message = errorMessage(cause);
         // The runtime was cleared since the last poll; ask for one instead.
         if (NO_LIVE_SESSION.test(message)) {
           openDialog({ mode: "run", comment });
@@ -340,9 +331,10 @@ export function AgentRunsProvider({
   const act = useCallback(
     (work: () => Promise<unknown>) => {
       setBusy(true);
-      work()
+      queryClient.cancelQueries({ queryKey: AGENT_SESSIONS_KEY })
+        .then(work)
+        .catch((cause: unknown) => setActionError(cause))
         .then(refresh)
-        .catch((cause: unknown) => setPanelError(describeError(cause)))
         .finally(() => setBusy(false));
     },
     [refresh],
@@ -375,9 +367,9 @@ export function AgentRunsProvider({
     () => ({
       ...(page ? { page } : {}),
       ready: projectSession.ready,
-      ...(projectScope ? { project: projectSession.project, selectProject: (project: string) => { try { projectSession.remember({ project }); } catch (cause) { setPanelError(describeError(cause)); } }, ...(projectSession.runtime ? { savedRuntime: projectSession.runtime } : {}) } : {}),
+      ...(projectScope ? { project: projectSession.project, selectProject: (project: string) => { try { projectSession.remember({ project }); } catch (cause) { setActionError(cause); } }, ...(projectSession.runtime ? { savedRuntime: projectSession.runtime } : {}) } : {}),
       data,
-      error: projectSession.error ?? pageSelection.error ?? panelError,
+      error: projectSession.error ?? pageSelection.error ?? loadError,
       busy,
       changeSettings,
       configureRuntime: () => openDialog({ mode: "configure", enableAutoRun: false }),
@@ -432,7 +424,7 @@ export function AgentRunsProvider({
           </div>
         ) : null,
     }),
-    [busy, changeSettings, openDialog, changePageTarget, data, panelError, hasRuntime, openPanel, pageTarget, autoRun, setAutoRun, retry, retryFresh, canRetryFresh, start, page, refresh, projectScope, projectSession, openThreads, runBatch, assignAll, listedSessions, pageSelection.error, pageSelection.remember],
+    [busy, changeSettings, openDialog, changePageTarget, data, loadError, hasRuntime, openPanel, pageTarget, autoRun, setAutoRun, retry, retryFresh, canRetryFresh, start, page, refresh, projectScope, projectSession, openThreads, runBatch, assignAll, listedSessions, pageSelection.error, pageSelection.remember],
   );
 
   const submitRuntime = (runtime: AgentSessionRuntime) => {
@@ -454,7 +446,7 @@ export function AgentRunsProvider({
         setStarting(false);
       },
       (cause: unknown) => {
-        setDialogError(describeError(cause));
+        setDialogError(errorMessage(cause));
         setStarting(false);
       },
     );
@@ -513,12 +505,21 @@ export function AgentRunsProvider({
         open={panel !== null}
         data={data}
         focusSessionId={panel?.focusSessionId ?? null}
-        error={panelError}
+        error={loadError}
         busy={busy}
         onClose={() => setPanel(null)}
         onStop={(runId) => act(() => stopAgentSession(runId))}
         onForget={(runId) => act(() => forgetAgentSession(runId))}
       />
+      <Modal
+        open={actionError !== null}
+        onClose={() => setActionError(null)}
+        title="Agent action failed"
+        size="md"
+        footer={<Button variant="outline" onClick={() => setActionError(null)}>Dismiss</Button>}
+      >
+        {actionError !== null && <ActionError error={actionError} {...(page ? { context: [["Page", page]] } : {})} />}
+      </Modal>
       </AgentIdentityProvider>
     </AgentRuns.Provider>
   );

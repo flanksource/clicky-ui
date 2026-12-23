@@ -20,6 +20,7 @@ import {
   applyPageCreated,
   applyPageDeleted,
   applyPageMoved,
+  pageFile,
   pageTitle,
   type PageEntry,
 } from "../registry";
@@ -33,6 +34,7 @@ import {
 } from "./page-api";
 import {
   joinPageSlug,
+  MARKDOWN_MOVE_UNAVAILABLE,
   pageFilename,
   pageFolder,
 } from "./page-management-model";
@@ -143,11 +145,14 @@ export function pageActionItems({
   disabledReason,
   onSelect,
   active,
+  markdown = false,
 }: {
   disabled: boolean;
   disabledReason?: string | undefined;
   onSelect: (action: PageAction) => void;
   active: boolean;
+  /** The open page is a markdown file, which cannot be moved or renamed here. */
+  markdown?: boolean;
 }): DropdownMenuItem[] {
   const actions = [
     { action: "new-page", label: "New page", icon: UiFilePlus },
@@ -158,10 +163,14 @@ export function pageActionItems({
       { action: "delete", label: "Delete", icon: UiTrash },
     ] as const : []),
   ] as const;
-  return actions.map(({ action, label, icon }) => ({
-    label, icon, disabled, group: "File", ...(disabledReason ? { title: disabledReason } : {}),
-    onSelect: () => onSelect(action),
-  }));
+  return actions.map(({ action, label, icon }) => {
+    const blocked = markdown && (action === "rename" || action === "move");
+    const title = disabledReason ?? (blocked ? MARKDOWN_MOVE_UNAVAILABLE : undefined);
+    return {
+      label, icon, disabled: disabled || blocked, group: "File", ...(title ? { title } : {}),
+      onSelect: () => onSelect(action),
+    };
+  });
 }
 
 type DialogProps = {
@@ -392,7 +401,7 @@ export function PageManagementDialogs(props: DialogProps) {
         {action === "delete" && active && (
           <p className="text-sm text-muted-foreground">
             Delete{" "}
-            <code className="text-foreground">src/pages/{active.slug}.tsx</code>
+            <code className="text-foreground">src/pages/{pageFile(active)}</code>
             ? This also deletes {commentCount} feedback comment
             {commentCount === 1 ? "" : "s"}.
           </p>

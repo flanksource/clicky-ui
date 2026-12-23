@@ -153,6 +153,27 @@ describe("useRepositoryNavigation", () => {
     expect(screen.getByText("folder rules for docs/guides")).toBeTruthy();
   });
 
+  it("re-reads on a workspace change, not on the snapshot it is sent for connecting", () => {
+    const streams: WorkspaceAccessStream[] = [];
+    vi.stubGlobal("EventSource", class extends WorkspaceAccessStream { constructor() { super(); streams.push(this); } });
+    const refreshed = vi.fn();
+    window.addEventListener("playground:documents-refresh", refreshed);
+    mocks.catalog.repositories = [];
+    renderHook(() => useRepositoryNavigation({ pageHref }));
+    const access = () => act(() => { streams[0]!.dispatchEvent(new Event("workspace-access")); });
+
+    access();
+    expect([refreshed.mock.calls.length, mocks.catalog.refresh.mock.calls.length]).toEqual([0, 0]);
+    access();
+    expect([refreshed.mock.calls.length, mocks.catalog.refresh.mock.calls.length]).toEqual([1, 1]);
+
+    // After a dropped stream the next snapshot may differ from what was loaded.
+    act(() => { streams[0]!.onerror!(); });
+    access();
+    expect([refreshed.mock.calls.length, mocks.catalog.refresh.mock.calls.length]).toEqual([2, 2]);
+    window.removeEventListener("playground:documents-refresh", refreshed);
+  });
+
   it("fails loudly when a menu names a repository the catalog does not hold", () => {
     const { result } = renderHook(() => useRepositoryNavigation({ pageHref }));
     expect(() => result.current.actions.openMarkdown("22222222-2222-2222-2222-222222222222")).toThrow("is not in the loaded repository list");

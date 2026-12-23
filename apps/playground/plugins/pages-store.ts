@@ -5,11 +5,11 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
-  renameSync,
-  writeFileSync,
 } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+import { writeFileAtomic } from "./files";
+import { HttpError } from "./http";
 import { sourceHash } from "./source-hash";
 
 /**
@@ -22,14 +22,7 @@ import { sourceHash } from "./source-hash";
  */
 export const PAGE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)*$/;
 
-export class PageStoreError extends Error {
-  constructor(
-    message: string,
-    public readonly statusCode: number,
-  ) {
-    super(message);
-  }
-}
+export class PageStoreError extends HttpError {}
 
 export function assertSlug(slug: unknown): string {
   if (typeof slug !== "string" || slug === "") {
@@ -125,6 +118,8 @@ export function folderPath(pagesDir: string, folder: string): string {
   return full;
 }
 
+export type ListedPage = { slug: string; files: string[]; error?: string };
+
 export function listFolders(pagesDir: string): string[] {
   const folders: string[] = [];
 
@@ -147,13 +142,14 @@ export function listFolders(pagesDir: string): string[] {
 }
 
 /**
- * Every page slug inside `folder`, at any depth. Mirrors the registry's glob:
- * `_`-prefixed helpers and colocated tests/stories are not artifacts, so they
- * have no slug and no feedback to clean up.
+ * Every page under `pagesDir`, or under one `folder` of it, at any depth and
+ * ordered by slug. Mirrors the registry's glob: `_`-prefixed helpers and
+ * colocated tests/stories are not artifacts, so they have no slug. A page that
+ * cannot be used is still listed, with `error` saying why.
  */
-export function listFolderPages(pagesDir: string, folder: string): string[] {
-  const root = folderPath(pagesDir, folder);
-  const slugs: string[] = [];
+export function listPages(pagesDir: string, { folder }: { folder?: string } = {}): ListedPage[] {
+  const root = folder === undefined ? resolve(pagesDir) : folderPath(pagesDir, folder);
+  const files = new Map<string, string[]>();
 
   function walk(dir: string, prefix: string): void {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -166,15 +162,21 @@ export function listFolderPages(pagesDir: string, folder: string): string[] {
         continue;
       }
       const extension = PAGE_EXTENSIONS.find((candidate) => entry.name.endsWith(candidate));
-      if (extension && !/\.(test|stories)\.(tsx|md|mdx)$/.test(entry.name)) {
-        slugs.push(`${prefix}${entry.name.slice(0, -extension.length)}`);
-      }
+      if (!extension || /\.(test|stories)\.(tsx|md|mdx)$/.test(entry.name)) continue;
+      const slug = `${prefix}${entry.name.slice(0, -extension.length)}`;
+      files.set(slug, [...(files.get(slug) ?? []), join(dir, entry.name)]);
     }
   }
 
-  if (!existsSync(root)) throw new PageStoreError(`folder "${folder}" does not exist`, 404);
-  walk(root, `${folder}/`);
-  return slugs.sort((left, right) => left.localeCompare(right));
+  if (folder !== undefined && !existsSync(root)) throw new PageStoreError(`folder "${folder}" does not exist`, 404);
+  walk(root, folder === undefined ? "" : `${folder}/`);
+  return [...files]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([slug, found]) => ({
+      slug,
+      files: found.sort(),
+      ...(found.length > 1 ? { error: `src/pages has two pages for slug "${slug}" (${found.join(" and ")}); rename or delete one` } : {}),
+    }));
 }
 
 export function createFolder(pagesDir: string, folder: string): string {
@@ -206,14 +208,9 @@ export function writeSource(
 
   const file = pagePath(pagesDir, slug, extension);
   mkdirSync(dirname(file), { recursive: true });
-  writeAtomic(file, source);
+  writeFileAtomic(file, source);
 }
 
-function writeAtomic(file: string, source: string): void {
-  const tmp = `${file}.tmp`;
-  writeFileSync(tmp, source, "utf8");
-  renameSync(tmp, file);
-}
 
 /** Module and stylesheet files under `src/pages/` that the editor may open, including `_` helpers. */
 export const PAGES_FILE_EXTENSIONS = [".ts", ".tsx", ".css", ".md", ".mdx"] as const;
@@ -267,7 +264,7 @@ export function writePagesFile(
   if (sourceHash(readFileSync(file, "utf8")) !== expectedHash) {
     throw new PageStoreError(`${rel} changed since it was opened — reload it before saving`, 409);
   }
-  writeAtomic(file, source);
+  writeFileAtomic(file, source);
   return { file: rel, hash: sourceHash(source) };
 }
 

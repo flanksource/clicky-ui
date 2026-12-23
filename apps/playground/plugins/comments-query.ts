@@ -1,3 +1,4 @@
+import { badRequest } from "./http";
 import {
   UNRESOLVED_STATUSES,
   assertPage,
@@ -29,7 +30,7 @@ export function parseCommentFilter(params: URLSearchParams): CommentFilter {
   const unresolved = params.get("unresolved");
   if (unresolved !== null) {
     if (unresolved !== "true" && unresolved !== "false") {
-      throw new Error(
+      throw badRequest(
         `"unresolved" must be "true" or "false", got ${JSON.stringify(unresolved)}`,
       );
     }

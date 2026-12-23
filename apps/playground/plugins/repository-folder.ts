@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import type { GavelEndpoint } from "./gavel-launch-server";
-import { LaunchHttpError } from "./launch-client";
+import { badRequest } from "./http";
+import { gavelRequest } from "./launch-client";
 import { RepositoryDocuments } from "./repository-documents";
 import type { DirectoryEntry } from "../src/documents/types";
 
-export async function workspaceJson<T>({
+export function workspaceJson<T>({
   endpoint,
   path,
   body,
@@ -13,23 +14,11 @@ export async function workspaceJson<T>({
   path: string;
   body?: unknown;
 }): Promise<T> {
-  const response = await fetch(
-    new URL(`/api/workspace/${path}`, await endpoint.url()),
-    body === undefined
-      ? undefined
-      : {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        },
+  return gavelRequest<T>(
+    endpoint,
+    `/api/workspace/${path}`,
+    body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
   );
-  const value = (await response.json()) as T & { error?: string };
-  if (!response.ok)
-    throw new LaunchHttpError(
-      response.status,
-      value.error ?? `Cannot read workspace ${path}`,
-    );
-  return value;
 }
 
 export async function prepareRepositoryFolder({
@@ -42,7 +31,7 @@ export async function prepareRepositoryFolder({
   page: string;
 }) {
   if (!page.startsWith("folder:"))
-    throw new Error("Expected a repository folder");
+    throw badRequest("Expected a repository folder");
   const target = new RepositoryDocuments(dir).document(page);
   const folder = target.repository.folders
     .filter(
@@ -74,7 +63,7 @@ export async function prepareRepositoryFolder({
   }
   files.sort();
   if (!files.length)
-    throw new Error("This folder has no visible Markdown files to lint");
+    throw badRequest("This folder has no visible Markdown files to lint");
   const hash = createHash("sha256").update(JSON.stringify(folder));
   for (const path of files) {
     const file = await workspaceJson<{ revision: string }>({

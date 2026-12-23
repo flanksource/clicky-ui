@@ -112,6 +112,8 @@ describe("assigning every open thread of the page", () => {
     const runBatch = vi.fn().mockResolvedValue(undefined);
     render(host({ comments: [thread("a")], runBatch }));
     openMenu();
+    // Listed only once the saved runtime has loaded; a click before that asks for one.
+    await screen.findByRole("button", { name: "Run agent" });
 
     fireEvent.click(await screen.findByRole("button", { name: "Assign all to a new session" }));
 
@@ -200,6 +202,7 @@ describe("adopting the session a run started", () => {
     const runBatch = vi.fn().mockResolvedValue(undefined);
     const view = render(host({ comments: [thread("a"), thread("b")], runBatch }));
     openMenu();
+    await screen.findByRole("button", { name: "Run agent" });
     fireEvent.click(await screen.findByRole("button", { name: "Assign all to a new session" }));
     await waitFor(() => expect(runBatch).toHaveBeenCalled());
 

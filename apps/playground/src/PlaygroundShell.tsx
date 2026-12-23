@@ -18,6 +18,7 @@ import {
   useCommentContext,
   useFloatingZIndex,
   useMediaQuery,
+  useContainerWiderThan,
   type WorkspacePaneSpec,
   type WorkspaceSideArrangements,
 } from "@flanksource/clicky-ui";
@@ -26,7 +27,7 @@ import { CommentDashboard } from "./comments/CommentDashboard";
 import { PageErrorBoundary } from "./PageErrorBoundary";
 import { LIVE_SERVER } from "./live-server";
 import { useBrowserSession } from "./browser-mode/session";
-import { BrowserPage } from "./browser-mode/BrowserPage";
+import { UnknownPage } from "./UnknownPage";
 import { VocabularyGenerationHost } from "./vocabularies/config";
 import { VocabularyAnchorTarget } from "./vocabularies/VocabularyAnchorTarget";
 import type { AgentAnchorState } from "@flanksource/page-runtime/schema";
@@ -89,6 +90,8 @@ const RepositoryDocumentPage = lazy(() => import("./documents/RepositoryDocument
 const VisualEditOverlay = lazy(() => import("./visual-edit/VisualEditOverlay").then((module) => ({ default: module.VisualEditOverlay })));
 const SvgStylePanel = lazy(() => import("./visual-edit/SvgStylePanel").then((module) => ({ default: module.SvgStylePanel })));
 const RepositoryFolderPage = lazy(() => import("./documents/RepositoryFolderPage").then((module) => ({ default: module.RepositoryFolderPage })));
+// Browser mode only, which is why the dev server never has to load it.
+const BrowserPage = lazy(() => import("./browser-mode/BrowserPage").then((module) => ({ default: module.BrowserPage })));
 import { useFeedbackCopy } from "./comments/useFeedbackCopy";
 import { useAgentRuns } from "./agent-runs/AgentRunsProvider";
 import { RunningSessionBars } from "./agent-runs/RunningSessionBars";
@@ -106,6 +109,7 @@ import {
   fallbackPageSlug,
   findPage,
   loadPage,
+  pageFile,
   pageMeta,
   pageTitle,
   pages,
@@ -128,6 +132,8 @@ function lazyPage(entry: ComponentPageEntry): LazyExoticComponent<ComponentType>
 
 export type PlaygroundShellProps = {
   active: PageEntry | undefined;
+  /** The page the URL names; without an `active` entry it is one this tab has not loaded. */
+  page: string;
   allComments: PageComment[];
   contentRef: RefObject<HTMLDivElement | null>;
   commentsError: string | null;
@@ -150,6 +156,8 @@ export type PlaygroundShellProps = {
 /** With the editor open the left side is Explorer | Source, next to the page; otherwise the Explorer stands alone. */
 const EDITOR_SIDE_ARRANGEMENT: WorkspaceSideArrangements = { left: "columns" };
 const NO_SIDE_ARRANGEMENT: WorkspaceSideArrangements = {};
+/** The `@3xl/workspace` width below which the workspace stacks its panes. */
+const WORKSPACE_STACKING_WIDTH = 768;
 
 /** What the Source pane edits: the page itself, or one of its helper modules (path relative to `src/pages`). */
 type EditTarget = { kind: "page" } | { kind: "file"; file: string; line?: number };
@@ -163,6 +171,7 @@ function shortAnchorLabel(anchor: string): string {
 
 export function PlaygroundShell({
   active,
+  page,
   allComments,
   contentRef,
   commentsError,
@@ -201,6 +210,8 @@ export function PlaygroundShell({
   useEffect(() => { setDesigning(false); }, [active?.slug]);
   const [pageAction, setPageAction] = useState<PageActionState | null>(null);
   const [moreActionsOpen, setMoreActionsOpen] = useState(false);
+  // The header has room for one of the two action clusters; only that one is mounted.
+  const { ref: workspaceWidthRef, wider } = useContainerWiderThan(WORKSPACE_STACKING_WIDTH);
   const [commentDraft, setCommentDraft] = useState<{ page: string; anchor: string; element: Element } | null>(null);
   const activeDraft = commentDraft?.page === active?.slug && view === "preview" && annotations === "visible" ? commentDraft : null;
   useEffect(() => { setCommentDraft(null); }, [active?.slug, view, annotations]);
@@ -453,25 +464,24 @@ export function PlaygroundShell({
 
   // Below the workspace's stacking width the header keeps only the compact cluster; the rest
   // moves into the page toolbar row at the top of the page.
-  const headerActions = (
-    <>
-      <div className="hidden flex-wrap items-center justify-end gap-1.5 @3xl/workspace:flex">
-        {activeMeta?.appShellActions}
-        <PlaygroundShellActions {...shellActionProps} />
-      </div>
-      <div className="flex items-center gap-1 @3xl/workspace:hidden">
-        <PlaygroundMobileActions
-          {...shellActionProps}
-          moreOpen={moreActionsOpen}
-          onToggleMore={() => setMoreActionsOpen((open) => !open)}
-        />
-      </div>
-    </>
+  const headerActions = wider ? (
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
+      {activeMeta?.appShellActions}
+      <PlaygroundShellActions {...shellActionProps} />
+    </div>
+  ) : (
+    <div className="flex items-center gap-1">
+      <PlaygroundMobileActions
+        {...shellActionProps}
+        moreOpen={moreActionsOpen}
+        onToggleMore={() => setMoreActionsOpen((open) => !open)}
+      />
+    </div>
   );
-  const moreActionsRow = moreActionsOpen && (
+  const moreActionsRow = !wider && moreActionsOpen && (
     <div
       data-playground-more-actions=""
-      className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-muted/30 p-density-2 @3xl/workspace:hidden [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11"
+      className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-muted/30 p-density-2 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11"
     >
       {activeMeta?.appShellActions}
       <PlaygroundShellActions {...shellActionProps} overflow />
@@ -481,7 +491,7 @@ export function PlaygroundShell({
     <div className="flex h-full min-h-0 flex-col">
       <EditStatus />
       {moreActionsRow}
-      {!active ? <div className="min-h-0 flex-1 overflow-auto"><CommentDashboard comments={allComments} loading={commentsLoading} error={commentsError} pageHref={pageHref} /></div> : <div className="flex min-h-0 flex-1 flex-col">
+      {!active ? <div className="min-h-0 flex-1 overflow-auto">{page ? <UnknownPage page={page} /> : <CommentDashboard comments={allComments} loading={commentsLoading} error={commentsError} pageHref={pageHref} />}</div> : <div className="flex min-h-0 flex-1 flex-col">
         <RunningSessionBars key={active.slug} page={active.slug} />
         <div className="flex min-h-0 flex-1">
         <div className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", editFabVisible && "pt-14")}>
@@ -507,7 +517,7 @@ export function PlaygroundShell({
                   The page was not moved — {pageMove.error}
                 </Banner>
               )}
-              {commentsError && <Banner tone="danger">{commentsError}</Banner>}
+              {commentsError && !(railVisible && review === "resolved") && <Banner tone="danger">{commentsError}</Banner>}
               {feedback.copyError && (
                 <Banner tone="danger">
                   Nothing was copied — {feedback.copyError}
@@ -530,7 +540,9 @@ export function PlaygroundShell({
               )}
               <PageErrorBoundary page={active.slug}>
               {browser && active.kind !== "folder" && !repositoryDocument && view === "preview" ? (
-                <BrowserPage key={active.slug} slug={active.slug} sourceDirty={source.dirty} designing={designing} annotations={annotations} showRejected={showRejected} comments={pageComments} onAnchors={setFrameAnchors} onPending={setFramePending} onOpenSource={({ file, line }) => { setDesigning(false); setEditTarget({ kind: "file", file, line }); }} />
+                <Suspense fallback={<p role="status">Loading page runtime…</p>}>
+                  <BrowserPage key={active.slug} slug={active.slug} sourceDirty={source.dirty} designing={designing} annotations={annotations} showRejected={showRejected} comments={pageComments} onAnchors={setFrameAnchors} onPending={setFramePending} onOpenSource={({ file, line }) => { setDesigning(false); setEditTarget({ kind: "file", file, line }); }} />
+                </Suspense>
               ) : active.kind === "folder" ? (
                 <Suspense fallback={<p role="status">Loading folder…</p>}>
                   <RepositoryFolderPage key={active.slug} id={active.slug} onReview={repositoryNavigation.actions.review} />
@@ -653,7 +665,8 @@ export function PlaygroundShell({
             {...(railOverDialog ? { style: { zIndex: floatingZIndex } } : {})}
           >
             <div className="p-density-3">
-            {review === "resolved" && (commentsLoading || commentsError) ? <p role="status">{commentsError ?? "Loading resolved feedback…"}</p> : review === "resolved" ? (
+            {review === "resolved" && commentsError && <Banner tone="danger">{commentsError}</Banner>}
+            {review === "resolved" && commentsLoading && allComments.length === 0 ? <p role="status">Loading resolved feedback…</p> : review === "resolved" ? (
               <PlaygroundCommentReview
                 allComments={allComments}
                 selectedId={selectedCommentId}
@@ -741,11 +754,11 @@ export function PlaygroundShell({
       error: tree.error,
       section: tree.section,
       commentsHref: pageHref(""),
-      commentsActive: !active,
+      commentsActive: !active && !page,
     }),
     {
       id: "page",
-      label: active ? <PlaygroundBodyHeader active={active} /> : "Comments",
+      label: active ? <PlaygroundBodyHeader active={active} /> : page ? "Page not loaded" : "Comments",
       location: "center",
       collapsible: false,
       slots: { headerTrailing: headerActions },
@@ -771,7 +784,7 @@ export function PlaygroundShell({
                 }
               >
                 <SourceEditor
-                  file={editFile ? `src/pages/${editFile.file}` : `src/pages/${active.slug}.tsx`}
+                  file={`src/pages/${editFile ? editFile.file : pageFile(active)}`}
                   source={source}
                   revealLine={editFile?.line}
                   onClose={() => setEditTarget(null)}
@@ -787,13 +800,15 @@ export function PlaygroundShell({
     <ReloadControl sourceDirty={sourceBusy}>{() => <>
       <VocabularyGenerationHost />
       <VocabularyAnchorTarget page={active?.slug} contentRef={contentRef} />
-      <Workspace
-        className="h-dvh"
-        panes={panes}
-        storageKey={WORKSPACE_STORAGE_KEY}
-        defaultValue={layoutDefaults}
-        sideArrangement={editorOpen ? EDITOR_SIDE_ARRANGEMENT : NO_SIDE_ARRANGEMENT}
-      />
+      <div ref={workspaceWidthRef} className="h-dvh w-full">
+        <Workspace
+          className="h-full"
+          panes={panes}
+          storageKey={WORKSPACE_STORAGE_KEY}
+          defaultValue={layoutDefaults}
+          sideArrangement={editorOpen ? EDITOR_SIDE_ARRANGEMENT : NO_SIDE_ARRANGEMENT}
+        />
+      </div>
       {repositoryNavigation.dialogs}
       <PageManagementDialogs
         action={pageAction?.action ?? null}

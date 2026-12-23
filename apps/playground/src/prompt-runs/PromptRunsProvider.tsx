@@ -4,11 +4,15 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { DOCUMENT_ANCHOR, ToastProvider, useToast } from "@flanksource/clicky-ui";
+import { useQuery } from "@tanstack/react-query";
 
+import { errorMessage } from "../api";
+import { queryClient } from "../query-client";
 import { fetchPromptRuns, type PromptRun } from "./prompt-runs-api";
 import { RunPromptDialog, type PromptTarget } from "./RunPromptDialog";
 
@@ -28,6 +32,7 @@ export function usePromptRuns(): PromptRunsContext {
 }
 
 const POLL_MS = 3000;
+const PROMPT_RUNS_KEY = ["prompt-runs"] as const;
 
 function settledMessage(run: PromptRun): { message: string; tone: "success" | "info" | "danger" } {
   switch (run.state) {
@@ -43,47 +48,53 @@ function settledMessage(run: PromptRun): { message: string; tone: "success" | "i
   }
 }
 
-/** Polls the runs this tab started and announces each as it settles. */
-function PromptRunWatcher({
-  pending,
-  onSettled,
-}: {
-  pending: string[];
-  onSettled: (runId: string) => void;
-}) {
+/**
+ * The runs this tab follows: those already going when it loaded, and those it
+ * starts. Polls while any is running and announces each as it settles.
+ */
+function usePromptRunWatcher() {
   const { toast } = useToast();
+  const [pending, setPending] = useState<string[]>([]);
+  const restored = useRef(false);
+  const runs = useQuery({
+    queryKey: PROMPT_RUNS_KEY,
+    queryFn: fetchPromptRuns,
+    refetchInterval: pending.length > 0 ? POLL_MS : false,
+    refetchOnWindowFocus: false,
+  }, queryClient);
+  const { data, error, errorUpdatedAt } = runs;
+
   useEffect(() => {
-    if (pending.length === 0) return;
-    const check = () => {
-      fetchPromptRuns().then(
-        (runs) => {
-          for (const runId of pending) {
-            const run = runs.find((entry) => entry.runId === runId);
-            if (!run) {
-              onSettled(runId);
-              toast({
-                message: `Prompt run ${runId} is no longer known (the playground restarted?)`,
-                tone: "danger",
-                durationMs: 0,
-              });
-            } else if (run.state !== "running") {
-              onSettled(runId);
-              const { message, tone } = settledMessage(run);
-              toast({ message, tone, ...(tone === "danger" ? { durationMs: 0 } : {}) });
-            }
-          }
-        },
-        (cause: unknown) =>
-          toast({
-            message: `Prompt runs could not be read: ${cause instanceof Error ? cause.message : String(cause)}`,
-            tone: "danger",
-          }),
-      );
-    };
-    const timer = window.setInterval(check, POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [pending, onSettled, toast]);
-  return null;
+    if (!data) return;
+    if (!restored.current) {
+      restored.current = true;
+      const running = data.filter((run) => run.state === "running").map((run) => run.runId);
+      if (running.length > 0) setPending((current) => [...new Set([...current, ...running])]);
+    }
+    const settled: string[] = [];
+    for (const runId of pending) {
+      const run = data.find((entry) => entry.runId === runId);
+      if (!run) {
+        toast({ message: `Prompt run ${runId} is no longer known (the playground restarted?)`, tone: "danger", durationMs: 0 });
+      } else if (run.state !== "running") {
+        const { message, tone } = settledMessage(run);
+        toast({ message, tone, ...(tone === "danger" ? { durationMs: 0 } : {}) });
+      } else continue;
+      settled.push(runId);
+    }
+    if (settled.length > 0) setPending((current) => current.filter((id) => !settled.includes(id)));
+  }, [data, pending, toast]);
+
+  useEffect(() => {
+    if (error) toast({ message: `Prompt runs could not be read: ${errorMessage(error)}`, tone: "danger" });
+  }, [errorUpdatedAt, toast]);
+
+  return useCallback(async (run: PromptRun) => {
+    // A list read sent before the run started does not have it and would report it as lost.
+    await queryClient.cancelQueries({ queryKey: PROMPT_RUNS_KEY });
+    queryClient.setQueryData<PromptRun[]>(PROMPT_RUNS_KEY, (current) => current && [...current.filter((entry) => entry.runId !== run.runId), run]);
+    setPending((current) => [...new Set([...current, run.runId])]);
+  }, []);
 }
 
 /**
@@ -101,19 +112,7 @@ export function PromptRunsProvider({ children }: { children: ReactNode }) {
 function PromptRunsState({ children }: { children: ReactNode }) {
   const { toast } = useToast();
   const [target, setTarget] = useState<PromptTarget | null>(null);
-  const [pending, setPending] = useState<string[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    fetchPromptRuns().then((runs) => {
-      if (!cancelled) setPending((current) => [...new Set([...current,...runs.filter((run) => run.state === "running").map((run) => run.runId)])]);
-    }, (cause: unknown) => { if (!cancelled) toast({message:`Prompt runs could not be restored: ${cause instanceof Error ? cause.message : String(cause)}`,tone:"danger"}); });
-    return () => { cancelled = true; };
-  }, [toast]);
-
-  const settle = useCallback(
-    (runId: string) => setPending((current) => current.filter((id) => id !== runId)),
-    [],
-  );
+  const follow = usePromptRunWatcher();
   const value = useMemo<PromptRunsContext>(() => ({ openPrompt: setTarget }), []);
 
   return (
@@ -124,11 +123,10 @@ function PromptRunsState({ children }: { children: ReactNode }) {
         onClose={() => setTarget(null)}
         onStarted={(run) => {
           setTarget(null);
-          setPending((current) => [...current, run.runId]);
+          void follow(run);
           toast({ message: `Running ${run.promptName}…`, tone: "info" });
         }}
       />
-      <PromptRunWatcher pending={pending} onSettled={settle} />
     </PromptRuns.Provider>
   );
 }

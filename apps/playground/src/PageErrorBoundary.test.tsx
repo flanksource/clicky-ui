@@ -115,7 +115,7 @@ describe("PageErrorBoundary", () => {
     );
     const { rerender } = render(host());
     fireEvent.click(screen.getByRole("button", { name: "Send to agent" }));
-    await screen.findByText("Comments service unavailable");
+    await screen.findByText("Playground request failed: Comments service unavailable");
     expect(start).not.toHaveBeenCalled();
     rerender(host("welcome", false));
     expect(screen.getByText("Healthy page")).toBeTruthy();

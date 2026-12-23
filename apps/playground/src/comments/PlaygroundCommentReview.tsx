@@ -20,6 +20,7 @@ import {
 import { findPage, pageTitle, pages } from "../registry";
 import { externalPage } from "../bookmarklet/external-catalog";
 import { useCommentDetails } from "./useCommentDetails";
+import { setReviewDraft, useReviewDraft } from "./review-drafts";
 import type { PageComment } from "./useComments";
 
 export type ResolvedReviewItem = PageComment & { parentId?: null };
@@ -79,11 +80,10 @@ export function PlaygroundCommentReview({
   const [pending, setPending] = useState<"close" | "reopen" | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => { setError(null); }, [selectedId]);
-  const [reopenDrafts, setReopenDrafts] = useState<Record<string, string>>({});
   const queue = resolvedReviewQueue(allComments);
   const index = queue.findIndex((comment) => comment.id === selectedId);
   const selected = index < 0 ? undefined : queue[index];
-  const reopenDraft = selected ? (reopenDrafts[selected.id] ?? "") : "";
+  const reopenDraft = useReviewDraft(selected?.id);
   const replies = selected
     ? allComments.filter((comment) => comment.parentId === selected.id)
     : [];
@@ -103,10 +103,7 @@ export function PlaygroundCommentReview({
       await (action === "close"
         ? onClose(selected.id)
         : onCommentAndReopen(selected.id, body));
-      setReopenDrafts((current) => {
-        const { [selected.id]: _completed, ...remainingDrafts } = current;
-        return remainingDrafts;
-      });
+      setReviewDraft(selected.id, "");
       onSelect(nextAfterAction);
     } catch (cause) {
       setError(cause);
@@ -228,12 +225,7 @@ export function PlaygroundCommentReview({
             disabled={pending !== null}
             placeholder="Explain what still needs attention…"
             inputClassName="resize-none"
-            onChange={(body) =>
-              setReopenDrafts((current) => ({
-                ...current,
-                [selected.id]: body,
-              }))
-            }
+            onChange={(body) => setReviewDraft(selected.id, body)}
           />
           <div className="grid grid-cols-2 gap-2">
             <Button

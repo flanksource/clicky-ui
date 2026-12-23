@@ -1,4 +1,4 @@
-import { resolvePage } from "@flanksource/page-runtime/sw";
+import { resolvePage } from "@flanksource/page-runtime/project";
 import type { RuntimeProfile } from "@flanksource/page-runtime/schema";
 import type { StoredLink } from "@flanksource/page-runtime/host/link";
 import { connectPageLinks } from "./links";
@@ -6,13 +6,14 @@ import type { BrowserRuntime } from "./dependency-defaults";
 import { requiredOverrides } from "./local-overrides";
 import type { BrowserProject } from "./project";
 import { effectiveProfile, type EffectiveProfile } from "./runtime-profile";
+import { BROWSER_PROJECT_ROUTE } from "../routes";
 
 /** The page's project with its effective, layered dependencies; `effective` says how the policy judged them. */
 export async function projectFor(options: { slug: string; packages: string[]; base: RuntimeProfile; browser: BrowserRuntime }): Promise<{ project: BrowserProject; effective: EffectiveProfile }> {
   const params = new URLSearchParams({ slug: options.slug });
   const browserNames = [...Object.keys(options.browser.default.dependencies), ...Object.keys(options.browser.workspace), ...Object.keys(options.browser.page)];
   for (const name of new Set([...options.packages, ...browserNames])) params.append("package", name);
-  const response = await fetch(`/__playground/browser-project?${params}`, { cache: "no-store" });
+  const response = await fetch(`${BROWSER_PROJECT_ROUTE}?${params}`, { cache: "no-store" });
   if (!response.ok) throw new Error(await response.text());
   const project = await response.json() as BrowserProject;
   const { defaults } = project;

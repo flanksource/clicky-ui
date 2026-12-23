@@ -9,6 +9,7 @@ import type {
   AgentSessionGrouping,
   AgentSessionRuntime,
 } from "./agent-runs-api";
+import { errorMessage } from "../api";
 import { fetchModelCatalog, fetchRuntimeCatalog } from "./runtime-catalog";
 import {
   agentRuntimeFamilies,
@@ -16,10 +17,6 @@ import {
   specValueOfRuntime,
   type RuntimeCatalog,
 } from "./runtime-families";
-
-function describeError(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
 
 /** `run` starts a session for a thread; `configure` only saves the runtime new sessions use. */
 export type RunAgentDialogMode = "run" | "configure" | "create" | "assign" | "assign-all";
@@ -174,7 +171,7 @@ export function RunAgentDialog({
     if (!open) return;
     setCatalog(null);
     setLoadError(null);
-    loadCatalog().then(setCatalog, (cause: unknown) => setLoadError(describeError(cause)));
+    loadCatalog().then(setCatalog, (cause: unknown) => setLoadError(errorMessage(cause)));
   }, [open, loadCatalog]);
 
   return (

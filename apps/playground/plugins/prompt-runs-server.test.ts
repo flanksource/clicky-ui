@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLogger, createServer, type ViteDevServer } from "vite";
-import { PromptAssociations } from "./prompt-associations";
+import { PromptAssociations, type PromptAssociation } from "./prompt-associations";
+import { persistPromptResult } from "./prompt-run-results";
+import type { LaunchSnapshot } from "./launch-client";
 
 import { createAgentRuns, playgroundAgentRuns } from "./agent-runs-server";
 import { playgroundComments } from "./comments-server";
@@ -17,7 +19,7 @@ import {
   playgroundPromptRuns,
   type PromptRun,
 } from "./prompt-runs-server";
-import { errorEnvelope } from "./prompt-runs-errors";
+import { errorEnvelope } from "./http";
 import { StubCaptain } from "./testing/stub-captain";
 
 const SKILL_PATH = fileURLToPath(
@@ -324,6 +326,55 @@ describe("playground prompt runs", () => {
       error: '"variables" must be an object',
       hint: "The run request was rejected before reaching Captain; fix the field named above.",
     });
+  });
+
+  it("records one result comment however many reconciles of a run finish at once", async () => {
+    const entry: PromptAssociation = {
+      associationId: randomUUID(),
+      workspace: REPO_ROOT,
+      origin: baseUrl,
+      requestedBy: human,
+      runId: "run-1",
+      promptId: DIAGRAM_SMELLS.id,
+      promptName: DIAGRAM_SMELLS.name,
+      page: PAGE,
+      anchor: ANCHOR,
+      startedAt: new Date().toISOString(),
+      state: "running",
+    };
+    const persist = () =>
+      persistPromptResult({
+        dir,
+        entry: { ...entry },
+        snapshot: {
+          metadata: { executionId: "run-1", revision: 2 },
+          status: { state: "completed", running: false },
+          lint: [{ success: true, violations: VIOLATIONS }],
+        } as LaunchSnapshot,
+        request: { element: ELEMENT, spec: SPEC },
+      });
+
+    const notifications = await Promise.all([persist(), persist()]);
+
+    const [comment, ...others] = await pageComments();
+    expect(others).toEqual([]);
+    expect(notifications.flat().map((event) => event.comment.id)).toEqual([comment!.id, comment!.id]);
+  });
+
+  it("shares one reconcile between a repeated start and the follower", async () => {
+    const release = captain.hold("runRead");
+    const associationId = randomUUID();
+    expect((await startRun({ associationId })).status).toBe(202);
+    await vi.waitFor(() => expect(captain.callsTo("GET", /^\/api\/runs\/run-1$/)).toHaveLength(1));
+
+    const repeated = startRun({ associationId });
+    await new Promise((done) => setTimeout(done, 200));
+    expect(captain.callsTo("GET", /^\/api\/runs\/run-1$/)).toHaveLength(1);
+    release();
+
+    expect((await repeated).status).toBe(202);
+    await settled("run-1");
+    expect(captain.callsTo("POST", /^\/api\/launch\/lint$/)).toHaveLength(1);
   });
 
   it("runs the prompt one-shot and records its violations as a prompt-authored checklist comment", async () => {

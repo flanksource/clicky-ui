@@ -1,13 +1,14 @@
-import type { MiddlewareApp } from "./middleware";
-import { isIP } from "node:net";
-import type { Plugin } from "vite";
-import { readJsonBody, sendJson } from "./comments-server";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ErrorLogger, MiddlewareApp } from "./middleware";
 import type { GavelEndpoint } from "./gavel-launch-server";
+import { badRequest, describeError, HttpError, jsonRoute, readJsonBody, sendError, sendJson } from "./http";
+import { gavelFetch, gavelRequest } from "./launch-client";
 import { RepositoryDocuments } from "./repository-documents";
-import type {
-  DocumentRepository,
-  RepositoryFolder,
-} from "../src/documents/types";
+import { DOCUMENTS_ROUTE, GAVEL_ROUTE } from "../src/routes";
+import type { DocumentRepository, RepositoryFolder } from "../src/documents/types";
+
+const repositoryRequest = (endpoint: GavelEndpoint, path: string) =>
+  gavelRequest<DocumentRepository>(endpoint, `/api/workspace/repository?${new URLSearchParams({ path })}`);
 
 export async function authorizeDocumentDirectory({
   dir,
@@ -19,145 +20,80 @@ export async function authorizeDocumentDirectory({
   page: string;
 }): Promise<string> {
   const target = new RepositoryDocuments(dir).document(page);
-  const response = await fetch(
-    new URL(
-      `/api/workspace/repository?${new URLSearchParams({ path: target.repository.root })}`,
-      await endpoint.url(),
-    ),
-  );
-  const repository = (await response.json()) as {
-    root: string;
-    error?: string;
-  };
-  if (!response.ok)
-    throw new Error(
-      repository.error ?? "Document repository is no longer enabled",
-    );
+  const repository = await repositoryRequest(endpoint, target.repository.root);
   if (repository.root !== target.repository.root)
-    throw new Error("Document repository identity changed");
+    throw new HttpError("Document repository identity changed", 409);
   return repository.root;
 }
 
-export function registerRepositoryDocumentsMiddleware({ middlewares, dir, endpoint }: { middlewares: MiddlewareApp; dir: string; endpoint: GavelEndpoint }): void {
-  const store = new RepositoryDocuments(dir);
-  middlewares.use("/__playground/documents", (req, res) => {
-    void (async () => {
-      const url = new URL(req.url ?? "/", "http://playground.local");
-      if (url.pathname === "/repositories" && req.method === "GET")
-        return sendJson(res, 200, store.all());
-      if (url.pathname === "/repositories" && req.method === "POST") {
-        const input = await readJsonBody(req);
-        if (typeof input["path"] !== "string")
-          throw new Error("Repository path is required");
-        const response = await fetch(
-          new URL(
-            `/api/workspace/repository?${new URLSearchParams({ path: input["path"] })}`,
-            await endpoint.url(),
-          ),
-        );
-        const repo = (await response.json()) as DocumentRepository & {
-          error?: string;
-        };
-        if (!response.ok) return sendJson(res, response.status, repo);
-        return sendJson(res, 201, store.add(repo));
-      }
-      if (url.pathname === "/folder" && req.method === "PUT") {
-        const input = await readJsonBody(req);
-        if (typeof input["id"] !== "string")
-          throw new Error("Repository id is required");
-        store.folder(input["id"], input["folder"] as RepositoryFolder);
-        return sendJson(res, 200, store.all());
-      }
-      if (url.pathname === "/target" && req.method === "GET")
-        return sendJson(
-          res,
-          200,
-          store.document(url.searchParams.get("id") ?? ""),
-        );
-      sendJson(res, req.method === "GET" ? 404 : 405, { error: "Unknown document operation" });
-    })().catch((cause: unknown) =>
-      sendJson(res, 400, {
-        error: cause instanceof Error ? cause.message : String(cause),
-      }),
-    );
-  });
-  middlewares.use("/__playground/gavel", (req, res) => {
-    const abort = new AbortController();
-    res.once("close", () => abort.abort());
-    void (async () => {
-      const path = req.url ?? "/";
-      if (!path.startsWith("/api/workspace/"))
-        return sendJson(res, 404, { error: "Unknown Gavel operation" });
-      const url = new URL(path, await endpoint.url());
-      if (!url.pathname.startsWith("/api/workspace/"))
-        return sendJson(res, 404, { error: "Unknown Gavel operation" });
-      const workspaceAccess = /^\/api\/workspace\/access(?:\/|$)/.test(url.pathname);
-      if (workspaceAccess) {
-        const peer = req.socket.remoteAddress;
-        const localPeer = peer === "127.0.0.1" || peer === "::1" || peer === "::ffff:127.0.0.1";
-        const host = new URL(`http://${req.headers.host}`).hostname;
-        if (!localPeer || !(host === "localhost" || host === "[::1]" || isIP(host) && host === "127.0.0.1") || req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return sendJson(res, 403, { error: "Workspace access management requires a local same-origin browser" });
-      }
-      const method = req.method ?? "GET";
-      const headers: Record<string, string> = {};
-      if (workspaceAccess && req.headers.origin) headers.Origin = url.origin;
-      if (typeof req.headers["idempotency-key"] === "string")
-        headers["Idempotency-Key"] = req.headers["idempotency-key"];
-      const body = ["POST", "PUT"].includes(method)
-        ? JSON.stringify(await readJsonBody(req))
-        : undefined;
-      if (body) headers["Content-Type"] = "application/json";
-      const response = await fetch(url, {
-        method,
-        headers,
-        signal: abort.signal,
-        ...(body ? { body } : {}),
-      });
-      res.statusCode = response.status;
-      for (const key of [
-        "content-type",
-        "cache-control",
-        "content-security-policy",
-        "x-content-type-options",
-      ]) {
-        const value = response.headers.get(key);
-        if (value) res.setHeader(key, value);
-      }
-      if (!response.body) {
-        res.end();
-        return;
-      }
-      res.flushHeaders();
-      const reader = response.body.getReader();
-      while (!abort.signal.aborted) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        res.write(chunk.value);
-      }
-      res.end();
-    })().catch((cause: unknown) => {
-      if (abort.signal.aborted) return;
-      const error = cause instanceof Error ? cause.message : String(cause);
-      if (res.headersSent) res.destroy(new Error(error));
-      else sendJson(res, 502, { error });
-    });
-  });
+async function documents(store: RepositoryDocuments, endpoint: GavelEndpoint, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const url = new URL(req.url ?? "/", "http://playground.local");
+  if (url.pathname === "/repositories" && req.method === "GET") return sendJson(res, 200, store.all());
+  if (url.pathname === "/repositories" && req.method === "POST") {
+    const input = await readJsonBody(req);
+    if (typeof input["path"] !== "string") throw badRequest("Repository path is required");
+    return sendJson(res, 201, store.add(await repositoryRequest(endpoint, input["path"])));
+  }
+  if (url.pathname === "/folder" && req.method === "PUT") {
+    const input = await readJsonBody(req);
+    if (typeof input["id"] !== "string") throw badRequest("Repository id is required");
+    store.folder(input["id"], input["folder"] as RepositoryFolder);
+    return sendJson(res, 200, store.all());
+  }
+  if (url.pathname === "/target" && req.method === "GET")
+    return sendJson(res, 200, store.document(url.searchParams.get("id") ?? ""));
+  throw new HttpError("Unknown document operation", req.method === "GET" ? 404 : 405);
 }
 
-export function playgroundRepositoryDocuments({
-  dir,
-  endpoint,
-}: {
-  dir: string;
-  endpoint: GavelEndpoint;
-}): Plugin {
-  return {
-    name: "playground-repository-documents",
-    configureServer: (server) => {
-      registerRepositoryDocumentsMiddleware({ middlewares: server.middlewares, dir, endpoint });
-    },
-    configurePreviewServer: (server) => {
-      registerRepositoryDocumentsMiddleware({ middlewares: server.middlewares, dir, endpoint });
-    },
-  };
+/**
+ * Passes `/api/workspace/*` through to Gavel as it answers, event streams
+ * included. Who may manage workspace access is decided by the request guard.
+ */
+async function proxy(endpoint: GavelEndpoint, req: IncomingMessage, res: ServerResponse, signal: AbortSignal): Promise<void> {
+  const path = req.url ?? "/";
+  const unknown = () => new HttpError("Unknown Gavel operation", 404);
+  if (!path.startsWith("/api/workspace/")) throw unknown();
+  const url = new URL(path, await endpoint.url());
+  if (!url.pathname.startsWith("/api/workspace/")) throw unknown();
+  const method = req.method ?? "GET";
+  const headers: Record<string, string> = {};
+  // Gavel accepts access changes only from its own origin.
+  if (/^\/api\/workspace\/access(?:\/|$)/.test(url.pathname) && req.headers.origin) headers.Origin = url.origin;
+  if (typeof req.headers["idempotency-key"] === "string") headers["Idempotency-Key"] = req.headers["idempotency-key"];
+  const body = ["POST", "PUT"].includes(method) ? JSON.stringify(await readJsonBody(req)) : undefined;
+  if (body) headers["Content-Type"] = "application/json";
+  // A redirect is never followed: it could leave the paths checked above.
+  const response = await gavelFetch(endpoint, url.pathname + url.search, { method, headers, signal, redirect: "manual", ...(body ? { body } : {}) });
+  res.statusCode = response.status;
+  for (const key of ["content-type", "cache-control", "content-security-policy", "x-content-type-options"]) {
+    const value = response.headers.get(key);
+    if (value) res.setHeader(key, value);
+  }
+  if (!response.body) {
+    res.end();
+    return;
+  }
+  res.flushHeaders();
+  const reader = response.body.getReader();
+  while (!signal.aborted) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    res.write(chunk.value);
+  }
+  res.end();
+}
+
+export function registerRepositoryDocumentsMiddleware({ middlewares, logger, dir, endpoint }: { middlewares: MiddlewareApp; logger: ErrorLogger; dir: string; endpoint: GavelEndpoint }): void {
+  const store = new RepositoryDocuments(dir);
+  middlewares.use(DOCUMENTS_ROUTE, jsonRoute(logger, "playground-documents", (req, res) => documents(store, endpoint, req, res)));
+  middlewares.use(GAVEL_ROUTE, (req, res) => {
+    const abort = new AbortController();
+    res.once("close", () => abort.abort());
+    proxy(endpoint, req, res, abort.signal).catch((cause: unknown) => {
+      // The browser leaving an event stream is not a failure.
+      if (abort.signal.aborted) return;
+      if (res.headersSent) res.destroy(new Error(describeError(cause)));
+      else sendError(logger, res, cause, "playground-gavel");
+    });
+  });
 }

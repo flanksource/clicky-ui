@@ -1,12 +1,15 @@
+import { describeError, HttpError } from "./http";
+
 /** Captain cannot be reached at all: nothing answered at `baseURL`. */
-export class CaptainUnreachableError extends Error {
+export class CaptainUnreachableError extends HttpError {
   constructor(
     readonly baseURL: string,
     cause: unknown,
   ) {
-    super(
-      `Captain is unreachable at ${baseURL}: ${cause instanceof Error ? cause.message : String(cause)}`,
-    );
+    super(`Captain is unreachable at ${baseURL}: ${describeError(cause)}`, 502);
+  }
+  override get diagnosticFields() {
+    return { hint: `Start Captain at ${this.baseURL}, then try again.` };
   }
 }
 
@@ -14,13 +17,32 @@ export class CaptainUnreachableError extends Error {
 export type CaptainErrorDetail = { request: string; exitCode?: number; command?: string };
 
 /** Captain answered with a non-2xx status; `message` is Captain's own error text when its body carries one. */
-export class CaptainHttpError extends Error {
+export class CaptainHttpError extends HttpError {
   constructor(
-    readonly status: number,
+    status: number,
     message: string,
     readonly detail?: CaptainErrorDetail,
   ) {
-    super(message);
+    super(message, status);
+  }
+  /** A missing resource stays a 404; every other refusal is an upstream failure. */
+  override get responseStatus(): number {
+    return this.status === 404 ? 404 : 502;
+  }
+  override get diagnosticFields() {
+    const { detail } = this;
+    if (!detail) return {};
+    const hint =
+      this.status === 404 && detail.request.startsWith("GET /api/v1/prompt")
+        ? "Captain no longer has this prompt; reload the prompt list."
+        : detail.request === "POST /api/v1/prompt/run"
+          ? "Captain refused the run. Check the prompt's arguments and runtime, then try again."
+          : undefined;
+    return {
+      ...(hint ? { hint } : {}),
+      context: { Captain: detail.request, Status: this.status, ...(detail.exitCode !== undefined ? { "Exit code": detail.exitCode } : {}) },
+      ...(detail.command ? { details: [{ label: "Captain command", value: detail.command }] } : {}),
+    };
   }
 }
 

@@ -14,6 +14,7 @@ import { PLAYGROUND_COMMENT_CONFIG, type PageComment } from "./useComments";
 import { dashboardFilters } from "./dashboard-filters";
 import { filterDashboardComments } from "./dashboard-model";
 import { CommentDashboardCopy } from "./CommentDashboardCopy";
+import { PlaygroundBanner } from "../PlaygroundShellParts";
 import { buildReplyMap } from "@flanksource/clicky-ui/comments";
 
 function titleFor(slug: string) {
@@ -37,6 +38,8 @@ export function CommentDashboard({
   const roots = comments.filter((comment) => !comment.parentId);
   const data = filterDashboardComments(comments, state);
   const replies = buildReplyMap(comments);
+  // DataTable replaces its rows with an error, so with rows to keep it is shown above them.
+  const failure = error ?? catalog.error;
   const columns: DataTableColumn<PageComment>[] = [
     {
       key: "body",
@@ -122,6 +125,7 @@ export function CommentDashboard({
           </Button>
         </div>
       </header>
+      {comments.length > 0 && failure && <PlaygroundBanner tone="danger">{failure}</PlaygroundBanner>}
       <DataTable
         className="min-h-0 flex-1"
         data={data}
@@ -135,8 +139,8 @@ export function CommentDashboard({
             replies={replies.get(comment.id) ?? []}
           />
         )}
-        loading={loading}
-        error={error ?? catalog.error}
+        loading={loading && comments.length === 0}
+        error={comments.length === 0 ? failure : null}
         emptyMessage="No comments match these filters."
         showGlobalFilter
         manualFilter

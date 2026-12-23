@@ -1,6 +1,5 @@
 import type { MiddlewareApp, ErrorLogger } from "./middleware";
-import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Plugin } from "vite";
+import type { IncomingMessage } from "node:http";
 import type {
   ResolvedRuntimeProfile,
   RuntimeProfileResolveRequest,
@@ -12,15 +11,14 @@ import {
   loadRuntimeProfilePermissionCatalog,
   loadRuntimeProfileRuntimeCatalog,
 } from "./runtime-profiles-catalog";
-
-export const RUNTIME_PROFILES_ROUTE = "/__playground/runtime-profiles/resolve";
-export const RUNTIME_PRESETS_ROUTE = "/__playground/runtime-profiles/presets/resolve";
-export const RUNTIME_PROFILES_RUNTIMES_ROUTE =
-  "/__playground/runtime-profiles/runtimes";
-export const RUNTIME_PROFILES_PERMISSIONS_ROUTE =
-  "/__playground/runtime-profiles/permissions";
-export const RUNTIME_PROFILES_MODELS_ROUTE =
-  "/__playground/runtime-profiles/models";
+import { badRequest, describeError, HttpError, isRecord, jsonRoute, readJsonBody, sendJson } from "./http";
+import {
+  RUNTIME_PRESETS_ROUTE,
+  RUNTIME_PROFILES_MODELS_ROUTE,
+  RUNTIME_PROFILES_PERMISSIONS_ROUTE,
+  RUNTIME_PROFILES_ROUTE,
+  RUNTIME_PROFILES_RUNTIMES_ROUTE,
+} from "../src/routes";
 
 export async function resolveRuntimeSelectionFromCaptain(
   resolveURL: string,
@@ -33,10 +31,11 @@ export async function resolveRuntimeSelectionFromCaptain(
   });
   const raw = await response.text();
   if (!response.ok) {
-    throw new CaptainResolutionError(
-      response.status,
+    throw new HttpError(
       raw.trim() ||
         `Captain runtime profile request failed with ${response.status} ${response.statusText}`,
+      // A crash in Captain is an upstream failure; what it refuses keeps its status.
+      response.status === 500 ? 502 : response.status,
     );
   }
   let parsed: unknown;
@@ -44,7 +43,7 @@ export async function resolveRuntimeSelectionFromCaptain(
     parsed = JSON.parse(raw) as unknown;
   } catch (cause) {
     throw new Error(
-      `Captain runtime profile response is not valid JSON: ${cause instanceof Error ? cause.message : String(cause)}`,
+      `Captain runtime profile response is not valid JSON: ${describeError(cause)}`,
     );
   }
   return normalizeResolution(parsed);
@@ -70,6 +69,22 @@ function normalizeResolution(value: unknown): ResolvedRuntimeProfile {
   return { ...value, tools } as ResolvedRuntimeProfile;
 }
 
+/** Anything that fails past the request's own checks is Captain's answer or its absence. */
+function fromCaptain<T>(load: Promise<T>, failure = ""): Promise<T> {
+  return load.catch((cause: unknown) => {
+    if (cause instanceof HttpError) throw cause;
+    throw new HttpError(`${failure}${describeError(cause)}`, 502);
+  });
+}
+
+function permissionTarget(request: IncomingMessage) {
+  const query = new URL(request.url ?? "/", "http://playground").searchParams;
+  const provider = query.get("provider")?.trim();
+  const mode = query.get("mode")?.trim();
+  if (!provider || !mode) throw badRequest("permission catalog requires provider and mode");
+  return { provider, mode };
+}
+
 export function registerRuntimeProfilesMiddleware({ middlewares, logger, whoamiURL, permissionsURL, resolveURL, presetsResolveURL }: {
   middlewares: MiddlewareApp;
   logger: ErrorLogger;
@@ -79,202 +94,28 @@ export function registerRuntimeProfilesMiddleware({ middlewares, logger, whoamiU
   resolveURL: string;
   presetsResolveURL: string;
 }): void {
-  let runtimesPromise:
-    | ReturnType<typeof loadRuntimeProfileRuntimeCatalog>
-    | undefined;
+  let runtimesPromise: ReturnType<typeof loadRuntimeProfileRuntimeCatalog> | undefined;
   const loadRuntimes = () => {
-    runtimesPromise ??= loadRuntimeProfileRuntimeCatalog(whoamiURL).catch(
-      (cause) => {
-        runtimesPromise = undefined;
-        throw cause;
-      },
-    );
+    runtimesPromise ??= loadRuntimeProfileRuntimeCatalog(whoamiURL).catch((cause: unknown) => {
+      runtimesPromise = undefined;
+      throw cause;
+    });
     return runtimesPromise;
   };
-  middlewares.use(
-    RUNTIME_PROFILES_RUNTIMES_ROUTE,
-    (request, response) => {
-      void (async () => {
-        try {
-          if (request.method !== "GET") {
-            sendJson(response, 405, {
-              error: `GET ${RUNTIME_PROFILES_RUNTIMES_ROUTE} is required`,
-            });
-            return;
-          }
-          sendJson(response, 200, await loadRuntimes());
-        } catch (error) {
-          const detail = errorMessage(error);
-          const message = `Unable to load Captain runtimes from ${whoamiURL}: ${detail}`;
-          logger.error(`[runtime-profiles] ${message}`);
-          sendJson(response, 502, { error: message });
-        }
-      })();
-    },
-  );
-  middlewares.use(RUNTIME_PROFILES_MODELS_ROUTE, (request, response) => {
-    void (async () => {
-      try {
-        if (request.method !== "GET") {
-          sendJson(response, 405, {
-            error: `GET ${RUNTIME_PROFILES_MODELS_ROUTE} is required`,
-          });
-          return;
-        }
-        sendJson(response, 200, await loadRuntimeProfileModelCatalog(whoamiURL));
-      } catch (error) {
-        const message = `Unable to load Captain models from ${whoamiURL}: ${errorMessage(error)}`;
-        logger.error(`[runtime-profiles] ${message}`);
-        sendJson(response, 502, { error: message });
-      }
-    })();
-  });
-  middlewares.use(
-    RUNTIME_PROFILES_PERMISSIONS_ROUTE,
-    (request, response) => {
-      void (async () => {
-        try {
-          if (request.method !== "GET") {
-            sendJson(response, 405, {
-              error: `GET ${RUNTIME_PROFILES_PERMISSIONS_ROUTE} is required`,
-            });
-            return;
-          }
-          sendJson(
-            response,
-            200,
-            await loadRuntimeProfilePermissionCatalog(
-              permissionsURL,
-              permissionTarget(request),
-            ),
-          );
-        } catch (error) {
-          const message = errorMessage(error);
-          logger.error(`[runtime-profiles] ${message}`);
-          sendJson(
-            response,
-            error instanceof RuntimeProfileRequestError ? 400 : 502,
-            { error: message },
-          );
-        }
-      })();
-    },
-  );
-  for (const [route, upstream] of [[RUNTIME_PROFILES_ROUTE, resolveURL], [RUNTIME_PRESETS_ROUTE, presetsResolveURL]] as const) {
-    middlewares.use(route, (request, response) => {
-      void (async () => {
-        try {
-          if (request.method !== "POST") {
-            sendJson(response, 405, {
-              error: `POST ${route} is required`,
-            });
-            return;
-          }
-          sendJson(
-            response,
-            200,
-            await resolveRuntimeSelectionFromCaptain(
-              upstream,
-              await readJsonBody(request),
-            ),
-          );
-        } catch (error) {
-          const message = errorMessage(error);
-          logger.error(`[runtime-profiles] ${message}`);
-          sendJson(
-            response,
-            error instanceof CaptainResolutionError
-              ? error.status
-              : error instanceof RuntimeProfileRequestError
-                ? 400
-                : 502,
-            { error: message },
-          );
-        }
-      })();
+  const route = (path: string, method: "GET" | "POST", answer: (request: IncomingMessage) => Promise<unknown>) =>
+    middlewares.use(path, jsonRoute(logger, "runtime-profiles", async (request, response) => {
+      if (request.method !== method) throw new HttpError(`${method} ${path} is required`, 405);
+      sendJson(response, 200, await answer(request));
+    }));
+
+  route(RUNTIME_PROFILES_RUNTIMES_ROUTE, "GET", () => fromCaptain(loadRuntimes(), `Unable to load Captain runtimes from ${whoamiURL}: `));
+  route(RUNTIME_PROFILES_MODELS_ROUTE, "GET", () => fromCaptain(loadRuntimeProfileModelCatalog(whoamiURL), `Unable to load Captain models from ${whoamiURL}: `));
+  route(RUNTIME_PROFILES_PERMISSIONS_ROUTE, "GET", async (request) =>
+    fromCaptain(loadRuntimeProfilePermissionCatalog(permissionsURL, permissionTarget(request))));
+  for (const [path, upstream] of [[RUNTIME_PROFILES_ROUTE, resolveURL], [RUNTIME_PRESETS_ROUTE, presetsResolveURL]] as const) {
+    route(path, "POST", async (request) => {
+      const body = await readJsonBody(request);
+      return fromCaptain(resolveRuntimeSelectionFromCaptain(upstream, body as RuntimeProfileResolveRequest | RuntimePresetResolveRequest));
     });
   }
 }
-
-export function playgroundRuntimeProfiles({
-  whoamiURL,
-  permissionsURL,
-  resolveURL,
-  presetsResolveURL,
-}: {
-  whoamiURL: string;
-  permissionsURL: string;
-  resolveURL: string;
-  presetsResolveURL: string;
-}): Plugin {
-  return {
-    name: "playground-runtime-profiles",
-    apply: "serve",
-    configureServer(server) {
-      registerRuntimeProfilesMiddleware({ middlewares: server.middlewares, logger: server.config.logger, whoamiURL, permissionsURL, resolveURL, presetsResolveURL });
-    },
-  };
-}
-
-function permissionTarget(request: IncomingMessage) {
-  const query = new URL(request.url ?? "/", "http://playground").searchParams;
-  const provider = query.get("provider")?.trim();
-  const mode = query.get("mode")?.trim();
-  if (!provider || !mode) {
-    throw new RuntimeProfileRequestError(
-      "permission catalog requires provider and mode",
-    );
-  }
-  return { provider, mode };
-}
-
-async function readJsonBody(
-  request: IncomingMessage,
-): Promise<RuntimeProfileResolveRequest | RuntimePresetResolveRequest> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(chunk as Buffer);
-  const raw = Buffer.concat(chunks).toString("utf8");
-  if (!raw) throw new RuntimeProfileRequestError("request body is required");
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw) as unknown;
-  } catch (cause) {
-    throw new RuntimeProfileRequestError(
-      `request body is not valid JSON: ${errorMessage(cause)}`,
-    );
-  }
-  if (!isRecord(parsed)) {
-    throw new RuntimeProfileRequestError("request body must be a JSON object");
-  }
-  return parsed as RuntimeProfileResolveRequest | RuntimePresetResolveRequest;
-}
-
-function sendJson(
-  response: ServerResponse,
-  status: number,
-  payload: unknown,
-): void {
-  response.statusCode = status;
-  response.setHeader("Content-Type", "application/json; charset=utf-8");
-  response.setHeader("Cache-Control", "no-store");
-  response.end(JSON.stringify(payload));
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-class CaptainResolutionError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-class RuntimeProfileRequestError extends Error {}

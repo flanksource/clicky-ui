@@ -5,12 +5,14 @@ import { createPackageHandler } from "@flanksource/page-runtime/dev";
 import type { RuntimeProfile } from "@flanksource/page-runtime/schema";
 import { productionMiddleware } from "./production-middleware";
 import { productionConfig } from "./production-config";
-import { registerProductionApi } from "./production-api";
+import { registerApi } from "./api";
+import { lanWritesAllowed, requestGuard } from "./request-guard";
+import { registerVocabulariesMiddleware } from "./vocabularies-server";
+import { DIST_ROUTE } from "../src/routes";
 import { productionAssets } from "./production-assets";
 import { productionBrowserRoutes } from "./production-browser-routes";
 import { productionChanges } from "./production-changes";
 import { productionProxy } from "./production-proxy";
-import { oipaConditionsFiles } from "./oipa-conditions-files";
 import { readDependencyDefaults, registerDependencyDefaults } from "./runtime-dependencies-defaults";
 
 export async function startProductionServer(options: { root: string; port: number; host: string; outDir?: string }) {
@@ -21,16 +23,20 @@ export async function startProductionServer(options: { root: string; port: numbe
   const packages = [resolve(root, "../../packages/ui"), await realpath(resolve(root, "../../../facet"))];
   const packageHandler = await createPackageHandler({ packages, stateDir: resolve(root, ".tmp/package-origin"), upstreamRegistry: "https://registry.npmjs.org", upstreamOrigin: "https://unpkg.com" });
   const app = productionMiddleware();
-  let invalidateMetadata = () => {};
+  let changedFile = (_file: string) => {};
+  const logger = { error: (message: string) => process.stderr.write(message + "\n") };
   const watchedDirectories = [...new Set([resolve(root, "docs"), ...config.sourceRoots.map(source => source.directory)])];
-  const changes = productionChanges({ roots: watchedDirectories, changed: () => invalidateMetadata(), packages: packageHandler });
+  const changes = productionChanges({ roots: watchedDirectories, changed: (file) => changedFile(file), packages: packageHandler });
+  app.middlewares.use(requestGuard({ allowLanWrites: lanWritesAllowed(config.env.PLAYGROUND_ALLOW_LAN_WRITES) }));
   app.middlewares.use(changes.middleware);
-  registerDependencyDefaults({ middlewares: app.middlewares, root });
+  registerDependencyDefaults({ middlewares: app.middlewares, logger, root });
   app.middlewares.use(productionBrowserRoutes({ root, sourceRoots: config.sourceRoots }));
-  app.middlewares.use(oipaConditionsFiles({ dir: config.env.PLAYGROUND_OIPA_PRODUCTS_DIR }));
   app.middlewares.use(productionProxy({ prefix: "/oipa-api", target: config.env.PLAYGROUND_OIPA_URL ?? "http://localhost:8020" }));
-  const api = registerProductionApi({ ...app, ...config, root, script: await readFile(resolve(outDir, "bookmarklet.js"), "utf8"), events: { created: changes.changed, changed: changes.changed, deleted: changes.changed, folderCreated: changes.changed, folderDeleted: changes.changed } });
-  invalidateMetadata = api.changed;
+  const script = await readFile(resolve(outDir, "bookmarklet.js"), "utf8");
+  const events = { created: changes.changed, changed: changes.changed, deleted: changes.changed, folderCreated: changes.changed, folderDeleted: changes.changed };
+  const vocabularies = () => registerVocabulariesMiddleware({ middlewares: app.middlewares, logger, dir: resolve(root, ".playground"), pagesDir: resolve(root, "src/pages"), roots: config.vocabularyRoots, sourceRoots: config.sourceRoots });
+  const api = registerApi({ middlewares: app.middlewares, logger, root, env: config.env, events, vocabularies, served: [DIST_ROUTE], metadataRoots: config.sourceRoots.map((source) => source.directory), bookmarklet: { script: () => script } });
+  changedFile = api.changed;
   let origin = "";
   app.middlewares.use((request, response, next) => {
     const url = new URL(request.url ?? "/", origin);

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { AppShellNavDrag } from "@flanksource/clicky-ui";
 
-import { applyPageDeleted, applyPageMoved } from "../registry";
+import { applyPageDeleted, applyPageMoved, findPage } from "../registry";
 import { PageApiError, movePage } from "./page-api";
 import { plannedPageMove } from "./page-management-model";
 
@@ -67,7 +67,7 @@ export function usePageMoveDrag({
     () => ({
       // Folders are not draggable: moving one is a multi-file move the sources
       // endpoint does not offer, and half-doing it would strand pages.
-      canDrag: (source) => !disabled && source.kind === "item",
+      canDrag: (source) => !disabled && source.kind === "item" && findPage(source.key)?.kind !== "markdown",
       canDrop: (source, target) => plannedPageMove(source.key, target) !== null,
       onDrop,
     }),

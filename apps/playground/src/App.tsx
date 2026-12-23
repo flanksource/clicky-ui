@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import {
   CommentProvider,
   DensityProvider,
@@ -16,17 +16,13 @@ import { CommentVisibilityMenu } from "./comments/CommentVisibilityMenu";
 import { PlaygroundShell } from "./PlaygroundShell";
 import { ArtifactSearch } from "./navigation/ArtifactSearch";
 import { VocabularyReference } from "./vocabularies/VocabularyReference";
-import { FormExtensionsDemo } from "./form-extensions/FormExtensionsDemo";
-import { OipaConditionsPage } from "./oipa-conditions/OipaConditionsPage";
 import { useVocabulary } from "./vocabularies/context";
 import { ExternalWorkspace } from "./bookmarklet/ExternalWorkspace";
 import { allowDocumentNavigation } from "./documents/navigation-guard";
 import { editState } from "./visual-edit/edit-state";
 import {
-  fallbackPageSlug,
   findPage,
   getMetaVersion,
-  pages,
   subscribeMeta,
 } from "./registry";
 import {
@@ -34,6 +30,8 @@ import {
   parsePlaygroundRoute,
   type PlaygroundRoute,
 } from "./route";
+
+const FormExtensionsDemo = lazy(async () => ({ default: (await import("./form-extensions/FormExtensionsDemo")).FormExtensionsDemo }));
 
 export function App() {
   const { vocabulary } = useVocabulary();
@@ -44,16 +42,14 @@ export function App() {
       const allowed = editState.confirm();
       return typeof allowed === "boolean" ? allowed && allowDocumentNavigation(next.page) : allowed.then(value => value && allowDocumentNavigation(next.page));
     },
+    // A page this tab has no module for keeps its name, and the shell says so.
     parse: (_pathname, search) => {
-      const parsed = parsePlaygroundRoute(
-        search,
-        "",
-      );
+      const parsed = parsePlaygroundRoute(search, "");
       return {
         ...parsed,
         page: parsed.page === "" || parsed.page.startsWith("external:")
           ? parsed.page
-          : (findPage(parsed.page)?.slug ?? fallbackPageSlug(pages()) ?? ""),
+          : (findPage(parsed.page)?.slug ?? parsed.page),
       };
     },
     build: buildPlaygroundRoute,
@@ -97,7 +93,7 @@ export function App() {
 
   return (
     <ThemeProvider>
-      {new URLSearchParams(window.location.search).has("vocabulary") ? <VocabularyReference id={new URLSearchParams(window.location.search).get("vocabulary")!} /> : new URLSearchParams(window.location.search).has("form-extensions") ? <FormExtensionsDemo /> : new URLSearchParams(window.location.search).has("oipa-conditions") ? <OipaConditionsPage /> : <>
+      {new URLSearchParams(window.location.search).has("vocabulary") ? <VocabularyReference id={new URLSearchParams(window.location.search).get("vocabulary")!} /> : new URLSearchParams(window.location.search).has("form-extensions") ? <Suspense fallback={<p>Loading form extensions…</p>}><FormExtensionsDemo /></Suspense> : <>
       <DensityProvider>
         <RouterProvider adapter={router}>
           <ArtifactSearch onNavigate={slug => navigateRoute(standardRoute(slug, "preview"))} />
@@ -135,6 +131,7 @@ export function App() {
             ) : (
               <PlaygroundShell
                 active={active}
+                page={route.page}
                 allComments={comments.allComments}
                 contentRef={contentRef}
                 commentsError={comments.error}

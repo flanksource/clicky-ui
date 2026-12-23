@@ -4,21 +4,14 @@ import {
   type StoredAuthor,
   type StoredComment,
 } from "./comments-store";
+import { HttpError } from "./http";
 import { LaunchHttpError } from "./launch-client";
 
-export class CommentHttpError extends Error {
-  constructor(
-    message: string,
-    readonly statusCode: number,
-  ) {
-    super(message);
-  }
-}
 async function root(dir: string, id: string) {
   const found = await findComment(dir, id);
   if (!found) throw new LaunchHttpError(404, `comment "${id}" not found`);
   if (found.comment.parentId)
-    throw new CommentHttpError(
+    throw new HttpError(
       "Only a thread root can change lifecycle stage",
       409,
     );
@@ -26,7 +19,7 @@ async function root(dir: string, id: string) {
 }
 export function requireHuman(actor: StoredAuthor) {
   if (actor.kind !== "user")
-    throw new CommentHttpError(
+    throw new HttpError(
       "Only a human can close, reopen or assign comments",
       403,
     );
@@ -38,7 +31,7 @@ function sameAuthor(left: StoredAuthor, right: StoredAuthor) {
 }
 function requireActive(comment: StoredComment) {
   if (comment.status !== "open" && comment.status !== "in_progress")
-    throw new CommentHttpError(
+    throw new HttpError(
       `Comment status ${comment.status} is not active`,
       409,
     );
@@ -141,7 +134,7 @@ export async function reopenComment(
   const comment = await root(dir, id);
   if (comment.status === "open" || comment.status === "in_progress") {
     if (reply)
-      throw new CommentHttpError(
+      throw new HttpError(
         "An active comment cannot be reopened with feedback",
         409,
       );

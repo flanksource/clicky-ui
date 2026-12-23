@@ -8,9 +8,15 @@ import {
   applyPageCreated,
   applyPageMoved,
   findPage,
+  type PageEntry,
 } from "../registry";
 import { PageApiError, movePage } from "./page-api";
 import { usePageMoveDrag } from "./usePageMoveDrag";
+
+vi.mock("../registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../registry")>();
+  return { ...actual, findPage: vi.fn(actual.findPage) };
+});
 
 vi.mock("./page-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./page-api")>()),
@@ -96,6 +102,14 @@ describe("dragging a page onto a folder", () => {
 
     expect(findPage(DEFAULT_PAGE_SLUG)).toBeDefined();
     expect(view.result.current.error).toBe("destination already exists");
+  });
+
+  it("refuses to pick up a markdown page, which the move endpoint cannot move", () => {
+    applyPageCreated(DEFAULT_PAGE_SLUG);
+    const { result } = setup();
+    expect(result.current.drag.canDrag?.(page)).toBe(true);
+    vi.mocked(findPage).mockReturnValueOnce({ kind: "markdown" } as PageEntry);
+    expect(result.current.drag.canDrag?.(page)).toBe(false);
   });
 
   it("refuses to pick up a row while filesystem actions are unavailable", () => {

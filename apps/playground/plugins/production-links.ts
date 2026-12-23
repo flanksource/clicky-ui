@@ -1,3 +1,4 @@
+import { PAGE_LINKS_ROUTE } from "../src/routes";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { relative, resolve } from "node:path";
@@ -25,7 +26,7 @@ export function sourceLocation(options: { root: string; sourceRoots: readonly So
 export function sourceLink(location: Location): LibraryLink {
   const library = `@playground/${location.id}`;
   const path = location.sourceRoot ? location.path! : `source/${location.path ?? "entry.tsx"}`;
-  return { id: location.id, source: { kind: "server", url: `/__playground/page-links/${location.id}/` }, build: {
+  return { id: location.id, source: { kind: "server", url: `${PAGE_LINKS_ROUTE}${location.id}/` }, build: {
     link: 2, library, version: "0.0.0", fragment: { fragment: 1, name: library, imports: {}, scopes: {}, remaps: {}, integrity: {}, aliases: {}, inherits: [] },
     entries: { [library]: path }, barrels: { modules: [], barrels: {} }, defines: {}, generated: {},
     pageSources: [{ root: location.sourceRoot ?? "source", prefix: location.prefix, editable: location.editable }],

@@ -4,41 +4,35 @@ import { containingFolder, directoryCacheKey, revealPaths, type NavigationTarget
 import type { DirectoryEntry, DocumentRepository, RepositoryFolder } from "../../src/documents/types";
 import type { NavigationEntry } from "../../src/navigation/types";
 import { directoryActivity, type ActivityIndex, type RepositoryActivity } from "./activity";
+import { coalesce, type DocumentSearch } from "./document-search";
 import { documentKey, NavigationRequestError, repositoryKey } from "./keys";
 import { emptyActivity, matchesActivity, sortRanked, type Ranked, type ViewOptions } from "./tree";
 
-export const SEARCH_CONCURRENCY = 8;
 const MARKDOWN = /\.(md|mdx|markdown)$/i;
 
 export type DirectoryListing = (input: { repository: DocumentRepository; folder: RepositoryFolder; path: string; includeIgnored: boolean }) => Promise<DirectoryEntry[]>;
 
 /**
  * Gavel `workspace/entries` for one directory, exactly as the client's
- * `directoryEntries` asks for it, cached per `directoryCacheKey` for a short
- * time so a search keystroke or a burst of expands walks Gavel once.
+ * `directoryEntries` asks for it. Concurrent asks share one request.
  */
-export function directoryLister({ endpoint, ttlMs, now = Date.now }: { endpoint: GavelEndpoint; ttlMs: number; now?: () => number }): DirectoryListing {
-  const cache = new Map<string, { at: number; entries: Promise<DirectoryEntry[]> }>();
-  return ({ repository, folder, path, includeIgnored }) => {
-    const key = `${directoryCacheKey({ repositoryId: repository.id, path, folder })}\0${includeIgnored}`;
-    const hit = cache.get(key);
-    if (hit && now() - hit.at < ttlMs) return hit.entries;
-    const entries = workspaceJson<DirectoryEntry[]>({
-      endpoint,
-      path: "entries",
-      body: { root: repository.root, path, overrides: folder.overrides, overrideDirectory: folder.path, includeIgnored },
-    }).then((value) => {
+export function directoryLister({ endpoint }: { endpoint: GavelEndpoint }): DirectoryListing {
+  const listing = coalesce<DirectoryEntry[]>();
+  return ({ repository, folder, path, includeIgnored }) =>
+    listing(`${directoryCacheKey({ repositoryId: repository.id, path, folder })}\0${includeIgnored}`, async () => {
+      const value = await workspaceJson<DirectoryEntry[]>({
+        endpoint,
+        path: "entries",
+        body: { root: repository.root, path, overrides: folder.overrides, overrideDirectory: folder.path, includeIgnored },
+      });
       if (!Array.isArray(value)) throw new Error(`Gavel returned an invalid directory listing for ${repository.root}/${path}`);
       return value;
     });
-    cache.set(key, { at: now(), entries });
-    entries.catch(() => cache.delete(key));
-    return entries;
-  };
 }
 
 export type RepositoryContext = {
   list: DirectoryListing;
+  search: DocumentSearch;
   options: ViewOptions;
   activity: ActivityIndex;
   records: readonly RepositoryActivity[];
@@ -144,42 +138,29 @@ export async function repositoryRoots(ctx: RepositoryContext, repositories: read
   return roots;
 }
 
-/** Breadth-first directory listings from `start`, visible entries only, a few directories at a time. */
-async function walk(ctx: RepositoryContext, repository: DocumentRepository, folder: RepositoryFolder, start: string): Promise<Map<string, DirectoryEntry[]>> {
-  const listings = new Map<string, DirectoryEntry[]>();
-  for (let level = [start]; level.length; ) {
-    const next: string[] = [];
-    for (let index = 0; index < level.length; index += SEARCH_CONCURRENCY) {
-      const batch = level.slice(index, index + SEARCH_CONCURRENCY);
-      const results = await Promise.all(batch.map((path) => ctx.list({ repository, folder, path, includeIgnored: false })));
-      batch.forEach((path, position) => {
-        const visible = results[position]!.filter((entry) => entry.visible);
-        listings.set(path, visible);
-        next.push(...visible.filter((entry) => entry.directory).map((entry) => entry.path));
-      });
-    }
-    level = next;
-  }
-  return listings;
-}
-
 /**
- * The part of `start`'s subtree that holds a document whose name or path
- * matches `needle`: every directory on the way is open with its children
- * inlined. Undefined when nothing below matches.
+ * The tree of `files` under `start`: every directory on the way to one is open
+ * with its children inlined. Undefined when the sidebar filters leave nothing.
  */
-async function searchDirectory(ctx: RepositoryContext, repository: DocumentRepository, folder: RepositoryFolder, start: string, needle: string): Promise<Ranked | undefined> {
-  const listings = await walk(ctx, repository, folder, start);
-  const build = (path: string): Ranked | undefined => {
-    const ranked: Ranked[] = [];
-    for (const entry of listings.get(path) ?? []) {
-      const hit = entry.directory
-        ? build(entry.path)
-        : MARKDOWN.test(entry.path) && [entry.name, entry.path].some((value) => value.toLowerCase().includes(needle))
-          ? documentEntry(ctx, repository, folder, entry)
-          : undefined;
-      if (hit) ranked.push(hit);
+function matchedTree(ctx: RepositoryContext, repository: DocumentRepository, folder: RepositoryFolder, start: string, files: readonly DirectoryEntry[]): Ranked | undefined {
+  const prefix = start === "." ? "" : `${start}/`;
+  const directories = new Map<string, Set<string>>();
+  const documents = new Map<string, DirectoryEntry[]>();
+  for (const file of files) {
+    if (!file.path.startsWith(prefix)) throw new Error(`Gavel listed ${file.path} outside ${repository.root}/${start}`);
+    let parent = start;
+    for (const part of file.path.slice(prefix.length).split("/").slice(0, -1)) {
+      const child = parent === "." ? part : `${parent}/${part}`;
+      directories.set(parent, (directories.get(parent) ?? new Set()).add(child));
+      parent = child;
     }
+    documents.set(parent, [...(documents.get(parent) ?? []), file]);
+  }
+  const build = (path: string): Ranked | undefined => {
+    const ranked = [
+      ...[...(directories.get(path) ?? [])].map(build),
+      ...(documents.get(path) ?? []).map((file) => documentEntry(ctx, repository, folder, file)),
+    ].filter((item) => item !== undefined);
     const item = ranked.length ? directoryEntry(ctx, { repository, folder, path }) : undefined;
     return item && open(item, sortRanked(ranked, ctx.options.sort));
   };
@@ -193,14 +174,14 @@ const nameMatches = (repository: DocumentRepository, needle: string) => reposito
  * matches shows its folders closed (their contents load on expand); otherwise
  * only folders holding matching documents come back.
  */
-export async function searchRepositories(ctx: RepositoryContext, repositories: readonly DocumentRepository[]): Promise<Ranked[]> {
+export async function matchingRepositories(ctx: RepositoryContext, repositories: readonly DocumentRepository[]): Promise<Ranked[]> {
   const needle = ctx.options.query.trim().toLowerCase();
   const found = await Promise.all(
     repositories.flatMap((repository) =>
-      repository.folders.map((folder) =>
+      repository.folders.map(async (folder) =>
         nameMatches(repository, needle)
           ? directoryEntry(ctx, { repository, folder, path: folder.path })
-          : searchDirectory(ctx, repository, folder, folder.path, needle),
+          : matchedTree(ctx, repository, folder, folder.path, await ctx.search({ repository, folder, path: folder.path, needle })),
       ),
     ),
   );
@@ -219,5 +200,6 @@ export async function repositoryChildren(
   if (!folder) throw new NavigationRequestError(`Repository ${repository.name} has no sidebar folder ${node.folder}`);
   const needle = ctx.options.query.trim().toLowerCase();
   if (!needle || nameMatches(repository, needle)) return listDirectory(ctx, repository, folder, node.path);
-  return (await searchDirectory(ctx, repository, folder, node.path, needle))?.entry.children ?? [];
+  const files = await ctx.search({ repository, folder, path: node.path, needle });
+  return matchedTree(ctx, repository, folder, node.path, files)?.entry.children ?? [];
 }

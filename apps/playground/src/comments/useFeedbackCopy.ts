@@ -6,7 +6,7 @@ import { folderForPage, pages, type PageEntry } from "../registry";
 import { externalPage } from "../bookmarklet/external-catalog";
 import { pageSourcePath } from "../documents/review-target";
 import type { ExternalPage } from "../bookmarklet/model";
-import { writeClipboard } from "./clipboard";
+import { writeClipboard } from "../../../../packages/ui/src/comments/gavel/clipboard";
 import { useVocabulary } from "../vocabularies/context";
 import {
   commentsForFolder,
@@ -14,11 +14,9 @@ import {
   groupByPage,
   type CommentPageSection,
 } from "./markdown";
-import {
-  COMMENTS_ROUTE,
-  fetchComments,
-  type PlaygroundComment,
-} from "./useComments";
+import { fetchComments } from "./comments-query";
+import type { PlaygroundComment } from "./useComments";
+import { COMMENTS_ROUTE } from "../routes";
 
 export function useFeedbackCopy({
   active,

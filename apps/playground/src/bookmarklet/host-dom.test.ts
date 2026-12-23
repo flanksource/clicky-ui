@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mountHost, type MountHostOptions } from "./host-dom";
 
-const mount = (options: Partial<MountHostOptions> = {}) => mountHost({ frameUrl: "about:blank", focus: vi.fn(), onWidth: vi.fn(), onPresentation: vi.fn(), ...options });
+const mount = (options: Partial<MountHostOptions> = {}) => mountHost({ frameUrl: "about:blank", onWidth: vi.fn(), onPresentation: vi.fn(), ...options });
 const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 
 beforeEach(() =>

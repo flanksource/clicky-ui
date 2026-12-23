@@ -13,9 +13,9 @@ import {
   useCommentRailWidth,
 } from "@flanksource/clicky-ui";
 import { useCommentDetails } from "../comments/useCommentDetails";
+import { requestJson } from "../api";
 import {
   PLAYGROUND_COMMENT_CONFIG,
-  request,
   useComments,
   type PageComment,
 } from "../comments/useComments";
@@ -26,7 +26,6 @@ import { PlaygroundCommentReview } from "../comments/PlaygroundCommentReview";
 import { AgentRunsProvider, useAgentRuns } from "../agent-runs/AgentRunsProvider";
 import { AgentTargetPicker } from "../agent-runs/AgentTargetPicker";
 import {
-  EXTERNAL_PAGES_ROUTE,
   externalUrl,
   type ExternalPage,
   type HostState,
@@ -36,6 +35,7 @@ import {
 import { sendToHost, useHostBridge } from "./useHostBridge";
 import { useHostDialog } from "./useHostDialog";
 import { FloatingDraft } from "./FloatingDraft";
+import { COMMENTS_ROUTE, EXTERNAL_PAGES_ROUTE } from "../routes";
 
 type PageSession = { page: ExternalPage; state: HostState };
 let detailOpen = false;
@@ -64,7 +64,7 @@ export function BookmarkletPanel() {
   async function associate(state: HostState, mergeInto?: string) {
     setError("");
     try {
-      const { page } = await request<{ page: ExternalPage }>(
+      const { page } = await requestJson<{ page: ExternalPage }>(
         EXTERNAL_PAGES_ROUTE,
         {
           method: "POST",
@@ -93,7 +93,7 @@ export function BookmarkletPanel() {
     let cancelled = false;
     setActive(undefined);
     setError("");
-    void request<{ page: ExternalPage | null; candidates: ExternalPage[] }>(
+    void requestJson<{ page: ExternalPage | null; candidates: ExternalPage[] }>(
       `${EXTERNAL_PAGES_ROUTE}?url=${encodeURIComponent(state.url)}`,
     )
       .then(async (result) => {
@@ -343,9 +343,9 @@ function RailContents({
       pagePath: () => state.url,
       screenshotUrl: (url) => new URL(url, location.origin).href,
       commentActionUrls: (id) => ({
-        reply: `${location.origin}/__playground/comments/${encodeURIComponent(id)}/replies`,
-        acknowledge: `${location.origin}/__playground/comments/${encodeURIComponent(id)}/acknowledge`,
-        resolve: `${location.origin}/__playground/comments/${encodeURIComponent(id)}/resolve`,
+        reply: `${location.origin}${COMMENTS_ROUTE}/${encodeURIComponent(id)}/replies`,
+        acknowledge: `${location.origin}${COMMENTS_ROUTE}/${encodeURIComponent(id)}/acknowledge`,
+        resolve: `${location.origin}${COMMENTS_ROUTE}/${encodeURIComponent(id)}/resolve`,
       }),
     });
   const detailTabs = useCommentDetails({ threadToMarkdown: markdown });

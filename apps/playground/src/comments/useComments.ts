@@ -2,10 +2,12 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type RefObject,
 } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   DEFAULT_COMMENT_STATUSES,
   DOCUMENT_ANCHOR,
@@ -16,7 +18,6 @@ import {
   type CommentRating,
   type CommentReplyInput,
 } from "@flanksource/clicky-ui/comments";
-import { normalizeErrorDiagnostics, type ErrorDiagnostics } from "@flanksource/clicky-ui";
 import { QUOTE_PREFIX, parseQuoteAnchor, resolveQuote, sourceBlockOf } from "@flanksource/clicky-ui/file-findings";
 
 import type { AgentSessionRuntime, SessionAgentTarget } from "../../plugins/agent-session-store";
@@ -32,14 +33,17 @@ import type {
 } from "../../plugins/comments-store";
 import { overlayLabel, resolveAnchor } from "./dom-anchor";
 import { MARKDOWN_ROOT } from "./markdown-anchor";
-import { captureElementContext, captureElementHtml } from "./element-context";
+import { captureElementContext, captureElementHtml } from "../../../../packages/ui/src/comments/gavel/element-context";
 import { captureScreenshot } from "./screenshot";
 
+import { errorMessage, jsonBody, requestJson } from "../api";
 import { pageSourcePath } from "../documents/review-target";
+import { FEEDBACK_UPDATED_EVENT } from "../navigation/refresh";
 import { usePageReload } from "../page-reload";
-import { beginEditWrite } from "../visual-edit/edit-state";
-
-export const COMMENTS_ROUTE = "/__playground/comments";
+import { queryClient, useQueryError } from "../query-client";
+import { reportEditError } from "../visual-edit/edit-state";
+import { COMMENTS_KEY, commentListQuery, upsertComment } from "./comments-query";
+import { COMMENTS_ROUTE, SOURCES_ROUTE } from "../routes";
 
 /**
  * The element a new comment captures. A quote anchor (words selected in a
@@ -102,56 +106,8 @@ function locatorRoot(
   return content && overlayLabel(anchor) === null ? { root: content } : {};
 }
 
-function describeError(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
-export async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
-  if (
-    !(response.headers.get("content-type") ?? "").includes("application/json")
-  ) {
-    throw new ApiError(response.status, { message: "The playground API returned a non-JSON response. Start a live playground server.", context: [["Method", init?.method ?? "GET"], ["Endpoint", url], ["Status", String(response.status)]], details: [{ label: "Response", value: await response.text() }] });
-  }
-  const payload = (await response.json()) as T & { error?: string };
-  if (!response.ok) {
-    const fallback = `${init?.method ?? "GET"} ${url} failed (${response.status})`;
-    const diagnostics = normalizeErrorDiagnostics(payload, fallback) ?? { message: fallback, context: [] };
-    throw new ApiError(response.status, { ...diagnostics, context: [...diagnostics.context, ["Method", init?.method ?? "GET"], ["Endpoint", url], ["Status", String(response.status)]] });
-  }
-  return payload;
-}
-
-/** A failed playground API call, keeping the server's error envelope (hint, context, details) for display. */
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly diagnostics: ErrorDiagnostics,
-  ) {
-    super(diagnostics.message);
-  }
-}
-
-/**
- * One-shot listing across every page. Used by the toolbar's cross-page copy
- * actions, which need pages the provider has never loaded — deliberately not a
- * hook, so a copy never adds provider state.
- */
-export async function fetchComments(
-  filter: { page?: string; unresolved?: boolean } = {},
-): Promise<PageComment[]> {
-  const params = new URLSearchParams();
-  if (filter.page !== undefined) params.set("page", filter.page);
-  if (filter.unresolved) params.set("unresolved", "true");
-
-  const query = params.toString();
-  const { comments } = await request<{ comments: PageComment[] }>(
-    query === "" ? COMMENTS_ROUTE : `${COMMENTS_ROUTE}?${query}`,
-  );
-  return comments.map((comment) => comment.promptRun && comment.author
-    ? { ...comment, author: { ...comment.author, name: comment.promptRun.promptName } }
-    : comment);
-}
+const COMMENT_POLL_MS = 5000;
+const NO_COMMENTS: PageComment[] = [];
 
 export type AgentRunOptions = {
   /** Start a new playground-managed session instead of reusing the page's; refused together with a `target`. */
@@ -213,21 +169,27 @@ export function useComments(
   const reload = usePageReload();
   const captureRef = useRef(options.capture);
   const enabled = options.enabled !== false;
-  const scope = `${page}:${Boolean(options.all)}`;
-  const scopeRef = useRef(scope);
+  const all = Boolean(options.all);
   useLayoutEffect(() => {
     captureRef.current = options.capture;
-    scopeRef.current = scope;
   });
-  const [loadedScope, setLoadedScope] = useState<string>();
-  const [comments, setComments] = useState<PlaygroundComment[]>([]);
-  const [allComments, setAllComments] = useState<PageComment[]>([]);
-  const [loading, setLoading] = useState(enabled);
-  const [error, setError] = useState<string | null>(null);
   const [outbox, setOutbox] = useState<PageComment[]>([]);
   const [hiddenRoots, setHiddenRoots] = useState<Set<string>>(new Set());
-  const posting = useRef(0);
-  const mutationVersion = useRef(0);
+  const sending = outbox.some((comment) => comment.submission?.state === "sending");
+  // While a comment is being sent a poll could list it beside its own pending entry.
+  const poll = Boolean(options.poll) && !sending;
+  const polling = { refetchInterval: poll ? COMMENT_POLL_MS : false, refetchOnWindowFocus: poll } as const;
+  const pageEnabled = enabled && page !== "";
+  const allEnabled = enabled && all;
+  const pageQuery = useQuery({ ...commentListQuery(page), ...polling, enabled: pageEnabled }, queryClient);
+  const allQuery = useQuery({ ...commentListQuery(null), ...polling, enabled: allEnabled }, queryClient);
+  const pageError = useQueryError(pageQuery, page);
+  const allError = useQueryError(allQuery, "all");
+  const failure = (pageEnabled ? pageError : null) ?? (allEnabled ? allError : null);
+  const error = failure ? errorMessage(failure) : null;
+  const loading = error === null && ((pageEnabled && pageQuery.isPending) || (allEnabled && allQuery.isPending));
+  const pageData = (pageEnabled ? pageQuery.data?.comments : undefined) ?? NO_COMMENTS;
+  const allData = (allEnabled ? allQuery.data?.comments : undefined) ?? NO_COMMENTS;
   const preparedSelection = useRef<{
     page: string;
     anchor: string;
@@ -265,54 +227,22 @@ export function useComments(
     [captureSelection, page],
   );
 
-  const refresh = useCallback(async () => {
-    if (!enabled) return;
-    const version = mutationVersion.current;
-    try {
-      const [pageComments, everyComment] = await Promise.all([
-        page === "" ? Promise.resolve([]) : fetchComments({ page }),
-        options.all ? fetchComments() : Promise.resolve([]),
-      ]);
-      if (scopeRef.current !== scope) return;
-      if (posting.current > 0 || version !== mutationVersion.current) return;
-      setComments((previous) => JSON.stringify(previous) === JSON.stringify(pageComments) ? previous : pageComments);
-      const selected = options.all ? everyComment : pageComments;
-      setAllComments((previous) => JSON.stringify(previous) === JSON.stringify(selected) ? previous : selected);
-      setLoadedScope(scope);
-      setError(null);
-    } catch (cause) {
-      if (scopeRef.current !== scope) return;
-      setError(describeError(cause));
-    } finally {
-      if (scopeRef.current === scope) setLoading(false);
-    }
-  }, [page, enabled, options.all, scope]);
-
   useEffect(() => {
-    setComments([]);
-    setAllComments([]);
-    setLoading(true);
     preparedSelection.current = null;
-    void refresh();
-  }, [refresh]);
-
+  }, [page]);
+  // Other writers (review decisions, error reports) announce their change with this event.
   useEffect(() => {
-    if (!enabled || !options.poll) return;
-    const update = () => {
-      if (document.visibilityState === "visible") void refresh();
-    };
-    const timer = window.setInterval(update, 5000);
-    window.addEventListener("focus", update);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", update);
-    };
-  }, [enabled, options.poll, refresh]);
+    if (!enabled) return;
+    const update = () => { void queryClient.invalidateQueries({ queryKey: COMMENTS_KEY }); };
+    window.addEventListener(FEEDBACK_UPDATED_EVENT, update);
+    return () => window.removeEventListener(FEEDBACK_UPDATED_EVENT, update);
+  }, [enabled]);
   useEffect(() => {
-    const update = () => { void refresh(); };
-    window.addEventListener("playground-feedback-updated", update);
-    return () => window.removeEventListener("playground-feedback-updated", update);
-  }, [refresh]);
+    if (!sending) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [sending]);
   useEffect(() => {
     const update = (event: Event) => {
       const { ids, hidden } = (event as CustomEvent<{ ids: string[]; hidden: boolean }>).detail;
@@ -322,32 +252,37 @@ export function useComments(
     return () => window.removeEventListener("playground-feedback-visibility", update);
   }, []);
 
+  /** Tells every reader of feedback that it changed, and waits for the lists to be read again. */
+  const changed = useCallback(async () => {
+    window.dispatchEvent(new Event(FEEDBACK_UPDATED_EVENT));
+    // Joins the read the listener above just started rather than starting a second one.
+    await queryClient.invalidateQueries({ queryKey: COMMENTS_KEY }, { cancelRefetch: false });
+  }, []);
+
   const mutate = useCallback(
     async (
       run: () => Promise<unknown>,
     ) => {
-      await run();
-      await refresh();
-      window.dispatchEvent(new Event("playground-feedback-updated"));
+      // A poll sent before this change must not land after it.
+      await queryClient.cancelQueries({ queryKey: COMMENTS_KEY });
+      try {
+        await run();
+      } finally {
+        await changed();
+      }
     },
-    [refresh],
+    [changed],
   );
 
   const post = useCallback(
     (url: string, payload: Record<string, unknown>) =>
-      request<PlaygroundComment>(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      }),
+      requestJson<PlaygroundComment>(url, jsonBody("POST", payload)),
     [],
   );
 
   const persistCreate = useCallback(
     (input: PlaygroundCommentCreateInput, actionId = "plain") =>
-      (async () => {
-        const result = await (
-        async () => {
+        (async () => {
           if (actionId !== "plain" && actionId !== "screenshot") {
             throw new Error(
               `Unknown comment create action ${JSON.stringify(actionId)}`,
@@ -355,7 +290,7 @@ export function useComments(
           }
           let expectedSource: string | undefined;
           if (input.reviewDecision) {
-            const payload = await request<{ source: string }>(`/__playground/sources?slug=${encodeURIComponent(page)}`);
+            const payload = await requestJson<{ source: string }>(`${SOURCES_ROUTE}?slug=${encodeURIComponent(page)}`);
             if (typeof payload.source !== "string") throw new Error("Could not read review source");
             expectedSource = payload.source;
           }
@@ -445,41 +380,30 @@ export function useComments(
             preparedSelection.current = null;
           }
           return saved;
-        })();
-        await refresh();
-        window.dispatchEvent(new Event("playground-feedback-updated"));
-        return result;
-      })(),
-    [contentRef, page, post, reload, refresh],
+        })(),
+    [contentRef, page, post, reload],
   );
 
   const create = useCallback(async (input: PlaygroundCommentCreateInput, actionId = "plain") => {
-    if (input.reviewDecision || input.styleEdit) { await persistCreate(input, actionId); return; }
+    // Not awaited: the capture below must start inside the click that posts.
+    void queryClient.cancelQueries({ queryKey: COMMENTS_KEY });
+    if (input.reviewDecision || input.styleEdit) { await persistCreate(input, actionId); await changed(); return; }
     const id = `pending-${crypto.randomUUID()}`;
     const entry: PageComment = { ...input, id, page, createdAt: new Date().toISOString(), author: PLAYGROUND_COMMENT_AUTHOR, submission: { state: "sending" } };
     setOutbox(previous => [...previous, entry]);
-    posting.current++;
-    mutationVersion.current++;
-    const finish = beginEditWrite();
     try {
       const saved = await persistCreate(input, actionId);
-      posting.current--;
-      mutationVersion.current++;
-      if (scopeRef.current === scope) {
-        setComments(previous => [...previous.filter(comment => comment.id !== saved.id), saved]);
-        setAllComments(previous => [...previous.filter(comment => comment.id !== saved.id), { ...saved, page }]);
-      }
+      await changed();
+      upsertComment(page, { ...saved, page });
+      upsertComment(null, { ...saved, page });
       setOutbox(previous => previous.filter(comment => comment.id !== id));
-      finish();
     } catch (cause) {
-      posting.current--;
-      mutationVersion.current++;
-      const message = describeError(cause);
-      setOutbox(previous => previous.map(comment => comment.id === id ? { ...comment, submission: { state: "failed", error: message } } : comment));
-      finish(cause);
+      setOutbox(previous => previous.map(comment => comment.id === id ? { ...comment, submission: { state: "failed", error: errorMessage(cause) } } : comment));
+      // The person may have moved on from the page whose rail shows the failed entry.
+      reportEditError(cause);
       throw cause;
     }
-  }, [page, persistCreate, scope]);
+  }, [page, persistCreate, changed]);
 
   const reply = useCallback(
     (input: CommentReplyInput) =>
@@ -602,11 +526,7 @@ export function useComments(
   const patch = useCallback(
     (id: string, changes: { body: string } | { rating: CommentRating }) =>
       mutate(() =>
-        request(`${COMMENTS_ROUTE}/${encodeURIComponent(id)}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(changes),
-        }),
+        requestJson(`${COMMENTS_ROUTE}/${encodeURIComponent(id)}`, jsonBody("PATCH", changes)),
       ),
     [mutate],
   );
@@ -616,17 +536,26 @@ export function useComments(
   const remove = useCallback(
     (id: string) =>
       mutate(
-        () => request(`${COMMENTS_ROUTE}/${encodeURIComponent(id)}`, {
+        () => requestJson(`${COMMENTS_ROUTE}/${encodeURIComponent(id)}`, {
           method: "DELETE",
         }),
       ),
     [mutate],
   );
 
-  return {
-    comments: [...comments, ...outbox.filter(comment => comment.page === page)].filter(comment => !hiddenRoots.has(comment.id) && !hiddenRoots.has(comment.parentId ?? "")),
-    allComments: [...allComments, ...outbox.filter(comment => options.all || comment.page === page)].filter(comment => !hiddenRoots.has(comment.id) && !hiddenRoots.has(comment.parentId ?? "")),
-    loading: loading || (enabled && loadedScope !== scope && error === null),
+  const comments = useMemo(
+    () => shown([...pageData, ...outbox.filter(comment => comment.page === page)], hiddenRoots),
+    [pageData, outbox, hiddenRoots, page],
+  );
+  const allComments = useMemo(
+    () => shown([...(all ? allData : pageData), ...outbox.filter(comment => all || comment.page === page)], hiddenRoots),
+    [all, allData, pageData, outbox, hiddenRoots, page],
+  );
+
+  return useMemo(() => ({
+    comments,
+    allComments,
+    loading,
     error,
     create,
     captureSelection,
@@ -642,5 +571,10 @@ export function useComments(
     commentAndReopen,
     updateRating,
     remove,
-  };
+  }), [comments, allComments, loading, error, create, captureSelection, prepareSelection, reply, edit, updateStatus, acknowledge, assign, close, runAgent, runAgentBatch, commentAndReopen, updateRating, remove]);
+}
+
+/** Without the threads a pending deletion is hiding. */
+function shown(comments: PageComment[], hiddenRoots: ReadonlySet<string>): PageComment[] {
+  return hiddenRoots.size === 0 ? comments : comments.filter(comment => !hiddenRoots.has(comment.id) && !hiddenRoots.has(comment.parentId ?? ""));
 }

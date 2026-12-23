@@ -74,6 +74,7 @@ async function fixture({ betaAge = 3 * HOUR }: { betaAge?: number } = {}) {
   );
 
   const calls: EntryRequest[] = [];
+  const fileCalls: Omit<EntryRequest, "includeIgnored">[] = [];
   let entriesStatus = 200;
   const realFetch = globalThis.fetch;
   vi.stubGlobal(
@@ -88,6 +89,11 @@ async function fixture({ betaAge = 3 * HOUR }: { betaAge?: number } = {}) {
       }
       if (entriesStatus !== 200) return Response.json({ error: "gavel down" }, { status: entriesStatus });
       const request = JSON.parse(String(init?.body)) as EntryRequest;
+      if (url.pathname === "/api/workspace/files") {
+        fileCalls.push(request);
+        const under = Object.values(listings(false)).flat().filter((entry) => !entry.directory && entry.path.endsWith(".md") && (request.path === "." || entry.path.startsWith(`${request.path}/`)));
+        return Response.json(under);
+      }
       calls.push(request);
       const entries = listings(request.includeIgnored)[request.path];
       return entries ? Response.json(entries) : Response.json({ error: `no directory ${request.path}` }, { status: 404 });
@@ -104,7 +110,7 @@ async function fixture({ betaAge = 3 * HOUR }: { betaAge?: number } = {}) {
   (plugin.configureServer as (server: unknown) => void)({
     middlewares: { use: (route: string, handler: Handler) => routes.set(route, handler) },
     ssrLoadModule: async () => ({}),
-    config: { root: dir },
+    config: { root: dir, logger: { error: () => undefined } },
     watcher: { on: () => undefined, off: () => undefined },
     httpServer: undefined,
   });
@@ -125,6 +131,8 @@ async function fixture({ betaAge = 3 * HOUR }: { betaAge?: number } = {}) {
     repository,
     documentId,
     calls,
+    fileCalls,
+    addPage: (path: string, text: string) => writeAt(join(pagesDir, path), text, HOUR),
     failEntries: (status: number) => {
       entriesStatus = status;
     },
@@ -168,7 +176,7 @@ it("expands a page folder, the External pages folder and a repository directory 
   ]);
   expect(calls).toEqual([{ root: "/enabled/repo", path: "docs", overrides: [], overrideDirectory: ".", includeIgnored: false }]);
   await get({ node: repoKey(repository.id, ".", "docs") });
-  expect(calls).toHaveLength(1);
+  expect(calls).toHaveLength(2);
 });
 
 it("reveals a deep active document with its ancestors open and an ignored target included", async () => {
@@ -198,7 +206,7 @@ it("hides pages older than seven days, counts them, and keeps the active one wit
 });
 
 it("searches pages, repository documents and external pages in one response", async () => {
-  const { get, repository } = await fixture();
+  const { get, repository, calls, fileCalls } = await fixture();
   const { status, body } = await get({ q: "setup" });
   expect(status).toBe(200);
   expect(keys(body.children)).toEqual([repoKey(repository.id, ".", "."), "page-item:solo", "external"]);
@@ -209,6 +217,33 @@ it("searches pages, repository documents and external pages in one response", as
   expect(deep).toMatchObject({ key: repoKey(repository.id, ".", "docs/deep"), open: true });
   expect(keys(deep?.children)).toEqual([`doc:document:${repository.id}/docs/deep/setup.md`]);
   expect(body.children[2]).toMatchObject({ open: true, children: [{ key: EXTERNAL_ID }] });
+  expect([calls, fileCalls]).toEqual([[], [{ root: "/enabled/repo", path: ".", overrides: [], overrideDirectory: "." }]]);
+});
+
+it("answers pages and documents separately by scope", async () => {
+  const { get, repository, calls, fileCalls } = await fixture();
+
+  const pages = await get({ scope: "pages", q: "setup" });
+  expect(keys(pages.body.children)).toEqual(["page-item:solo", "external"]);
+  expect([calls, fileCalls]).toEqual([[], []]);
+
+  const documents = await get({ scope: "documents", q: "setup" });
+  expect(keys(documents.body.children)).toEqual([repoKey(repository.id, ".", ".")]);
+  expect(documents.body).not.toHaveProperty("olderCount");
+
+  expect((await get({ scope: "everything" })).body.error).toBe("Invalid navigation scope: everything");
+  expect((await get({ scope: "pages", node: "external" })).status).toBe(400);
+});
+
+it("lists a slug claimed by two files with the reason, and still serves the other pages", async () => {
+  const { get, addPage } = await fixture();
+  addPage("solo.md", "# Again");
+
+  const { status, body } = await get();
+
+  expect(status).toBe(200);
+  expect(body.children.find((entry) => entry.key === "page-item:solo")).toMatchObject({ label: "Solo (error)", description: expect.stringContaining('two pages for slug "solo"') });
+  expect(keys(body.children)).toContain("page:alpha");
 });
 
 it("filters every source by open or resolved threads", async () => {

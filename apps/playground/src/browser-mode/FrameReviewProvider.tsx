@@ -2,14 +2,15 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type
 import { ActionError, Button, DropdownMenu, InputField, Modal, useCommentContext, type DropdownMenuItem } from "@flanksource/clicky-ui";
 import { UiCheck, UiClose, UiDownload, UiEdit, UiTrash } from "@flanksource/clicky-ui/icons";
 import { createRemoteReview, type ReviewActionRequest, type ReviewElement, type ReviewState } from "@flanksource/page-runtime/host";
-import { request } from "../comments/useComments";
-import { writeClipboard } from "../comments/clipboard";
+import { requestJson } from "../api";
+import { writeClipboard } from "../../../../packages/ui/src/comments/gavel/clipboard";
 import type { ExportFormat } from "../review/export";
 import type { BrowserSession } from "./session";
 import { FrameReviewControls } from "./FrameReviewControls";
 import { publishReviewBlob, reviewBlob } from "./review-export";
 import { reviewSourcePosition } from "./review-source";
 import { beginEditWrite } from "../visual-edit/edit-state";
+import { SOURCES_ROUTE } from "../routes";
 
 type Pending = { element: ReviewElement } & ({ action: "rejected" | "revision_requested" } | { action: "delete"; containedAnchors: string[] });
 type Props = { session: BrowserSession; page: string; active: boolean; sourceDirty: boolean; contentRef: RefObject<HTMLElement | null>; scrollRef: RefObject<HTMLElement | null>; children: ReactNode };
@@ -31,9 +32,9 @@ export function FrameReviewProvider({ session, page, active, sourceDirty, conten
   };
   const mutate = async (method: "POST" | "DELETE", body: Record<string, unknown>) => {
     assertWritable();
-    const source = await request<{ source: string }>(`/__playground/sources?slug=${encodeURIComponent(page)}`);
+    const source = await requestJson<{ source: string }>(`${SOURCES_ROUTE}?slug=${encodeURIComponent(page)}`);
     if (typeof source.source !== "string") throw new Error("Could not read page source");
-    await request("/__playground/sources/reviewables", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: page, expectedSource: source.source, ...body }) });
+    await requestJson(`${SOURCES_ROUTE}/reviewables`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: page, expectedSource: source.source, ...body }) });
     if (method === "POST") await session.reload({ reason: "review", page });
   };
   handle.current = async action => {

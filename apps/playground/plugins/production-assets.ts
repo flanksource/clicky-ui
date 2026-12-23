@@ -4,9 +4,10 @@ import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import type { Middleware } from "./middleware";
 import { pageFiles } from "./production-registry";
+import { DIST_ROUTE } from "../src/routes";
 
 const compress = promisify(gzip);
-export const PRODUCTION_ASSET_BASE = "/__playground/dist/";
+export const PRODUCTION_ASSET_BASE = DIST_ROUTE;
 
 function acceptsGzip(value = ""): boolean {
   return value.split(",").some((coding) => {

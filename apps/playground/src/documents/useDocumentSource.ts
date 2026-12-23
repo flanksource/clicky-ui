@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PageSource } from "../editor/useSource";
-import { documentError, documentJson, GAVEL_ROUTE, jsonBody, workspaceURL } from "./api";
+import { asError, jsonBody } from "../api";
+import { documentJson, workspaceURL } from "./api";
 import { reconcileDocument, type DocumentBuffer } from "./document-state";
 import type { DocumentFile, DocumentLease, DocumentRepository } from "./types";
 import { setDocumentDirty } from "./navigation-guard";
+import { DOCUMENTS_ROUTE, GAVEL_ROUTE } from "../routes";
 
 export type RepositorySource = PageSource & {
   repository?: DocumentRepository;
@@ -34,7 +36,7 @@ export function useDocumentSource(id: string | undefined): RepositorySource {
     setError(null);
     const fail = (cause: unknown) => {
       if (!disposed)
-        setError(documentError(cause));
+        setError(asError(cause));
     };
     const reconcile = (file: DocumentFile) => {
       if (disposed || !target) return;
@@ -155,7 +157,7 @@ export function useDocumentSource(id: string | undefined): RepositorySource {
       } else void acquire();
     };
     void documentJson<{ repository: DocumentRepository; path: string }>(
-      `/__playground/documents/target?${new URLSearchParams({ id })}`,
+      `${DOCUMENTS_ROUTE}/target?${new URLSearchParams({ id })}`,
     )
       .then(async (value) => {
         if (disposed) return;
@@ -241,7 +243,7 @@ export function useDocumentSource(id: string | undefined): RepositorySource {
       window.dispatchEvent(new Event("playground:documents-refresh"));
       return true;
     } catch (cause) {
-      setError(documentError(cause));
+      setError(asError(cause));
       return false;
     } finally {
       setSaving(false);

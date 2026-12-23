@@ -13,8 +13,9 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
 
 import { COMMENT_TOOLS } from "./comments-schema";
+import { badRequest, jsonRoute, readJsonBody, sendJson, sendRevisioned, validated } from "./http";
+import { COMMENTS_ROUTE } from "../src/routes";
 import {
-  CommentHttpError,
   acknowledgeComment,
   assignComment,
   closeComment,
@@ -53,10 +54,10 @@ import { externalUrl } from "../src/bookmarklet/model";
 import { commentsClient, type CodeRangeSelector } from "./comments-client";
 import { parseEditableSource } from "@flanksource/page-runtime/markers";
 import { LaunchHttpError } from "./launch-client";
-import { PageStoreError } from "./pages-store";
 import { RepositoryDocuments } from "./repository-documents";
 
-export const COMMENTS_ROUTE = "/__playground/comments";
+/** Comment writes carry base64 screenshots. */
+const COMMENT_BODY_LIMIT = 48 * 1024 * 1024;
 
 export type CommentRoute =
   | "list"
@@ -119,51 +120,9 @@ export function matchRoute(
   return undefined;
 }
 
-export async function readJsonBody(
-  req: IncomingMessage,
-): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  let bytes = 0;
-  const limit = 48 * 1024 * 1024;
-  for await (const chunk of req) {
-    const buffer = chunk as Buffer;
-    bytes += buffer.byteLength;
-    if (bytes > limit) {
-      throw new Error(`request body exceeds the ${limit}-byte limit`);
-    }
-    chunks.push(buffer);
-  }
-  const raw = Buffer.concat(chunks).toString("utf8");
-  if (raw === "") return {};
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    throw new Error(
-      `request body is not valid JSON (${(error as Error).message})`,
-    );
-  }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("request body must be a JSON object");
-  }
-  return parsed as Record<string, unknown>;
-}
-
-export function sendJson(
-  res: ServerResponse,
-  status: number,
-  payload: unknown,
-): void {
-  res.statusCode = status;
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
-  res.end(JSON.stringify(payload));
-}
-
 function persistElementContext(input: unknown): CommentElementContext {
   if (input === null || typeof input !== "object" || Array.isArray(input))
-    throw new Error("Every root comment requires element context");
+    throw badRequest("Every root comment requires element context");
   const candidate = input as Record<string, unknown>;
   return assertElementContext({
     ...candidate,
@@ -206,6 +165,8 @@ export type RootCommentInput = Pick<
   source?: Pick<ReviewSourceRequest, "pagesDir" | "expectedSource">;
   /** The pages root `styleEdit.marker.file` is relative to; required with a `styleEdit`. */
   pagesDir?: string;
+  /** Gavel stores one root per request id, so a repeated create answers the first one. */
+  requestId?: string;
 };
 
 /**
@@ -220,11 +181,11 @@ export function styleEditSelector(
   const marker = parseEditableSource(styleEdit.marker);
   const absolute = resolve(pagesDir, marker.file);
   if (!absolute.startsWith(resolve(pagesDir) + sep)) {
-    throw new Error(`styleEdit marker file ${marker.file} is outside the pages directory`);
+    throw badRequest(`styleEdit marker file ${marker.file} is outside the pages directory`);
   }
   const path = relative(workspace, absolute).split(sep).join("/");
   if (path === "" || path.startsWith("../") || isAbsolute(path)) {
-    throw new Error(`styleEdit marker file ${marker.file} is outside the workspace ${workspace}`);
+    throw badRequest(`styleEdit marker file ${marker.file} is outside the workspace ${workspace}`);
   }
   return { kind: "code-range", version: 1, path, revision: marker.hash, startLine: marker.line, endLine: marker.line };
 }
@@ -245,12 +206,13 @@ export async function createRootComment(
     element: rawElement,
     source,
     pagesDir,
+    requestId,
     ...fields
   } = input;
   const id = randomUUID();
   let selector: CodeRangeSelector | undefined;
   if (fields.styleEdit !== undefined) {
-    if (fields.reviewDecision) throw new Error("a style edit cannot carry a review decision");
+    if (fields.reviewDecision) throw badRequest("a style edit cannot carry a review decision");
     if (!pagesDir) throw new Error("style edit comments require the pages directory");
     selector = styleEditSelector(assertStyleEdit(fields.styleEdit), {
       pagesDir,
@@ -270,23 +232,23 @@ export async function createRootComment(
   };
   const page = assertPage(rawPage);
   if (page.startsWith("document:"))
-    element.source = new RepositoryDocuments(dir).document(page).absolutePath;
+    element.source = validated(() => new RepositoryDocuments(dir).document(page)).absolutePath;
   if (page.startsWith("external:")) {
     const target = readExternalPages(dir).find((entry) => entry.id === page);
     if (
       !element.pageUrl ||
-      !target?.urls.includes(externalUrl(element.pageUrl).url)
+      !target?.urls.includes(validated(() => externalUrl(element.pageUrl!)).url)
     ) {
-      throw new Error(
+      throw badRequest(
         "External comment capture URL must belong to its registered comment set",
       );
     }
   }
   if (!stored.reviewDecision) {
-    return { page, comment: await addComment(dir, page, stored, selector) };
+    return { page, comment: await addComment(dir, page, stored, { ...(selector ? { selector } : {}), ...(requestId ? { requestId } : {}) }) };
   }
   if (!source)
-    throw new Error(
+    throw badRequest(
       "review decisions require expectedSource and a local source page",
     );
   return {
@@ -327,14 +289,7 @@ async function handle(
         pages: commentActivity(await listComments(dir)),
       });
     case "attachment": {
-      const client = await commentsClient(dir);
-      const target = new URL(
-        "/api/v1/comments" + url.pathname,
-        await client.endpoint.url(),
-      );
-      const response = await fetch(target, {
-        headers: { "X-Gavel-Comment-Scope": client.scope },
-      });
+      const response = await (await commentsClient(dir)).attachment(url.pathname);
       if (!response.ok)
         throw new LaunchHttpError(response.status, await response.text());
       res.statusCode = response.status;
@@ -353,7 +308,7 @@ async function handle(
       return;
     }
     case "list":
-      return sendJson(res, 200, {
+      return sendRevisioned(req, res, {
         comments: await listComments(dir, parseCommentFilter(url.searchParams)),
       });
 
@@ -361,7 +316,7 @@ async function handle(
       return sendJson(res, 200, { tools: COMMENT_TOOLS });
 
     case "create":
-      return readJsonBody(req).then(async (body) => {
+      return readJsonBody(req, { limit: COMMENT_BODY_LIMIT }).then(async (body) => {
         assertOnlyFields(body, [
           "page",
           "body",
@@ -376,19 +331,19 @@ async function handle(
         ]);
         const assignee = "assignee" in body ? requireAssignee(body) : null;
         if ("assignee" in body && !assignee)
-          throw new Error('"assignee" on create must name someone; omit it to leave the thread unassigned');
+          throw badRequest('"assignee" on create must name someone; omit it to leave the thread unassigned');
         const host = req.headers.host;
-        if (!host) throw new Error("request has no Host header");
+        if (!host) throw badRequest("request has no Host header");
         const rating = optionalText(body, "rating");
         const reviewDecision = optionalText(body, "reviewDecision");
         if (reviewDecision && !pagesDir)
-          throw new Error("local source review is not configured");
+          throw badRequest("local source review is not configured");
         const anchor = optionalText(body, "anchor");
         const author = requireAuthor(body);
         if (assignee) {
           // Checked before storing, so a refused assignment leaves no unassigned thread behind.
           requireHuman(author);
-          if (optionalText(body, "reviewDecision")) throw new Error("a review decision cannot be assigned");
+          if (optionalText(body, "reviewDecision")) throw badRequest("a review decision cannot be assigned");
         }
         const { page, comment: stored } = await createRootComment(dir, {
           page: body["page"],
@@ -521,15 +476,11 @@ async function handle(
  * Persists playground feedback through Gavel comments and exposes the same data
  * as an API a model can call — `GET <route>/schema` describes every endpoint
  * available to agents. Human-only lifecycle routes remain UI-owned.
- * The middleware runs in both Vite development and local build preview.
  */
 export function playgroundComments(options: PlaygroundCommentsOptions): Plugin {
   return {
     name: "playground-comments",
     configureServer(server) {
-      registerCommentsMiddleware({ ...options, middlewares: server.middlewares, logger: server.config.logger });
-    },
-    configurePreviewServer(server) {
       registerCommentsMiddleware({ ...options, middlewares: server.middlewares, logger: server.config.logger });
     },
   };
@@ -546,34 +497,5 @@ export function registerCommentsMiddleware(
       );
     });
   };
-  middlewares.use(COMMENTS_ROUTE, (req, res, next) => {
-    void (async () => {
-      try {
-        await handle(dir, pagesDir, req, res, created);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        logger.error(`[playground-comments] ${req.method} failed: ${message}`);
-        if (res.headersSent) {
-          next(error);
-          return;
-        }
-        sendJson(
-          res,
-          error instanceof LaunchHttpError
-            ? error.status
-            : error instanceof CommentHttpError
-              ? error.statusCode
-              : error instanceof PageStoreError
-                ? error.statusCode
-                : 400,
-          {
-            error: message,
-            ...(error instanceof LaunchHttpError && error.diagnostics
-              ? error.diagnostics
-              : {}),
-          },
-        );
-      }
-    })();
-  });
+  middlewares.use(COMMENTS_ROUTE, jsonRoute(logger, "playground-comments", (req, res) => handle(dir, pagesDir, req, res, created)));
 }

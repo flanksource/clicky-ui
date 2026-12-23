@@ -1,11 +1,8 @@
 import type { MiddlewareApp } from "./middleware";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { Plugin } from "vite";
-
-import { sendJson } from "./comments-server";
-
-export const WORKSPACE_FILES_ROUTE = "/__playground/workspace-files";
+import { describeError, sendJson } from "./http";
+import { WORKSPACE_FILES_ROUTE } from "../src/routes";
 
 /** A file in the workspace checkout; `status` is its `git status --porcelain` code when it has changes. */
 export type WorkspaceFile = { path: string; status?: string };
@@ -62,19 +59,8 @@ export function registerWorkspaceFilesMiddleware({ middlewares, cwd }: { middlew
     listWorkspaceFiles(cwd).then(
       (files) => sendJson(res, 200, { files }),
       (error: unknown) =>
-        sendJson(res, 500, { error: `git could not list ${cwd}: ${error instanceof Error ? error.message : String(error)}` }),
+        sendJson(res, 500, { error: `git could not list ${cwd}: ${describeError(error)}` }),
     );
   });
 }
 
-export function playgroundWorkspaceFiles({ cwd }: { cwd: string }): Plugin {
-  return {
-    name: "playground-workspace-files",
-    configureServer(server) {
-      registerWorkspaceFilesMiddleware({ middlewares: server.middlewares, cwd });
-    },
-    configurePreviewServer(server) {
-      registerWorkspaceFilesMiddleware({ middlewares: server.middlewares, cwd });
-    },
-  };
-}

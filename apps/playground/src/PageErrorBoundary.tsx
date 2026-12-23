@@ -13,11 +13,10 @@ import {
 import { useAgentRuns } from "./agent-runs/AgentRunsProvider";
 import type { AgentTarget } from "./agent-runs/agent-runs-api";
 import { useSendTargets } from "./agent-runs/useSendTargets";
-import {
-  COMMENTS_ROUTE,
-  PLAYGROUND_COMMENT_AUTHOR,
-  request,
-} from "./comments/useComments";
+import { pageSourcePath } from "./documents/review-target";
+import { requestJson } from "./api";
+import { PLAYGROUND_COMMENT_AUTHOR } from "./comments/useComments";
+import { COMMENTS_ROUTE } from "./routes";
 
 export function PageErrorBoundary({
   page,
@@ -62,7 +61,7 @@ function PageError({
     try {
       const saved =
         comment ??
-        (await request<Comment>(COMMENTS_ROUTE, {
+        (await requestJson<Comment>(COMMENTS_ROUTE, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -70,7 +69,7 @@ function PageError({
             body,
             anchor: DOCUMENT_ANCHOR,
             author: PLAYGROUND_COMMENT_AUTHOR,
-            element: { source: `apps/playground/src/pages/${page}.tsx` },
+            element: { source: pageSourcePath(page) },
           }),
         }));
       setComment(saved);

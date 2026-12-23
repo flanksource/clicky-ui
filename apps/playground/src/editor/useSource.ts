@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { errorMessage } from "../api";
 import { readPage, readPagesFile, writePage, writePagesFile } from "./page-api";
 import { useDocumentSource, type RepositorySource } from "../documents/useDocumentSource";
 
@@ -11,10 +12,6 @@ export const fileSourceTarget = (file: string) => `${FILE_TARGET}${file}`;
 /** The pages-relative file behind a `file:` target, or undefined for a page slug. */
 export const sourceTargetFile = (target: string | undefined) =>
   target?.startsWith(FILE_TARGET) ? target.slice(FILE_TARGET.length) : undefined;
-
-function describeError(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
 
 export type PageSource = {
   /** Text currently in the editor buffer. */
@@ -85,7 +82,7 @@ export function useSource(slug: string | undefined, enabled: boolean): Repositor
         setError(null);
       })
       .catch((cause: unknown) => {
-        if (!cancelled) setError(describeError(cause));
+        if (!cancelled) setError(errorMessage(cause));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -110,7 +107,7 @@ export function useSource(slug: string | undefined, enabled: boolean): Repositor
       setError(null);
       return true;
     } catch (cause) {
-      setError(describeError(cause));
+      setError(errorMessage(cause));
       return false;
     } finally {
       setSaving(false);

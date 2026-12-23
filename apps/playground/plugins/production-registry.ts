@@ -1,28 +1,18 @@
-import { readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import ts from "typescript";
 import { vocabularyOptions } from "./production-config";
 import { vocabularyPages } from "./vocabulary-directories";
-import { pagePath, assertSlug } from "./pages-store";
+import { assertSlug, listPages, pagePath } from "./pages-store";
+import { BROWSER_PAGE_ROUTE } from "../src/routes";
 import type { SourceRoot } from "./source-roots";
-
-export async function sourceFiles(root: string): Promise<string[]> {
-  return (await readdir(root, { recursive: true, withFileTypes: true }))
-    .filter((entry) => entry.isFile() && /\.(tsx?|mdx?)$/.test(entry.name))
-    .map((entry) => resolve(entry.parentPath, entry.name));
-}
 
 export async function pageFiles(root: string): Promise<string[]> {
   const vocabulary = await vocabularyPages(await vocabularyOptions({ root }));
-  return [...new Set([...(await sourceFiles(resolve(root, "src/pages")))
-    .map((file) => file.slice(resolve(root, "src/pages").length + 1))
-    .filter(
-      (file) =>
-        /\.(tsx|md|mdx)$/.test(file) &&
-        !file.split("/").some((part) => /^[_.]/.test(part)) &&
-        !/\.(test|stories)\./.test(file),
-    ), ...vocabulary.filter(page => page.slug.startsWith("vocabularies/")).map(page => `${page.slug}.tsx`)])]
-    .sort();
+  const pagesDir = resolve(root, "src/pages");
+  return [...new Set([
+    ...listPages(pagesDir).flatMap((page) => page.files.map((file) => file.slice(pagesDir.length + 1))),
+    ...vocabulary.filter(page => page.slug.startsWith("vocabularies/")).map(page => `${page.slug}.tsx`),
+  ])].sort();
 }
 
 export async function resolveBrowserPage(options: { root: string; slug: string; sourceRoots: readonly SourceRoot[] }): Promise<string> {
@@ -76,7 +66,7 @@ function __liveModules(kind) {
   return Object.fromEntries(files.filter(file => kind === "markdown" ? /\\.mdx?$/.test(file) : file.endsWith(".tsx"))
     .map(file => ["./pages/" + file, async () => {
       if (kind === "component") throw new Error("Browser pages must render in PageFrame");
-      const response = await fetch("/__playground/browser-page?" + new URLSearchParams({file, kind}));
+      const response = await fetch("${BROWSER_PAGE_ROUTE}?" + new URLSearchParams({file, kind}));
       if (!response.ok) throw new Error(await response.text());
       return response.json();
     }]));

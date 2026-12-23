@@ -18,7 +18,7 @@ import {
   type AgentSessionsView,
 } from "./agent-session-store";
 import { CommentsClient, commentsClient } from "./comments-client";
-import type { CommentAgent, GavelAgentSession } from "../src/comments/gavel-delivery";
+import type { CommentAgent, GavelAgentSession } from "../../../packages/ui/src/comments-gavel-model";
 import { LaunchHttpError } from "./launch-client";
 import { playgroundComments } from "./comments-server";
 import {
@@ -641,6 +641,47 @@ describe("playground agent delivery through gavel", () => {
         state: "ended",
         endedAt: expect.any(String),
       });
+    });
+
+    const stop = () =>
+      fetch(`${baseUrl}/__playground/agent-runs/runs/run-1/stop`, { method: "POST" });
+
+    it("answers the sessions poll while a new session is still starting", async () => {
+      const release = captain.hold("sessionId");
+      const creating = createManaged();
+      await vi.waitFor(() => expect(captain.callsTo("GET", /\/runs\/run-1\/stream$/)).toHaveLength(1));
+
+      const polled = await fetch(`${baseUrl}/__playground/agent-sessions`, { signal: AbortSignal.timeout(1000) });
+
+      expect(((await polled.json()) as AgentSessionsView).sessions).toEqual([]);
+      release();
+      expect((await creating).status).toBe(201);
+    });
+
+    it("keeps a stop that lands while a poll is checking the run", async () => {
+      await createManaged();
+      const release = captain.hold("runRead");
+      const polling = view();
+      await vi.waitFor(() => expect(captain.callsTo("GET", /\/runs\/run-1$/)).toHaveLength(1));
+
+      expect((await stop()).status).toBe(202);
+      release();
+
+      expect((await polling).sessions[0]?.state).toBe("stopped");
+      expect(readAgentSessions(dir).sessions[0]?.state).toBe("stopped");
+    });
+
+    it("records a stop even when a poll saw the run end before captain answered it", async () => {
+      await createManaged();
+      const release = captain.hold("stop");
+      const stopping = stop();
+      await vi.waitFor(() => expect(captain.callsTo("POST", /\/runs\/run-1\/stop$/)).toHaveLength(1));
+      expect((await view()).sessions[0]?.state).toBe("ended");
+
+      release();
+
+      expect((await stopping).status).toBe(202);
+      expect(readAgentSessions(dir).sessions[0]?.state).toBe("stopped");
     });
 
     it("streams a captain session through the proxy without buffering it", async () => {

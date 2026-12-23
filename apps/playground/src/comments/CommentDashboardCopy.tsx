@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useVocabulary } from "../vocabularies/context";
 import { SplitButton } from "@flanksource/clicky-ui";
-import { writeClipboard } from "./clipboard";
+import { writeClipboard } from "../../../../packages/ui/src/comments/gavel/clipboard";
 import { dashboardCopy } from "./dashboard-copy";
 import type { DashboardState } from "./dashboard-state";
 import type { PageComment } from "./useComments";

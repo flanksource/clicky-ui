@@ -11,40 +11,17 @@ import {
 } from "vite";
 import { configDefaults } from "vitest/config";
 
-import {
-  createAgentRuns,
-  playgroundAgentRuns,
-} from "./plugins/agent-runs-server";
-import { configureComments } from "./plugins/comments-client";
-import { playgroundComments } from "./plugins/comments-server";
-import {
-  createPromptRuns,
-  playgroundPromptRuns,
-} from "./plugins/prompt-runs-server";
-import { playgroundBookmarklet } from "./plugins/bookmarklet-server";
-import { playgroundExports } from "./plugins/exports-server";
+import { playgroundApi } from "./plugins/api";
 import { playgroundMarkdown } from "./plugins/markdown-vite-plugin";
 import { playgroundPageMeta } from "./plugins/page-meta-vite-plugin";
 import { playgroundSources } from "./plugins/sources-server";
 import { playgroundEditableSource } from "./plugins/editable-source-plugin";
-import { playgroundVisualEdits } from "./plugins/visual-edits-server";
-import { svgPreview } from "./plugins/svg-preview";
 import { playgroundPageActivity } from "./plugins/page-activity";
-import { playgroundRuntimeProfiles } from "./plugins/runtime-profiles-server";
-import { playgroundWorkspaceFiles } from "./plugins/workspace-files-server";
-import { playgroundBlame } from "./plugins/blame-server";
-import { playgroundProduction } from "./plugins/production-server";
 import { playgroundReactDevtoolsHook } from "./plugins/react-devtools-hook";
-import { fixedGavel } from "./plugins/gavel-launch-server";
-import { playgroundRepositoryDocuments } from "./plugins/repository-documents-server";
-import { playgroundNavigation } from "./plugins/navigation-server";
-import { playgroundVocabularies } from "./plugins/vocabularies-server";
-import { playgroundConnections } from "./plugins/connections-server";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = resolve(root, "../..");
 const uiSrc = resolve(workspaceRoot, "packages/ui/src");
-const playgroundDataDir = resolve(root, ".playground");
 
 /*
  * A local scratch page can preview TSX that lives in another checkout, such as
@@ -100,28 +77,14 @@ const externalAliases: Alias[] = envList("PLAYGROUND_EXTERNAL_ALIASES").map(
   },
 );
 
-const gavelEndpoint = fixedGavel(localEnv.PLAYGROUND_GAVEL_URL);
-configureComments({ dir: playgroundDataDir, endpoint: gavelEndpoint, workspace: workspaceRoot });
-const captainURL = "http://localhost:9020";
 const gavelEditURL = localEnv.PLAYGROUND_GAVEL_EDIT_URL ?? "http://127.0.0.1:9094";
-const agentRuns = createAgentRuns({
-  dir: playgroundDataDir,
-  captainURL,
-  cwd: workspaceRoot,
-  skillPath: resolve(workspaceRoot, ".agents/skills/clicky-ui-playground/SKILL.md"),
-});
-const promptRuns = createPromptRuns({
-  dir: playgroundDataDir,
-  endpoint: gavelEndpoint,
-  workspace: workspaceRoot,
-});
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
   plugins: [
-    mode === "playground-prod" && playgroundProduction({ root }),
+    // First: its request guard has to run before anything else serves a request.
+    playgroundApi({ root, env: localEnv, vocabularyRoots }),
     react(),
     tailwindcss(),
-    svgPreview({ root, workspaceRoot }),
     // Design mode's live preview needs react-dom registered with a DevTools hook.
     playgroundReactDevtoolsHook({ root }),
     // Pre-transform: stamps facet node call sites with data-source for Design mode.
@@ -129,43 +92,7 @@ export default defineConfig(({ mode }) => ({
     playgroundMarkdown({ sourceRoot: resolve(root, "src") }),
     playgroundPageMeta({ sourceRoot: resolve(root, "src") }),
     playgroundPageActivity(resolve(root, "src/pages")),
-    playgroundVocabularies({ dir: playgroundDataDir, roots: vocabularyRoots, pagesDir: resolve(root, "src/pages") }),
-    playgroundConnections({ gavel: gavelEndpoint, captainURL }),
-    // Before playgroundComments: that middleware answers every other
-    // /__playground/comments/* path (including /:id/agent-run) with a 405.
-    playgroundAgentRuns(agentRuns),
-    playgroundRepositoryDocuments({ dir: playgroundDataDir, endpoint: gavelEndpoint }),
-    playgroundPromptRuns(promptRuns),
-    playgroundNavigation({
-      dir: playgroundDataDir,
-      pagesDir: resolve(root, "src/pages"),
-      endpoint: gavelEndpoint,
-    }),
-    playgroundComments({
-      dir: playgroundDataDir,
-      pagesDir: resolve(root, "src/pages"),
-    }),
-    mode !== "test" && playgroundBookmarklet({
-      root,
-      dir: playgroundDataDir,
-      compiled: mode === "playground-prod",
-    }),
-    playgroundExports({ dir: playgroundDataDir }),
-    playgroundRuntimeProfiles({
-      whoamiURL: `${captainURL}/api/v1/whoami?models=true`,
-      permissionsURL:
-        `${captainURL}/api/captain/ai/permissions/catalog`,
-      resolveURL: `${captainURL}/api/chat/runtime-profiles/resolve`,
-      presetsResolveURL: `${captainURL}/api/chat/runtime-presets/resolve`,
-    }),
-    playgroundWorkspaceFiles({ cwd: workspaceRoot }),
-    playgroundBlame({ cwd: workspaceRoot }),
-    playgroundVisualEdits({ pagesDir: resolve(root, "src/pages"), workspaceRoot }),
-    playgroundSources({
-      pagesDir: resolve(root, "src/pages"),
-      commentsDir: playgroundDataDir,
-      workspaceRoot,
-    }),
+    playgroundSources({ pagesDir: resolve(root, "src/pages") }),
   ],
   resolve: {
     // External source (see PLAYGROUND_EXTERNAL_ALIASES) cannot see this app's
@@ -261,9 +188,16 @@ export default defineConfig(({ mode }) => ({
   },
   optimizeDeps: {
     exclude: ["@flanksource/clicky-ui"],
-    // Only the lazy Source editor imports these. Discovered on first use, they force a
+    // Only the lazy Source editor imports the monaco packages, and packages/ui imports recharts
+    // and the @flanksource/icons/mi map on demand. Discovered on first use, any of them forces a
     // re-optimization whose reload never reaches the page (hmr: false), leaving two React copies.
-    include: ["monaco-editor", "@flanksource/clicky-ui > @monaco-editor/react", "@flanksource/clicky-ui > monaco-yaml"],
+    include: [
+      "monaco-editor",
+      "@flanksource/clicky-ui > @monaco-editor/react",
+      "@flanksource/clicky-ui > monaco-yaml",
+      "@flanksource/clicky-ui > recharts",
+      "@flanksource/clicky-ui > @flanksource/icons/mi",
+    ],
   },
   test: {
     // The React artifact tests render through @testing-library, and the shared
@@ -317,17 +251,17 @@ export default defineConfig(({ mode }) => ({
           }),
       },
     },
-    // The compiled-shell editing server reloads live pages after changes.
+    // Live pages are reloaded by the app, never by Vite's client.
     hmr: false,
     // Bind every interface so the playground is reachable from other devices
     // on the LAN; allowedHosts keeps hostname (.local, tunnel) access working,
     // which Vite otherwise rejects with "Blocked request".
     host: true,
     allowedHosts: true,
-    port: mode === "playground-prod" ? 5275 : 5274,
+    port: 5274,
     strictPort: true,
     fs: {
       allow: [searchForWorkspaceRoot(root), ...externalRoots, ...vocabularyRoots],
     },
   },
-}));
+});

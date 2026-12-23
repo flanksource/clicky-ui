@@ -16,7 +16,7 @@ import {
   type GavelAgentSession,
   type RunOptions,
   type SettingsRef,
-} from "../src/comments/gavel-delivery";
+} from "../../../packages/ui/src/comments-gavel-model";
 import {
   AGENT_SESSION_GROUPINGS,
   isSessionTarget,
@@ -35,19 +35,14 @@ import {
 import {
   CaptainClient,
   CaptainHttpError,
-  CaptainUnreachableError,
   type CaptainLiveSession,
 } from "./captain-client";
 import { commentsClient } from "./comments-client";
-import { CommentHttpError } from "./comments-lifecycle";
-import { readJsonBody, sendJson } from "./comments-server";
+import { describeError, HttpError, isRecord, readJsonBody, sendError, sendJson } from "./http";
+import { COMMENTS_ROUTE, PLAYGROUND_PREFIX } from "../src/routes";
 import { isUnresolvedStatus } from "./comments-statuses";
 import { findComment, readPage, type StoredAuthor } from "./comments-store";
-import { LaunchHttpError } from "./launch-client";
 
-export const AGENT_RUNS_ROUTE = "/__playground";
-export const AGENT_SESSIONS_ROUTE = "/__playground/agent-sessions";
-export const AGENT_PROXY_ROUTE = "/__playground/agent-runs";
 
 export type AgentRunsOptions = {
   /** The `.playground` directory for agent-session settings and host metadata. */
@@ -115,7 +110,7 @@ export const SESSION_TOOLS = {
       "input=$(cat)",
       "id=$(jq -r '.id | @uri' <<<\"$input\")",
       'body=$(jq -c --arg name {{shq author}} \'{body: .body, author: {name: $name, kind: "agent"} }\' <<<"$input")',
-      'call -X POST -H "Content-Type: application/json" --data "$body" {{shq origin}}"/__playground/comments/$id/replies"',
+      `call -X POST -H "Content-Type: application/json" --data "$body" {{shq origin}}"${COMMENTS_ROUTE}/$id/replies"`,
     ].join("\n"),
   },
   resolve_thread: {
@@ -126,32 +121,18 @@ export const SESSION_TOOLS = {
     exec: [
       ...CALL_API,
       "id=$(jq -r '.id | @uri')",
-      `call -X POST -H "Content-Type: application/json" --data '{}' {{shq origin}}"/__playground/comments/$id/resolve"`,
+      `call -X POST -H "Content-Type: application/json" --data '{}' {{shq origin}}"${COMMENTS_ROUTE}/$id/resolve"`,
     ].join("\n"),
   },
 };
 
-class RequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-  }
-}
 
 // Session updates and page saves mutate shared state. Stop at the first failure.
 function forEachInOrder<T>(items: T[], work: (item: T) => Promise<void>): Promise<void> {
   return items.reduce((previous, item) => previous.then(() => work(item)), Promise.resolve());
 }
 
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 type RunRequest = {
   human: StoredAuthor;
@@ -163,7 +144,7 @@ type RunRequest = {
 
 function parseSessionTarget(target: unknown): SessionAgentTarget {
   if (!isSessionTarget(target) || Object.keys(target).length !== 3) {
-    throw new RequestError(
+    throw new HttpError(
       '"target" must be {kind:"captain"|"managed", sessionId, label}',
       400,
     );
@@ -176,24 +157,24 @@ function parseRunRequest(body: Record<string, unknown>): RunRequest {
     (key) => !["author", "runtime", "fresh", "target"].includes(key),
   );
   if (unexpected) {
-    throw new RequestError(
+    throw new HttpError(
       `request body has unexpected field ${JSON.stringify(unexpected)}`,
       400,
     );
   }
   const author = body["author"];
   if (!isRecord(author) || typeof author["name"] !== "string" || !author["name"]) {
-    throw new RequestError(
+    throw new HttpError(
       '"author" is required, e.g. {"name":"You","kind":"user"}',
       400,
     );
   }
   if (author["kind"] !== "user") {
-    throw new RequestError("only a human user can run an agent on a comment", 403);
+    throw new HttpError("only a human user can run an agent on a comment", 403);
   }
   const human: StoredAuthor = { name: author["name"], kind: "user" };
   const fresh = body["fresh"] ?? false;
-  if (typeof fresh !== "boolean") throw new RequestError('"fresh" must be a boolean', 400);
+  if (typeof fresh !== "boolean") throw new HttpError('"fresh" must be a boolean', 400);
   const { runtime, target } = body;
   return {
     human,
@@ -207,25 +188,25 @@ function parseRunRequest(body: Record<string, unknown>): RunRequest {
 function parseBatchRequest(body: Record<string, unknown>): RunRequest & { page: string } {
   const { page, ...rest } = body;
   if (typeof page !== "string" || page === "") {
-    throw new RequestError('"page" is required: a page slug or external:<uuid> key', 400);
+    throw new HttpError('"page" is required: a page slug or external:<uuid> key', 400);
   }
   return { page, ...parseRunRequest(rest) };
 }
 
 function parseRuntime(runtime: unknown): AgentSessionRuntime {
   if (!isRecord(runtime) || !isRecord(runtime["spec"])) {
-    throw new RequestError('"runtime" must be {spec: {model, ...}, presets?}', 400);
+    throw new HttpError('"runtime" must be {spec: {model, ...}, presets?}', 400);
   }
   const spec = runtime["spec"];
   if (typeof spec["model"] !== "string" || spec["model"].trim() === "") {
-    throw new RequestError('"runtime.spec.model" is required', 400);
+    throw new HttpError('"runtime.spec.model" is required', 400);
   }
   const presets = runtime["presets"];
   if (
     presets !== undefined &&
     !(Array.isArray(presets) && presets.every((item) => typeof item === "string"))
   ) {
-    throw new RequestError('"runtime.presets" must be an array of strings', 400);
+    throw new HttpError('"runtime.presets" must be an array of strings', 400);
   }
   return {
     spec: spec as AgentSessionRuntime["spec"],
@@ -240,13 +221,13 @@ function parseSettingsPatch(body: Record<string, unknown>): SettingsPatch {
     (key) => key !== "grouping" && key !== "runtime",
   );
   if (unexpected === "autoRun") {
-    throw new RequestError(
+    throw new HttpError(
       "auto-run is a per-page comment agent in gavel's settings; PUT /agent-sessions/auto-run {page, autoRun} sets it",
       400,
     );
   }
   if (unexpected) {
-    throw new RequestError(
+    throw new HttpError(
       `settings have no field ${JSON.stringify(unexpected)}; use grouping or runtime`,
       400,
     );
@@ -256,7 +237,7 @@ function parseSettingsPatch(body: Record<string, unknown>): SettingsPatch {
     grouping !== undefined &&
     !AGENT_SESSION_GROUPINGS.includes(grouping as AgentSessionGrouping)
   ) {
-    throw new RequestError(
+    throw new HttpError(
       `"grouping" must be one of ${AGENT_SESSION_GROUPINGS.join(", ")}`,
       400,
     );
@@ -327,19 +308,19 @@ type AutoRunRequest = { page: string; autoRun: boolean };
 function parseAutoRunRequest(body: Record<string, unknown>): AutoRunRequest {
   const unexpected = Object.keys(body).find((key) => key !== "page" && key !== "autoRun");
   if (unexpected) {
-    throw new RequestError(
+    throw new HttpError(
       `auto-run request has no field ${JSON.stringify(unexpected)}; use page and autoRun`,
       400,
     );
   }
   const { page, autoRun } = body;
   if (typeof page !== "string" || page === "") {
-    throw new RequestError(
+    throw new HttpError(
       '"page" is required: a page slug or external:<uuid> key',
       400,
     );
   }
-  if (typeof autoRun !== "boolean") throw new RequestError('"autoRun" must be a boolean', 400);
+  if (typeof autoRun !== "boolean") throw new HttpError('"autoRun" must be a boolean', 400);
   return { page, autoRun };
 }
 
@@ -371,7 +352,7 @@ function enabledProjectPages(settings: CommentAgentSettings): string[] {
 
 function requestOrigin(req: IncomingMessage): string {
   const host = req.headers.host;
-  if (!host) throw new RequestError("request has no Host header", 400);
+  if (!host) throw new HttpError("request has no Host header", 400);
   return `http://${host}`;
 }
 
@@ -455,13 +436,22 @@ export function createAgentRuns(options: AgentRunsOptions) {
       ),
     }));
 
-  /** A stored session, re-checked against captain while it claims to run. */
-  async function verify(stored: AgentSession): Promise<AgentSession> {
+  const storedSession = (runId: string) =>
+    readAgentSessions(dir).sessions.find((entry) => entry.runId === runId);
+
+  /**
+   * A stored session, re-checked against captain while it claims to run, or
+   * undefined when it was forgotten meanwhile. Reads are not queued behind
+   * writes, so the file is read again after captain answers: a stop or a delete
+   * that landed during the call wins.
+   */
+  async function verify(stored: AgentSession): Promise<AgentSession | undefined> {
     if (stored.state !== "running") return stored;
     const snapshot = await captain.readRun(stored.runId);
-    if (snapshot && !snapshot.done) return stored;
+    const current = storedSession(stored.runId);
+    if (current?.state !== "running" || (snapshot && !snapshot.done)) return current;
     const ended: AgentSession = {
-      ...stored,
+      ...current,
       state: snapshot?.error ? "failed" : "ended",
       endedAt: new Date().toISOString(),
       ...(snapshot === null
@@ -478,7 +468,8 @@ export function createAgentRuns(options: AgentRunsOptions) {
     const { settings, sessions } = readAgentSessions(dir);
     const verified: AgentSession[] = [];
     await forEachInOrder(sessions, async (session) => {
-      verified.push(await verify(session));
+      const current = await verify(session);
+      if (current) verified.push(current);
     });
     return { settings, sessions: verified };
   }
@@ -580,17 +571,17 @@ export function createAgentRuns(options: AgentRunsOptions) {
           (key) => !["page", "project", "runtime"].includes(key),
         )
       )
-        throw new RequestError(
+        throw new HttpError(
           "Use page, project and runtime to create a session",
           400,
         );
       const { page, project } = body;
       if (typeof page !== "string" || !page || typeof project !== "string")
-        throw new RequestError("page and project are required", 400);
+        throw new HttpError("page and project are required", 400);
       if (!(await projects()).projects.some((entry) => entry.path === project))
-        throw new RequestError("Choose a project from Captain's catalog", 400);
+        throw new HttpError("Choose a project from Captain's catalog", 400);
       if (!statSync(project).isDirectory())
-        throw new RequestError("Project must be a directory", 400);
+        throw new HttpError("Project must be a directory", 400);
       const runtime = parseRuntime(body["runtime"]);
       const author = agentAuthor({
         model: runtime.spec.model,
@@ -628,9 +619,9 @@ export function createAgentRuns(options: AgentRunsOptions) {
   function runSetup(options: { page: string; origin: string; noRuntime: string }): { group: string; runOptions: RunOptions } {
     const { settings } = readAgentSessions(dir);
     const { runtime } = settings;
-    if (!runtime) throw new RequestError(options.noRuntime, 409);
+    if (!runtime) throw new HttpError(options.noRuntime, 409);
     if (options.page.startsWith("document:")) {
-      throw new RequestError(
+      throw new HttpError(
         `repository document ${options.page} cannot start a gavel-managed session: gavel runs sessions in its workspace root, not the document's repository; send its threads to a live session instead`,
         409,
       );
@@ -707,14 +698,14 @@ export function createAgentRuns(options: AgentRunsOptions) {
       const session = readAgentSessions(dir).sessions.find(
         (entry) => entry.sessionId === target.sessionId && entry.purpose === "target",
       );
-      if (session && (await verify(session)).state === "running") return;
+      if (session && (await verify(session))?.state === "running") return;
     } else {
       const live = await captain.listLiveSessions();
       if (live.some((entry) => entry.id === target.sessionId || entry.key === target.sessionId)) return;
     }
     const known = await (await commentsClient(dir)).agentSessions();
     if (known.some((entry) => entry.id === target.sessionId && deliverableManaged(entry))) return;
-    throw new RequestError(
+    throw new HttpError(
       target.kind === "managed" ? "Managed session is no longer available" : `Captain session ${target.label} is no longer live; choose another target`,
       409,
     );
@@ -728,13 +719,13 @@ export function createAgentRuns(options: AgentRunsOptions) {
     const { page, origin } = options;
     if (request.target) {
       if (request.fresh) {
-        throw new RequestError(
+        throw new HttpError(
           `page ${page} sends its threads to session ${request.target.sessionId}; "fresh" only applies to playground-managed runs`,
           400,
         );
       }
       if (request.runtime) {
-        throw new RequestError(
+        throw new HttpError(
           `page ${page} sends its threads to session ${request.target.sessionId}, which needs no runtime`,
           409,
         );
@@ -756,12 +747,12 @@ export function createAgentRuns(options: AgentRunsOptions) {
     const request = parseRunRequest(body);
     return serialized(async () => {
       const found = await findComment(dir, id);
-      if (!found) throw new CommentHttpError(`comment "${id}" not found`, 404);
+      if (!found) throw new HttpError(`comment "${id}" not found`, 404);
       if (found.comment.parentId) {
-        throw new CommentHttpError("only a thread root can be sent to an agent", 409);
+        throw new HttpError("only a thread root can be sent to an agent", 409);
       }
       if (!isUnresolvedStatus(found.comment.status)) {
-        throw new CommentHttpError(
+        throw new HttpError(
           `comment status "${found.comment.status}" cannot be sent to an agent`,
           409,
         );
@@ -785,7 +776,7 @@ export function createAgentRuns(options: AgentRunsOptions) {
   function runOnPage(body: Record<string, unknown>, origin: string) {
     const { page, ...request } = parseBatchRequest(body);
     return serialized(async () => {
-      const noOpenThread = new CommentHttpError(`page ${page} has no open thread to send to an agent`, 409);
+      const noOpenThread = new HttpError(`page ${page} has no open thread to send to an agent`, 409);
       const roots = (await readPage(dir, page)).filter((comment) => !comment.parentId && isUnresolvedStatus(comment.status));
       if (roots.length === 0) throw noOpenThread;
       const target = await resolveDeliverTarget(request, { page, origin });
@@ -840,11 +831,11 @@ export function createAgentRuns(options: AgentRunsOptions) {
     const method = req.method ?? "";
     const path = decodeURIComponent(rest);
     if (path.split("/").some((part) => part === ".." || part === "." || part === "")) {
-      throw new RequestError(`invalid agent run path ${JSON.stringify(path)}`, 400);
+      throw new HttpError(`invalid agent run path ${JSON.stringify(path)}`, 400);
     }
     const stop = kind === "runs" && method === "POST" && STOP_PATH.test(path);
     if (method !== "GET" && !stop) {
-      throw new RequestError(
+      throw new HttpError(
         `${method} ${kind}/${path} is not proxied; only GET and POST runs/{id}/stop are`,
         405,
       );
@@ -897,7 +888,7 @@ export function createAgentRuns(options: AgentRunsOptions) {
         (entry) => entry.runId === runId,
       );
       if (!stored) {
-        throw new RequestError(`no stored agent session has run ${runId}`, 404);
+        throw new HttpError(`no stored agent session has run ${runId}`, 404);
       }
       if (stored.state === "running") {
         const stop = await captain.fetch(
@@ -923,13 +914,13 @@ export function createAgentRuns(options: AgentRunsOptions) {
     });
   }
 
+  /** Captain accepted the stop, so this is why the run ended, whatever a poll saw meanwhile. */
   function markStopped(runId: string): void {
-    const session = readAgentSessions(dir).sessions.find(
-      (entry) => entry.runId === runId,
-    );
-    if (session?.state !== "running") return;
+    const session = storedSession(runId);
+    if (!session || session.state === "stopped") return;
+    const { error: _error, ...stopped } = session;
     replaceSession({
-      ...session,
+      ...stopped,
       state: "stopped",
       endedAt: new Date().toISOString(),
     });
@@ -945,30 +936,12 @@ export function createAgentRuns(options: AgentRunsOptions) {
     captainSessions,
     proxy,
     forgetSession,
-    sessions: (page?: string) => serialized(() => sessionsView(page)),
+    sessions: sessionsView,
   };
 }
 
 export type AgentRuns = ReturnType<typeof createAgentRuns>;
 
-function sendError(logger: ErrorLogger, res: ServerResponse, error: unknown): void {
-  const message = error instanceof Error ? error.message : String(error);
-  const status =
-    error instanceof CommentHttpError
-      ? error.statusCode
-      : error instanceof RequestError || error instanceof LaunchHttpError
-        ? error.status
-        : error instanceof CaptainUnreachableError ||
-            error instanceof CaptainHttpError
-          ? 502
-          : 500;
-  logger.error(`[agent-runs] ${status} ${message}`);
-  if (res.headersSent) {
-    res.end();
-    return;
-  }
-  sendJson(res, status, { error: message });
-}
 
 /**
  * Hands playground comments to agents through gavel's shared delivery: into a
@@ -983,7 +956,7 @@ function sendError(logger: ErrorLogger, res: ServerResponse, error: unknown): vo
  * every other `/__playground/comments/*` path with a 405.
  */
 export function registerAgentRunsMiddleware({ middlewares, logger, runs }: { middlewares: MiddlewareApp; logger: ErrorLogger; runs: AgentRuns }): void {
-  middlewares.use(AGENT_RUNS_ROUTE, (req, res, next) => {
+  middlewares.use(PLAYGROUND_PREFIX, (req, res, next) => {
     const url = new URL(req.url ?? "/", "http://playground.local");
     const method = req.method ?? "";
     const comment = AGENT_COMMENT_ROUTE.exec(url.pathname);
@@ -1017,11 +990,11 @@ export function registerAgentRunsMiddleware({ middlewares, logger, runs }: { mid
       try {
         if (isProjects) {
           if (method !== "GET")
-            throw new RequestError("GET lists projects", 405);
+            throw new HttpError("GET lists projects", 405);
           sendJson(res, 200, await runs.projects());
         } else if (isCreate) {
           if (method !== "POST")
-            throw new RequestError("POST creates a managed session", 405);
+            throw new HttpError("POST creates a managed session", 405);
           sendJson(
             res,
             201,
@@ -1032,12 +1005,12 @@ export function registerAgentRunsMiddleware({ middlewares, logger, runs }: { mid
           );
         } else if (isBatch) {
           if (method !== "POST") {
-            throw new RequestError("POST is required to run an agent on a page's open threads", 405);
+            throw new HttpError("POST is required to run an agent on a page's open threads", 405);
           }
           sendJson(res, 202, await runs.runOnPage(await readJsonBody(req), requestOrigin(req)));
         } else if (comment) {
           if (method !== "POST") {
-            throw new RequestError("POST is required to run an agent", 405);
+            throw new HttpError("POST is required to run an agent", 405);
           }
           const id = decodeURIComponent(comment[1] ?? "");
           sendJson(
@@ -1047,29 +1020,29 @@ export function registerAgentRunsMiddleware({ middlewares, logger, runs }: { mid
           );
         } else if (isSessions) {
           if (method !== "GET") {
-            throw new RequestError("GET reads the agent sessions and settings", 405);
+            throw new HttpError("GET reads the agent sessions and settings", 405);
           }
           sendJson(res, 200, await runs.sessions(url.searchParams.get("page") ?? undefined));
         } else if (isSettings) {
           if (method !== "PUT") {
-            throw new RequestError("PUT updates the agent session settings", 405);
+            throw new HttpError("PUT updates the agent session settings", 405);
           }
           sendJson(res, 200, {
             settings: await runs.updateSettings(await readJsonBody(req), requestOrigin(req)),
           });
         } else if (isAutoRun) {
           if (method !== "PUT") {
-            throw new RequestError("PUT sets whether a page's new comments are delivered automatically", 405);
+            throw new HttpError("PUT sets whether a page's new comments are delivered automatically", 405);
           }
           sendJson(res, 200, await runs.setPageAutoRun(await readJsonBody(req), requestOrigin(req)));
         } else if (isCaptain) {
           if (method !== "GET") {
-            throw new RequestError("GET lists the live captain sessions", 405);
+            throw new HttpError("GET lists the live captain sessions", 405);
           }
           sendJson(res, 200, { sessions: await runs.captainSessions(url.searchParams.get("page") ?? undefined, url.searchParams.getAll("linked")) });
         } else if (entry) {
           if (method !== "DELETE") {
-            throw new RequestError("DELETE ends and forgets an agent session", 405);
+            throw new HttpError("DELETE ends and forgets an agent session", 405);
           }
           await runs.forgetSession(decodeURIComponent(entry[1] ?? ""));
           sendJson(res, 200, { removed: true });
@@ -1083,7 +1056,7 @@ export function registerAgentRunsMiddleware({ middlewares, logger, runs }: { mid
           );
         }
       } catch (error) {
-        sendError(logger, res, error);
+        sendError(logger, res, error, "agent-runs");
       }
     })();
   });
@@ -1093,9 +1066,6 @@ export function playgroundAgentRuns(runs: AgentRuns): Plugin {
   return {
     name: "playground-agent-runs",
     configureServer(server) {
-      registerAgentRunsMiddleware({ middlewares: server.middlewares, logger: server.config.logger, runs });
-    },
-    configurePreviewServer(server) {
       registerAgentRunsMiddleware({ middlewares: server.middlewares, logger: server.config.logger, runs });
     },
   };

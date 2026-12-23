@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   createSource,
-  listFolderPages,
+  listPages,
   pagePath,
   pagesFilePath,
   readPagesFile,
@@ -56,12 +56,12 @@ describe("pages store", () => {
     write("docs/guide.md");
 
     expect(() => pagePath(pagesDir, "docs/guide")).toThrow(
-      expect.objectContaining({ statusCode: 409, message: expect.stringContaining("docs/guide.tsx and docs/guide.md") }),
+      expect.objectContaining({ status: 409, message: expect.stringContaining("docs/guide.tsx and docs/guide.md") }),
     );
   });
 
   it.each(["../outside", "docs/../../outside", "/etc/passwd", "Docs/Guide"])("refuses the slug %s", (slug) => {
-    expect(() => pagePath(pagesDir, slug)).toThrow(expect.objectContaining({ statusCode: 400 }));
+    expect(() => pagePath(pagesDir, slug)).toThrow(expect.objectContaining({ status: 400 }));
   });
 
   it("creates a markdown page and reads and writes it back through its slug", () => {
@@ -76,7 +76,7 @@ describe("pages store", () => {
     write("docs/guide.tsx");
 
     expect(() => createSource(pagesDir, "docs/guide", "# Guide\n", ".md")).toThrow(
-      expect.objectContaining({ statusCode: 409 }),
+      expect.objectContaining({ status: 409 }),
     );
   });
 
@@ -88,7 +88,21 @@ describe("pages store", () => {
     write("docs/_partial.md");
     write("docs/notes.txt");
 
-    expect(listFolderPages(pagesDir, "docs")).toEqual(["docs/guide", "docs/intro", "docs/widget"]);
+    expect(listPages(pagesDir, { folder: "docs" }).map((page) => page.slug)).toEqual(["docs/guide", "docs/intro", "docs/widget"]);
+  });
+
+  it("lists every page once, saying on the page itself when two files claim its slug", () => {
+    write("solo.tsx");
+    write("docs/guide.md");
+    write("docs/guide.tsx");
+
+    const pages = listPages(pagesDir);
+
+    expect(pages.map((page) => [page.slug, page.files.map((file) => file.slice(pagesDir.length + 1))])).toEqual([
+      ["docs/guide", ["docs/guide.md", "docs/guide.tsx"]],
+      ["solo", ["solo.tsx"]],
+    ]);
+    expect(pages.map((page) => page.error)).toEqual([expect.stringContaining('two pages for slug "docs/guide"'), undefined]);
   });
 
   describe("pages files", () => {
@@ -119,7 +133,7 @@ describe("pages store", () => {
       write(helper, "export const a = 3;\n");
 
       expect(() => writePagesFile(pagesDir, helper, "export const a = 2;\n", hash)).toThrow(
-        expect.objectContaining({ statusCode: 409, message: expect.stringContaining("changed since it was opened") }),
+        expect.objectContaining({ status: 409, message: expect.stringContaining("changed since it was opened") }),
       );
       expect(readFileSync(join(pagesDir, helper), "utf8")).toBe("export const a = 3;\n");
     });
@@ -132,7 +146,7 @@ describe("pages store", () => {
       const opened = readPagesFile(pagesDir, file);
       expect(writePagesFile(pagesDir, file, updated, opened.hash)).toEqual({ file, hash: sourceHash(updated) });
       expect(readPagesFile(pagesDir, file).source).toBe(updated);
-      expect(() => writePagesFile(pagesDir, file, source, opened.hash)).toThrow(expect.objectContaining({ statusCode: 409 }));
+      expect(() => writePagesFile(pagesDir, file, source, opened.hash)).toThrow(expect.objectContaining({ status: 409 }));
     });
 
     it.each([
@@ -145,7 +159,7 @@ describe("pages store", () => {
     ])("refuses %s", (_name, rel, statusCode) => {
       write("docs/guide.md", "# guide");
 
-      expect(() => pagesFilePath(pagesDir, rel)).toThrow(expect.objectContaining({ statusCode }));
+      expect(() => pagesFilePath(pagesDir, rel)).toThrow(expect.objectContaining({ status: statusCode }));
     });
 
     it("refuses a symlinked file and a file under a symlinked directory", () => {
@@ -156,10 +170,10 @@ describe("pages store", () => {
 
       try {
         expect(() => pagesFilePath(pagesDir, "docs/_helper/link.tsx")).toThrow(
-          expect.objectContaining({ statusCode: 400, message: expect.stringContaining("symbolic link") }),
+          expect.objectContaining({ status: 400, message: expect.stringContaining("symbolic link") }),
         );
         expect(() => pagesFilePath(pagesDir, "docs/linked/leak.tsx")).toThrow(
-          expect.objectContaining({ statusCode: 400, message: expect.stringContaining("symbolic link") }),
+          expect.objectContaining({ status: 400, message: expect.stringContaining("symbolic link") }),
         );
       } finally {
         rmSync(outside, { recursive: true, force: true });

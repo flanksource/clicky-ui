@@ -14,6 +14,5 @@ export function playgroundProduction(options: { root: string }): Plugin {
       if (id === resolve(root, "src/App.tsx")) return { code: code.replace('from "./comments/useComments"', 'from "./browser-mode/comments"'), map: null };
       return;
     },
-    configureServer() { throw new Error("Browser-only playground requires scripts/playground-prod.mjs, not a Vite server"); },
   };
 }

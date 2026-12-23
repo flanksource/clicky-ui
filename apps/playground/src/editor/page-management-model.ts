@@ -10,6 +10,9 @@ export function foldersFromSlugs(slugs: readonly string[]): string[] {
   return [...folders].sort((left, right) => left.localeCompare(right));
 }
 
+/** The move endpoint rewrites component pages only. */
+export const MARKDOWN_MOVE_UNAVAILABLE = "Markdown pages cannot be moved or renamed here yet; rename the file on disk";
+
 export function pageFolder(slug: string): string {
   return slug.split("/").slice(0, -1).join("/");
 }

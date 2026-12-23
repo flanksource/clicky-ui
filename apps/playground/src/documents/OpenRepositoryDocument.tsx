@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ActionError, Button, InputField, Modal } from "@flanksource/clicky-ui";
 import { documentPath, type DocumentRepository } from "./types";
-import { documentError, documentJson, workspaceURL } from "./api";
+import { asError } from "../api";
+import { documentJson, workspaceURL } from "./api";
 
 export function OpenRepositoryDocument({
   repository,
@@ -36,7 +37,7 @@ export function OpenRepositoryDocument({
                 await documentJson(workspaceURL("file", repository.root, path));
                 setVerified(id);
               })()
-                .catch((cause: unknown) => setError(documentError(cause)))
+                .catch((cause: unknown) => setError(asError(cause)))
                 .finally(() => setBusy(false));
             }}
           >

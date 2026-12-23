@@ -15,6 +15,8 @@ export type MappingContext = {
   generation: string;
   /** Entries the latest root response opened: the active path and search hits. */
   openKeys: ReadonlySet<string>;
+  /** Bumped when files under a folder change on disk. */
+  revisionOf: (key: string) => number;
   /** Children already fetched or inlined for a folder key. */
   childrenOf: (key: string) => NavigationEntry[] | undefined;
   loadChildren: (entry: NavigationEntry) => () => Promise<NavChildren>;
@@ -56,7 +58,7 @@ function mapGroup(entry: NavigationEntry, ctx: MappingContext): AppShellNavGroup
     defaultCollapsed: true,
     ...(ctx.openKeys.has(entry.key) ? { forceExpanded: true } : {}),
     ...(loaded ? mapEntries(loaded, ctx) : { groups: [], items: [] }),
-    ...(entry.hasChildren ? { loadChildren: ctx.loadChildren(entry), version: `${ctx.generation}|${fingerprint(entry)}` } : {}),
+    ...(entry.hasChildren ? { loadChildren: ctx.loadChildren(entry), version: `${ctx.generation}|${fingerprint(entry)}|${ctx.revisionOf(entry.key)}` } : {}),
     ...(entry.slug === undefined ? {} : { item: mapItem(entry, ctx, { key: itemKey, menu: menus.item, withBadge: false }) }),
     ...(menus.group ? { contextMenu: menus.group.items, contextMenuLabel: menus.group.label } : {}),
   };

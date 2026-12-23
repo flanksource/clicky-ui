@@ -5,19 +5,16 @@ import { join, relative } from "node:path";
 import type { Plugin } from "vite";
 
 import type { CaptainPromptSummary } from "./captain-client";
-import { RequestError, describeError, sendError } from "./prompt-runs-errors";
-import {
-  readJsonBody,
-  sendJson,
-  type CommentCreatedEvent,
-} from "./comments-server";
+import { describeError, HttpError, isRecord, readJsonBody, sendError, sendJson } from "./http";
+import { PLAYGROUND_PREFIX } from "../src/routes";
+import type { CommentCreatedEvent } from "./comments-server";
 import {
   assertElementContext,
   type StoredAuthor,
 } from "./comments-store";
 import { persistPromptResult } from "./prompt-run-results";
 import { prepareRepositoryFolder } from "./repository-folder";
-import { LaunchClient, LaunchHttpError } from "./launch-client";
+import { gavelRequest, LaunchClient, LaunchHttpError } from "./launch-client";
 import { fixedGavel, type GavelEndpoint } from "./gavel-launch-server";
 import { RepositoryDocuments } from "./repository-documents";
 import { repositoryPromptDirectory } from "./repository-prompt-directory";
@@ -25,8 +22,6 @@ import {
   PromptAssociations,
   type PromptAssociation,
 } from "./prompt-associations";
-
-export const PROMPT_RUNS_ROUTE = "/__playground";
 
 export type PromptRunsOptions = {
   /** The `.playground` directory for prompt associations and host metadata. */
@@ -63,8 +58,9 @@ export type PromptRun = {
 
 const PROMPT_ROUTE = /^\/prompts\/([^/]+)$/;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+/** A run request refused before Gavel or Captain saw it. */
+function invalid(message: string): HttpError {
+  return new HttpError(message, 400, { hint: "The run request was rejected before reaching Captain; fix the field named above." });
 }
 
 type RunRequest = {
@@ -85,7 +81,7 @@ type RunRequest = {
 function requireString(body: Record<string, unknown>, key: string): string {
   const value = body[key];
   if (typeof value !== "string" || value.trim() === "") {
-    throw new RequestError(`"${key}" must be a non-empty string`, 400);
+    throw invalid(`"${key}" must be a non-empty string`);
   }
   return value;
 }
@@ -106,52 +102,43 @@ function parseRunRequest(body: Record<string, unknown>): RunRequest {
   ];
   const unexpected = Object.keys(body).find((key) => !allowed.includes(key));
   if (unexpected) {
-    throw new RequestError(
-      `request body has unexpected field ${JSON.stringify(unexpected)}`,
-      400,
-    );
+    throw invalid(`request body has unexpected field ${JSON.stringify(unexpected)}`);
   }
   const { variables, presets, spec, element, author } = body;
   if (!isRecord(variables))
-    throw new RequestError('"variables" must be an object', 400);
+    throw invalid('"variables" must be an object');
   if (
     !(
       Array.isArray(presets) &&
       presets.every((item) => typeof item === "string")
     )
   ) {
-    throw new RequestError('"presets" must be an array of strings', 400);
+    throw invalid('"presets" must be an array of strings');
   }
   if (
     !isRecord(spec) ||
     typeof spec["model"] !== "string" ||
     spec["model"].trim() === ""
   ) {
-    throw new RequestError(
-      '"spec" must be a runtime with a model, e.g. {"mode":"cli","model":"anthropic/claude-sonnet-4-6"}',
-      400,
-    );
+    throw invalid('"spec" must be a runtime with a model, e.g. {"mode":"cli","model":"anthropic/claude-sonnet-4-6"}');
   }
   if (
     !isRecord(author) ||
     typeof author["name"] !== "string" ||
     !author["name"]
   ) {
-    throw new RequestError(
-      '"author" is required, e.g. {"name":"You","kind":"user"}',
-      400,
-    );
+    throw invalid('"author" is required, e.g. {"name":"You","kind":"user"}');
   }
   if (author["kind"] !== "user") {
-    throw new RequestError("only a human user can run a prompt", 403);
+    throw new HttpError("only a human user can run a prompt", 403);
   }
   if (!isRecord(element))
-    throw new RequestError('"element" context is required', 400);
+    throw invalid('"element" context is required');
   try {
     // The result comment stores this capture; reject it before captain spends a run.
     assertElementContext(element);
   } catch (error) {
-    throw new RequestError(describeError(error), 400);
+    throw invalid(describeError(error));
   }
   return {
     promptId: requireString(body, "promptId"),
@@ -170,7 +157,7 @@ function parseRunRequest(body: Record<string, unknown>): RunRequest {
 
 function requestOrigin(req: IncomingMessage): string {
   const host = req.headers.host;
-  if (!host) throw new RequestError("request has no Host header", 400);
+  if (!host) throw invalid("request has no Host header");
   return `http://${host}`;
 }
 
@@ -180,6 +167,7 @@ export function createPromptRuns(options: PromptRunsOptions) {
   const gavel = new LaunchClient(endpoint, options.workspace);
   const associations = new PromptAssociations(dir);
   const processing = new Set<string>();
+  const reconciling = new Map<string, Promise<PromptAssociation>>();
   const preparationPages = new Map<string, { page: string; revision: string; directory: string; files?: string[] }>();
   const directoryFor = async (page?: string) => {
     if (!page?.startsWith("document:") && !page?.startsWith("folder:")) return options.workspace;
@@ -191,10 +179,8 @@ export function createPromptRuns(options: PromptRunsOptions) {
   };
   const documentRevision = async (page: string) => {
     const target = new RepositoryDocuments(dir).document(page);
-    const response = await fetch(new URL(`/api/workspace/file?${new URLSearchParams({ root: target.repository.root, path: target.path })}`, await endpoint.url()));
-    const file = await response.json() as { revision: string; error?: string };
-    if (!response.ok) throw new RequestError(file.error ?? "Cannot read document revision", response.status);
-    return file.revision;
+    const query = new URLSearchParams({ root: target.repository.root, path: target.path });
+    return (await gavelRequest<{ revision: string }>(endpoint, `/api/workspace/file?${query}`)).revision;
   };
   const publicRun = (entry: PromptAssociation): PromptRun => ({
     runId: entry.runId,
@@ -208,7 +194,17 @@ export function createPromptRuns(options: PromptRunsOptions) {
     ...(entry.error ? { error: entry.error } : {}),
   });
 
-  async function reconcile(
+  /** One reconcile per association at a time: the follower and a repeated start share it. */
+  function reconcile(entry: PromptAssociation): Promise<PromptAssociation> {
+    let pending = reconciling.get(entry.associationId);
+    if (!pending) {
+      pending = reconcileOnce(entry).finally(() => reconciling.delete(entry.associationId));
+      reconciling.set(entry.associationId, pending);
+    }
+    return pending;
+  }
+
+  async function reconcileOnce(
     entry: PromptAssociation,
   ): Promise<PromptAssociation> {
     let snapshot = entry.runId.startsWith("pending:")
@@ -265,7 +261,7 @@ export function createPromptRuns(options: PromptRunsOptions) {
   ): Promise<PromptRun> {
     const request = parseRunRequest(body);
     if (!/^[a-f0-9-]{36}$/.test(request.associationId))
-      throw new RequestError("invalid association identity", 422);
+      throw new HttpError("invalid association identity", 422);
     let entry = associations
       .all()
       .find((candidate) => candidate.associationId === request.associationId);
@@ -274,7 +270,7 @@ export function createPromptRuns(options: PromptRunsOptions) {
         entry.associationId,
       ).request;
       if (!isDeepStrictEqual(previous, request))
-        throw new RequestError(
+        throw new HttpError(
           "association already belongs to another request",
           409,
         );
@@ -282,20 +278,20 @@ export function createPromptRuns(options: PromptRunsOptions) {
       return publicRun(await reconcile(entry));
     }
     const preparedDocument = preparationPages.get(request.preparationId);
-    if (request.page.startsWith("document:") && (preparedDocument?.page !== request.page || preparedDocument.revision !== await documentRevision(request.page))) throw new RequestError("Document changed; reload the prompt form before running", 409);
+    if (request.page.startsWith("document:") && (preparedDocument?.page !== request.page || preparedDocument.revision !== await documentRevision(request.page))) throw new HttpError("Document changed; reload the prompt form before running", 409);
     if (request.page.startsWith("folder:")) {
       const current = await prepareRepositoryFolder({ dir, endpoint, page: request.page });
       if (preparedDocument?.page !== request.page || preparedDocument.revision !== current.revision)
-        throw new RequestError("Folder contents changed; reload the prompt form before running", 409);
+        throw new HttpError("Folder contents changed; reload the prompt form before running", 409);
     }
     if (preparedDocument?.files && Object.hasOwn(request.variables, "files"))
-      throw new RequestError("Review files are owned by the prepared review scope", 400);
+      throw invalid("Review files are owned by the prepared review scope");
     const { prompt: detail } = await gavel.prompt(
       request.preparationId,
       request.promptId,
     );
     if (detail.version !== request.promptVersion)
-      throw new RequestError("Prompt changed; reload it before running", 409);
+      throw new HttpError("Prompt changed; reload it before running", 409);
     const directory = preparedDocument?.directory ?? await directoryFor(request.page);
     const launch = {
       preparationId: request.preparationId,
@@ -398,7 +394,7 @@ export type PromptRuns = ReturnType<typeof createPromptRuns>;
  */
 export function registerPromptRunsMiddleware({ middlewares, logger, runs }: { middlewares: MiddlewareApp; logger: ErrorLogger; runs: PromptRuns }): void {
   runs.resume(logger);
-  middlewares.use(PROMPT_RUNS_ROUTE, (req, res, next) => {
+  middlewares.use(PLAYGROUND_PREFIX, (req, res, next) => {
     const url = new URL(req.url ?? "/", "http://playground.local");
     const method = req.method ?? "";
     const single = PROMPT_ROUTE.exec(url.pathname);
@@ -419,7 +415,7 @@ export function registerPromptRunsMiddleware({ middlewares, logger, runs }: { mi
             ),
           });
         } else if (method !== "GET") {
-          throw new RequestError(
+          throw new HttpError(
             `${method} is not allowed; GET reads prompts and runs, POST /prompt-runs starts one`,
             405,
           );
@@ -435,7 +431,7 @@ export function registerPromptRunsMiddleware({ middlewares, logger, runs }: { mi
           );
         }
       } catch (error) {
-        sendError(logger, res, error);
+        sendError(logger, res, error, "prompt-runs");
       }
     })();
   });
@@ -445,9 +441,6 @@ export function playgroundPromptRuns(runs: PromptRuns): Plugin {
   return {
     name: "playground-prompt-runs",
     configureServer(server) {
-      registerPromptRunsMiddleware({ middlewares: server.middlewares, logger: server.config.logger, runs });
-    },
-    configurePreviewServer(server) {
       registerPromptRunsMiddleware({ middlewares: server.middlewares, logger: server.config.logger, runs });
     },
   };

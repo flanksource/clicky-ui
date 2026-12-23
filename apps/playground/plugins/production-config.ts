@@ -3,6 +3,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { sourceRoots, type SourceRoot } from "./source-roots";
+import { SOURCE_ROOTS_ROUTE } from "../src/routes";
 
 async function environment(root: string) {
   const env: Record<string, string> = {};
@@ -33,7 +34,7 @@ export async function vocabularyOptions(options: { root: string; sourceRoots?: r
     if (!isAbsolute(directory) || !(await stat(directory)).isDirectory()) throw new Error(`Source root must be an existing absolute directory: ${directory}`);
     return realpath(directory);
   })))];
-  return { roots, pagesDir, sourceRoots: sourceRoots(canonical.map((directory, index) => ({ directory, url: `/__playground/source-roots/${index}/` }))) };
+  return { roots, pagesDir, sourceRoots: sourceRoots(canonical.map((directory, index) => ({ directory, url: `${SOURCE_ROOTS_ROUTE}${index}/` }))) };
 }
 
 export async function productionConfig(root: string) {

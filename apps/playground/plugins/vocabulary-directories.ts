@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { globSync } from "node:fs";
 import { readdir, readFile, realpath } from "node:fs/promises";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CommentVocabularyItem } from "../../../packages/ui/src/comments/comment-vocabulary";
 import { readStaticExports, type MetadataGlob } from "./static-metadata";
@@ -125,21 +125,31 @@ async function installedVersions(): Promise<string[]> {
   }));
 }
 
+/**
+ * The vocabulary pages under `roots`, reloaded when told a file changed. A load
+ * that fails leaves the last good snapshot serving comments; only discovery
+ * reports the failure.
+ */
 export function directoryVocabulary(options: Options) {
   let snapshot: VocabularySnapshot | undefined;
   let files = new Map<string, string>();
   let failure: unknown;
   let pending: Promise<VocabularySnapshot> | undefined;
+  let stale = true;
+  let sources = new Set<string>();
+  const directories = [...options.roots, ...(options.pagesDir ? [options.pagesDir] : [])].map(root => resolve(root));
   const load = async (): Promise<VocabularySnapshot> => {
+    stale = false;
     const pages = await vocabularyPages(options);
     const srcDirectory = options.pagesDir ? dirname(await realpath(options.pagesDir)) : undefined;
-    files = new Map(pages.map(page => [page.slug, page.file]));
     const versions = await installedVersions();
     const catalogs: VocabularySnapshot["catalogs"] = [];
+    const read = new Set<string>();
     for (const page of pages) {
       const files = new Set(await liveSourceGraph({ root: page.root, files: [page.file], aliases: {}, libraryImports: [], sourceRoots: options.sourceRoots, allowedRoots: options.sourceRoots.map(root => root.directory) }));
       for (const file of page.metadataFiles) files.add(file);
       const hash = createHash("sha256").update(JSON.stringify(versions));
+      for (const file of files) read.add(file);
       for (const file of [...files].sort()) hash.update(file).update(await readFile(file));
       const previewRevision = hash.digest("hex").slice(0, 20);
       catalogs.push({ alias: page.alias, slug: page.slug, file: displayFile(page, srcDirectory), page: `${sourceUrl(page.file, options.sourceRoots)}?vocabVersion=${previewRevision}`, instructions: page.instructions, previewRevision });
@@ -147,30 +157,45 @@ export function directoryVocabulary(options: Options) {
     const items = pages.flatMap(page => page.items);
     const revision = createHash("sha256").update(JSON.stringify({ catalogs, items })).digest("hex").slice(0, 20);
     failure = undefined;
+    files = new Map(pages.map(page => [page.slug, page.file]));
+    sources = read;
     if (snapshot?.revision === revision) return snapshot;
     snapshot = { revision, catalogs, items };
     return snapshot;
   };
-  const current = () => {
-    if (failure) throw failure;
-    if (!snapshot) throw new Error("Vocabulary pages have not been loaded");
-    return snapshot;
+  const refresh = () => {
+    pending ??= load().catch(cause => { failure = cause; throw cause; }).finally(() => { pending = undefined; });
+    return pending;
   };
   return {
-    refresh() {
-      pending ??= load().catch(cause => { failure = cause; throw cause; }).finally(() => { pending = undefined; });
-      return pending;
+    refresh,
+    /** The snapshot of the files as they are now; rejects while a vocabulary page is bad. */
+    async latest(): Promise<VocabularySnapshot> {
+      if (stale) {
+        // A load already under way started before the change.
+        await pending?.catch(() => undefined);
+        return refresh();
+      }
+      if (pending) return pending;
+      if (failure || !snapshot) return refresh();
+      return snapshot;
     },
-    items: () => current().items,
+    /** Marks the snapshot stale when `file` can affect it, and answers whether it does. */
+    changed(file: string): boolean {
+      const path = resolve(file);
+      const relevant = sources.has(path) || directories.some(directory => path === directory || path.startsWith(directory + sep));
+      stale ||= relevant;
+      return relevant;
+    },
+    /** The files the current snapshot was built from, which a watcher has to cover. */
+    sources: () => [...sources],
+    items: () => snapshot?.items ?? [],
     instructions(alias: string) {
-      const catalog = current().catalogs.find(catalog => catalog.alias === alias);
+      const catalog = snapshot?.catalogs.find(catalog => catalog.alias === alias);
       if (!catalog) throw new Error(`Unknown vocabulary alias ${alias}`);
       return catalog.instructions;
     },
     /** The absolute file behind a vocabulary page slug, or undefined when no vocabulary page has that slug. */
-    pageFile(slug: string): string | undefined {
-      current();
-      return files.get(slug);
-    },
+    pageFile: (slug: string): string | undefined => files.get(slug),
   };
 }

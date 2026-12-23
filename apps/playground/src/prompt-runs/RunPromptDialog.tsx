@@ -26,7 +26,7 @@ import type { ChatModel } from "@flanksource/clicky-ui/chat";
 import { UiRefresh, UiStack } from "@flanksource/clicky-ui/icons";
 
 import type { CommentElementCaptureContext } from "../../plugins/comments-model";
-import { ApiError } from "../comments/useComments";
+import { ApiError, errorMessage } from "../api";
 import {
   fetchModelCatalog,
   fetchRuntimeCatalog,
@@ -49,10 +49,6 @@ import {
   seedRuntime,
   sourceFile,
 } from "./seed";
-
-function describeError(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
 
 /** The element a prompt runs against, captured when the menu action fired. */
 export type PromptTarget = {
@@ -180,7 +176,7 @@ function PromptError({
   const reported =
     error instanceof ApiError
       ? error.diagnostics
-      : { message: describeError(error), context: [] };
+      : { message: errorMessage(error), context: [] };
   const hint = reported.context.find(([label]) => label === "Hint")?.[1];
   return (
     <div className="space-y-2">
@@ -228,7 +224,7 @@ class StageError extends Error {
     readonly stage: Stage,
     readonly reason: unknown,
   ) {
-    super(describeError(reason));
+    super(errorMessage(reason));
   }
 }
 

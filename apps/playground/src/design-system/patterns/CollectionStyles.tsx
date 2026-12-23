@@ -30,7 +30,7 @@ import { ObjectArrayPattern } from "./ObjectArrayPattern";
 import {
   InfiniteScrollDemo,
   LiveTailDemo,
-} from "../../pages/components/logs-live-tail";
+} from "./log-stream-demos";
 
 // Choosing a collection style is choosing which question the screen answers.
 // Each entry below names that question first, because "which is prettier" is the

@@ -1,13 +1,15 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { CommentVocabularyItem } from "../../../../packages/ui/src/comments/comment-vocabulary";
-import { request } from "../comments/useComments";
 import { VocabularyContext } from "./context";
 import { createVocabularyPreviews, useVocabularyPreview, type PreviewJob } from "./previews";
 import { VocabularyPreviewGenerator } from "./VocabularyPreviewGenerator";
+import { vocabulariesQuery } from "./query";
+import { queryClient, useQueryError } from "../query-client";
 import { setVocabularyPages } from "../registry";
-import type { VocabularySnapshot } from "./types";
 
 const JobsContext = createContext<PreviewJob[]>([]);
+const POLL_MS = 5000;
 
 export function VocabularyGenerationHost() {
   return <>{useContext(JobsContext).map(job => <VocabularyPreviewGenerator key={job.id} job={job} />)}</>;
@@ -21,49 +23,22 @@ function PreviewImage({ item }: { item: CommentVocabularyItem }) {
 }
 
 export function VocabularyProvider({ children }: { children: ReactNode }) {
-  const [snapshot, setSnapshot] = useState<VocabularySnapshot | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const query = useQuery({ ...vocabulariesQuery, refetchInterval: POLL_MS }, queryClient);
+  const snapshot = query.data ?? null;
+  const error = useQueryError(query, "vocabularies");
   const [jobs, setJobs] = useState<PreviewJob[]>([]);
   const previews = useMemo(() => createVocabularyPreviews({ storage: () => localStorage, generate: (catalog, count) => new Promise((resolve, reject) => {
     const finish = () => setJobs(current => current.filter(job => job !== pending));
     const pending: PreviewJob = { id: crypto.randomUUID(), catalog, count, resolve: images => { finish(); resolve(images); }, reject: error => { finish(); reject(error); } };
     setJobs(current => [...current, pending]);
   }) }), []);
-  useSyncExternalStore(previews.subscribe, previews.getVersion, previews.getVersion);
-  const refreshRef = useRef<() => void>(() => {});
-  const retry = useCallback(() => refreshRef.current(), []);
-  useEffect(() => {
-    const controller = new AbortController();
-    let pending = false;
-    const refresh = async () => {
-      if (pending || controller.signal.aborted) return;
-      pending = true;
-      setRefreshing(true);
-      try {
-        const data = await request<VocabularySnapshot>("/__playground/vocabularies", { signal: controller.signal });
-        if (typeof data.revision !== "string" || !Array.isArray(data.items) || !Array.isArray(data.catalogs)) throw new Error("Invalid vocabulary catalog response");
-        for (const catalog of data.catalogs) if (![catalog.alias, catalog.slug, catalog.file, catalog.page, catalog.instructions, catalog.previewRevision].every(value => typeof value === "string" && value.trim())) throw new Error("Invalid vocabulary page catalog response");
-        if (!controller.signal.aborted) {
-          setSnapshot(current => current?.revision === data.revision ? current : data);
-          setError(null);
-        }
-      } catch (cause) {
-        if (!controller.signal.aborted) setError(cause);
-      } finally {
-        pending = false;
-        if (!controller.signal.aborted) setRefreshing(false);
-      }
-    };
-    refreshRef.current = () => void refresh();
-    const visibleRefresh = () => { if (document.visibilityState !== "hidden") void refresh(); };
-    visibleRefresh();
-    const timer = window.setInterval(visibleRefresh, 5000);
-    window.addEventListener("focus", visibleRefresh);
-    document.addEventListener("visibilitychange", visibleRefresh);
-    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("focus", visibleRefresh); document.removeEventListener("visibilitychange", visibleRefresh); };
-  }, []);
+  const version = useSyncExternalStore(previews.subscribe, previews.getVersion, previews.getVersion);
+  const failures = useMemo(() => previews.failures(), [previews, version]);
+  // A retry while a read is out waits for it rather than starting another.
+  const retry = useCallback(() => void queryClient.refetchQueries({ queryKey: vocabulariesQuery.queryKey }, { cancelRefetch: false }), []);
   useEffect(() => { if (snapshot) { previews.configure(snapshot); setVocabularyPages(snapshot.catalogs); } }, [snapshot, previews]);
   const vocabulary = useMemo(() => snapshot ? { items: snapshot.items, renderPreview: (item: CommentVocabularyItem) => <PreviewImage item={item} /> } : undefined, [snapshot]);
-  return <VocabularyContext.Provider value={{ vocabulary: error === null ? vocabulary : undefined, snapshot, error, refreshing, retry, previews, failures: previews.failures() }}><JobsContext.Provider value={jobs}>{children}</JobsContext.Provider></VocabularyContext.Provider>;
+  // A later failed poll keeps the last good vocabulary; `error` says it may be out of date.
+  const value = useMemo(() => ({ vocabulary, snapshot, error, retry, previews, failures }), [vocabulary, snapshot, error, retry, previews, failures]);
+  return <VocabularyContext.Provider value={value}><JobsContext.Provider value={jobs}>{children}</JobsContext.Provider></VocabularyContext.Provider>;
 }

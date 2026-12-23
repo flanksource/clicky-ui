@@ -47,7 +47,7 @@ describe("repository prompt directory", () => {
                     },
                   ]
                 : [];
-          return new Response(JSON.stringify(children));
+          return Response.json(children);
         }),
       );
       expect(
@@ -71,7 +71,7 @@ describe("repository prompt directory", () => {
     temporary.push(dir);
     const root = "/enabled/repo";
     const repo = new RepositoryDocuments(dir).add({ root, name: "repo" });
-    const fetch = vi.fn().mockImplementation(async () => new Response("[]"));
+    const fetch = vi.fn().mockImplementation(async () => Response.json([]));
     vi.stubGlobal("fetch", fetch);
     expect(
       await repositoryPromptDirectory({

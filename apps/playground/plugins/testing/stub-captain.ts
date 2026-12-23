@@ -17,6 +17,9 @@ export type StubCall = { method: string; url: string; body: unknown };
 
 type StubRun = { done: boolean; sessionId: string; chat: boolean };
 
+/** A chat run's session id, a run status read, or the answer to a stop. */
+type Held = "sessionId" | "runRead" | "stop";
+
 /**
  * A captain that records every request and answers the prompt catalog, run
  * start, message, stop and stream endpoints. Chat runs stream their session id
@@ -42,6 +45,17 @@ export class StubCaptain {
   server!: Server;
   private nextRun = 1;
   private streams = new Set<ServerResponse>();
+  private gates = new Map<Held, Promise<void>>();
+
+  /** Holds every later answer of one kind until the returned function is called. */
+  hold(kind: Held): () => void {
+    let release = () => {};
+    this.gates.set(kind, new Promise<void>((done) => { release = done; }));
+    return () => {
+      this.gates.delete(kind);
+      release();
+    };
+  }
 
   async listen(): Promise<string> {
     this.server = createHttpServer((req, res) => void this.handle(req, res));
@@ -94,6 +108,7 @@ export class StubCaptain {
     if (method === "GET" && path === "/api/runs") return json(200,{runs:[]});
     const execution = /^\/api\/runs\/([^/]+)$/.exec(path)?.[1];
     if (method === "GET" && execution) {
+      await this.gates.get("runRead");
       const state = this.runs.get(execution);
       if (!state) return json(404,{error:"unknown run"});
       const summary = this.nextSummary.data;
@@ -139,12 +154,14 @@ export class StubCaptain {
           return;
         }
         this.streams.add(res);
+        await this.gates.get("sessionId");
         res.write(
           `event: state\ndata: ${JSON.stringify({ runId: run[1], sessionId: state.sessionId })}\n\n`,
         );
         return;
       }
       if (method === "GET" && !run[2]) {
+        await this.gates.get("runRead");
         return json(200, {
           run: { runId: run[1], sessionId: state.sessionId },
           entries: [],
@@ -156,6 +173,7 @@ export class StubCaptain {
       }
       if (method === "POST" && run[2] === "/stop") {
         state.done = true;
+        await this.gates.get("stop");
         return json(202, { status: "stopping" });
       }
     }

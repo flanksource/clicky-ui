@@ -1,6 +1,7 @@
 import type { DropdownMenuItem } from "@flanksource/clicky-ui";
 import { UiFilePlus, UiFolder, UiPencilSimpleLine, UiTrash } from "@flanksource/clicky-ui/icons";
 import type { PageAction } from "../editor/PageManagement";
+import { MARKDOWN_MOVE_UNAVAILABLE } from "../editor/page-management-model";
 import type { PageEntry } from "../registry";
 import type { NavigationEntry, NavigationRepositoryRef } from "./types";
 
@@ -42,17 +43,21 @@ function pageMenu(entry: NavigationEntry, deps: NavigationMenuDeps): DropdownMen
   const page = entry.slug === undefined ? undefined : deps.pageFor(entry.slug);
   const disabled = deps.actionsDisabled || page === undefined;
   const title = deps.disabledReason ?? (page === undefined ? MISSING_PAGE : undefined);
-  const item = (label: string, action: PageAction, icon: NonNullable<DropdownMenuItem["icon"]>, group?: string): DropdownMenuItem => ({
-    label,
-    ...(group ? { group } : {}),
-    icon,
-    disabled,
-    ...(title && disabled ? { title } : {}),
-    onSelect: () => {
-      if (!page) throw new Error(`${action} needs a loaded page for "${entry.slug}"`);
-      deps.setPageAction({ action, page });
-    },
-  });
+  const item = (label: string, action: PageAction, icon: NonNullable<DropdownMenuItem["icon"]>, group?: string): DropdownMenuItem => {
+    const blocked = !disabled && action !== "delete" && page.kind === "markdown" ? MARKDOWN_MOVE_UNAVAILABLE : undefined;
+    const reason = disabled ? title : blocked;
+    return {
+      label,
+      ...(group ? { group } : {}),
+      icon,
+      disabled: disabled || blocked !== undefined,
+      ...(reason ? { title: reason } : {}),
+      onSelect: () => {
+        if (!page) throw new Error(`${action} needs a loaded page for "${entry.slug}"`);
+        deps.setPageAction({ action, page });
+      },
+    };
+  };
   return [item("Rename", "rename", UiPencilSimpleLine, "Page"), item("Move", "move", UiFolder), item("Delete", "delete", UiTrash)];
 }
 

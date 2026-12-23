@@ -1,57 +1,37 @@
-import { useEffect, useSyncExternalStore } from "react";
-import { request } from "../comments/useComments";
-import { EXTERNAL_PAGES_ROUTE, type ExternalPage } from "./model";
+import { useEffect, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { errorMessage, requestJson } from "../api";
 import { FEEDBACK_UPDATED_EVENT, NAVIGATION_REFRESH_EVENT } from "../navigation/refresh";
+import { queryClient, useQueryError } from "../query-client";
+import type { ExternalPage } from "./model";
+import { EXTERNAL_PAGES_ROUTE } from "../routes";
 
-const CATALOG_EVENTS = ["focus", FEEDBACK_UPDATED_EVENT, NAVIGATION_REFRESH_EVENT] as const;
-
-let snapshot: { pages: ExternalPage[]; error: string | null; loaded: boolean } =
-  {
-    pages: [],
-    error: null,
-    loaded: false,
-  };
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+const CATALOG_EVENTS = [FEEDBACK_UPDATED_EVENT, NAVIGATION_REFRESH_EVENT] as const;
+const NO_PAGES: ExternalPage[] = [];
+const externalPagesQuery = {
+  queryKey: ["external-pages"] as const,
+  queryFn: async ({ signal }: { signal: AbortSignal }) => (await requestJson<{ pages: ExternalPage[] }>(EXTERNAL_PAGES_ROUTE, { signal })).pages,
 };
-const getSnapshot = () => snapshot;
 
-export async function refreshExternalCatalog() {
-  try {
-    const { pages } = await request<{ pages: ExternalPage[] }>(
-      EXTERNAL_PAGES_ROUTE,
-    );
-    snapshot = { pages, error: null, loaded: true };
-  } catch (error) {
-    snapshot = {
-      ...snapshot,
-      error: error instanceof Error ? error.message : String(error),
-      loaded: true,
-    };
-  }
-  for (const listener of listeners) listener();
-}
-
+/** A loaded external page, for code outside React; the hook below is what keeps the list fresh. */
 export function externalPage(id: string) {
-  return snapshot.pages.find((page) => page.id === id);
+  return queryClient.getQueryData<ExternalPage[]>(externalPagesQuery.queryKey)?.find((page) => page.id === id);
 }
 
 export function useExternalCatalog() {
-  const value = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const query = useQuery(externalPagesQuery, queryClient);
+  const failure = useQueryError(query, "external-pages");
   useEffect(() => {
-    void refreshExternalCatalog();
-    // A capture happens in another tab, so coming back to this one (focus) or any feedback
-    // change is when the catalog can have moved; the sidebar tree reads externals from the
-    // navigation route and needs no polling of its own.
-    const update = () => void refreshExternalCatalog();
+    // A capture happens in another tab, so coming back to this one (the query's own focus
+    // refetch) or any feedback change is when the catalog can have moved.
+    const update = () => void queryClient.invalidateQueries({ queryKey: externalPagesQuery.queryKey });
     for (const event of CATALOG_EVENTS) window.addEventListener(event, update);
     return () => {
       for (const event of CATALOG_EVENTS) window.removeEventListener(event, update);
     };
   }, []);
-  return value;
+  const pages = query.data ?? NO_PAGES;
+  const error = failure ? errorMessage(failure) : null;
+  const loaded = query.data !== undefined || error !== null;
+  return useMemo(() => ({ pages, error, loaded }), [pages, error, loaded]);
 }

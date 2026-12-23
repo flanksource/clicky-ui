@@ -1,4 +1,4 @@
-import { allowsDependency } from "@flanksource/page-runtime/sw";
+import { allowsDependency } from "@flanksource/page-runtime/project";
 import type { DependencyPolicy, RuntimePolicy, RuntimeProfile } from "@flanksource/page-runtime/schema";
 import type { BrowserRuntime, DependencyScope, ProfileLayer, ProfileScope } from "./dependency-defaults";
 
