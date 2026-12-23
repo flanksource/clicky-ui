@@ -1,7 +1,18 @@
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TimeseriesPanel } from "./TimeseriesPanel";
+
+// The chart library arrives when a test says so, not when the runner happens to have it cached.
+const library = vi.hoisted(() => {
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => { arrive = resolve; });
+  return { arrived, arrive };
+});
+vi.mock("./TimeseriesPanel.chart", async (original) => {
+  await library.arrived;
+  return original();
+});
 
 const POINTS = [
   { at: "2026-06-02T00:00:00Z", value: 1 },
@@ -34,6 +45,9 @@ describe("TimeseriesPanel chart loading", () => {
     const slot = loader.parentElement!;
     expect(slot.style.height).toBe("90px");
     expect(loader).not.toHaveClass("min-h-32");
+    expect(container.querySelector(".recharts-responsive-container")).toBeNull();
+
+    library.arrive();
 
     await expect.poll(() => container.querySelector(".recharts-responsive-container"), { timeout: 10_000 }).not.toBeNull();
     expect(screen.queryByRole("status", { name: "Loading" })).toBeNull();
