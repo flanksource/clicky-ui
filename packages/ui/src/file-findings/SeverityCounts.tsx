@@ -1,9 +1,9 @@
 import { LintSeverityIcon } from "../data/test-runner/MarkIcons";
 import { countFindingsBySeverity, FINDING_SEVERITIES } from "./severity-counts";
-import type { FileFinding } from "./types";
+import type { LintSeverity } from "./types";
 
 /** One icon and count per severity present in `findings`, worst first. */
-export function SeverityCounts({ findings }: { findings: readonly FileFinding[] }) {
+export function SeverityCounts({ findings }: { findings: readonly { severity: LintSeverity }[] }) {
   const counts = countFindingsBySeverity(findings);
   return (
     <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">

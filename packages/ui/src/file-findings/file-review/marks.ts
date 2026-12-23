@@ -28,5 +28,7 @@ export const squiggleUnder = (stroke: string) => ({
   paddingBottom: 2,
 });
 
-export const bySeverityThenLine = (a: FileFinding, b: FileFinding) =>
-  SEVERITY_RANK[severityOf(b.severity)] - SEVERITY_RANK[severityOf(a.severity)] || a.line - b.line;
+export const bySeverity = (a: { severity: string }, b: { severity: string }) =>
+  SEVERITY_RANK[severityOf(b.severity)] - SEVERITY_RANK[severityOf(a.severity)];
+
+export const bySeverityThenLine = (a: FileFinding, b: FileFinding) => bySeverity(a, b) || a.line - b.line;
