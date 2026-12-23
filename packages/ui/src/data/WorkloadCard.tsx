@@ -5,7 +5,7 @@ import {
   K8SPod,
   K8SService,
   K8SStatefulset,
-} from "@flanksource/icons/mi";
+} from "./flanksource-icons";
 import { cn } from "../lib/utils";
 import { Modal } from "../overlay/Modal";
 import { Badge } from "./Badge";

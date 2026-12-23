@@ -57,6 +57,7 @@ const entry = {
   "runtime-profile": resolve(__dirname, "src/runtime-profile.ts"),
   "comment-anchoring": resolve(__dirname, "src/comment-anchoring.ts"),
   "comments-gavel": resolve(__dirname, "src/comments-gavel.ts"),
+  "comments-gavel-model": resolve(__dirname, "src/comments-gavel-model.ts"),
   "page-styles": resolve(__dirname, "src/page-styles.ts"),
   "tailwind-preset": resolve(__dirname, "src/tailwind-preset.ts"),
   styles: resolve(__dirname, "src/styles.ts"),

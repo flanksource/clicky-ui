@@ -26,6 +26,7 @@
         "default": "./dist/build/dependencies.mjs"
       },
       "./sw": "./src/sw/index.ts",
+      "./project": "./src/project.ts",
       "./composition": {
         "types": "./src/composition.ts",
         "default": "./dist/node/composition.mjs"
@@ -81,6 +82,7 @@
       "default": "./dist/build/dependencies.mjs"
     },
     "./sw": "./src/sw/index.ts",
+    "./project": "./src/project.ts",
     "./composition": "./src/composition.ts",
     "./frame": "./src/frame/index.ts",
     "./frame/agent": "./src/frame/agent.ts",

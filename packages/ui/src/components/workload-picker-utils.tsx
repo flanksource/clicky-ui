@@ -5,7 +5,7 @@ import {
   K8SPod,
   K8SDeployment,
   K8SStatefulset,
-} from "@flanksource/icons/mi";
+} from "../data/flanksource-icons";
 import type { ComboboxOption } from "./Combobox";
 import { DaemonSetIcon } from "./DaemonSetIcon";
 

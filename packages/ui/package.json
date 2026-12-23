@@ -189,6 +189,11 @@
       "import": "./dist/comments-gavel.js",
       "require": "./dist/comments-gavel.cjs"
     },
+    "./comments/gavel/model": {
+      "types": "./dist/comments-gavel-model.d.ts",
+      "import": "./dist/comments-gavel-model.js",
+      "require": "./dist/comments-gavel-model.cjs"
+    },
     "./oxlint-plugins": "./oxlint-plugins/clicky-ui.js",
     "./json-schema-form.schema.json": "./schemas/json-schema-form.schema.json",
     "./styles.css": "./dist/styles.css",
