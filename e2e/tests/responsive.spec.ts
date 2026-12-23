@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { VIEWPORT_PRESETS } from "../../packages/ui/src/lib/breakpoints";
 
-// Sweeps every kitchen-sink demo across the sub-desktop presets and fails on
-// layout that escapes the viewport. Narrow the sweep while iterating:
+// Sweeps every kitchen-sink demo across the phone, tablet, small-laptop, QHD and
+// 4K presets and fails on layout that escapes the viewport. Narrow the sweep while iterating:
 //   RESPONSIVE_VIEWPORTS=phone-sm,phone RESPONSIVE_DEMOS=data-table pnpm --filter e2e test:responsive
 // RESPONSIVE_SCREENSHOTS=1 also writes .tmp/responsive/<viewport>/<demo>.png.
 // Every test writes .tmp/responsive/<viewport>/<demo>.json with its findings,
@@ -18,8 +18,11 @@ const viewportFilter = csv(process.env.RESPONSIVE_VIEWPORTS);
 const demoFilter = csv(process.env.RESPONSIVE_DEMOS);
 const screenshots = process.env.RESPONSIVE_SCREENSHOTS === "1";
 
+const DEFAULT_DESKTOPS = ["laptop-sm", "qhd", "4k"];
 const viewports = VIEWPORT_PRESETS.filter((preset) =>
-  viewportFilter ? viewportFilter.includes(preset.id) : preset.kind !== "desktop",
+  viewportFilter
+    ? viewportFilter.includes(preset.id)
+    : preset.kind !== "desktop" || DEFAULT_DESKTOPS.includes(preset.id),
 );
 
 type LayoutFindings = {

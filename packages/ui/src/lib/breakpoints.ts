@@ -33,9 +33,12 @@ export type ViewportPreset = {
  * breakpoint that real devices land on, so sweeping the list exercises every
  * branch: 320 (smallest supported phone), 390 (current iPhone), 768 (tablet
  * portrait, exactly `md`), 844×390 (phone landscape: `md` width, phone height),
- * 1024 (tablet landscape / small laptop, exactly `lg`), then desktop widths.
- * Storybook's viewport toolbar, the kitchen-sink sweep and the e2e overflow
- * check all read this list.
+ * 1024 (tablet landscape, exactly `lg`), then desktops: 1366×768 is the shortest
+ * laptop supported, 1920 is exactly `3xl` (and 4K at 200% scaling), and 3840×2160
+ * is unscaled 4K, where missing width caps show up.
+ * Storybook's viewport toolbar and the kitchen-sink picker offer every preset;
+ * the kitchen-sink sweep shows the non-desktop ones, and the e2e overflow check
+ * adds `laptop-sm`, `qhd` and `4k` to those (`RESPONSIVE_VIEWPORTS` overrides).
  */
 export const VIEWPORT_PRESETS: readonly ViewportPreset[] = [
   { id: "phone-sm", label: "Phone S", width: 320, height: 568, kind: "phone" },
@@ -45,8 +48,11 @@ export const VIEWPORT_PRESETS: readonly ViewportPreset[] = [
   { id: "phone-landscape", label: "Phone landscape", width: 844, height: 390, kind: "phone" },
   { id: "tablet-landscape", label: "Tablet landscape", width: 1024, height: 768, kind: "tablet" },
   { id: "laptop", label: "Laptop", width: 1280, height: 800, kind: "desktop" },
+  { id: "laptop-sm", label: "Small laptop", width: 1366, height: 768, kind: "desktop" },
   { id: "desktop", label: "Desktop", width: 1440, height: 900, kind: "desktop" },
   { id: "wide", label: "Wide", width: 1920, height: 1080, kind: "desktop" },
+  { id: "qhd", label: "QHD", width: 2560, height: 1440, kind: "desktop" },
+  { id: "4k", label: "4K", width: 3840, height: 2160, kind: "desktop" },
 ];
 
 export function findViewportPreset(id: string | null | undefined): ViewportPreset | undefined {
