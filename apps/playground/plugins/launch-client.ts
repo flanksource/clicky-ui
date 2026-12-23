@@ -43,8 +43,10 @@ export async function gavelFetch(endpoint: GavelEndpoint, path: string, init?: R
   } catch (cause) {
     throw new LaunchHttpError(502, describeError(cause));
   }
+  const url = new URL(path, baseURL);
+  if (url.origin !== new URL(baseURL).origin) throw new HttpError(`${JSON.stringify(path)} is not a path on Gavel at ${baseURL}`, 400);
   try {
-    return await fetch(new URL(path, baseURL), init);
+    return await fetch(url, init);
   } catch (cause) {
     throw new LaunchHttpError(502, `Cannot reach Gavel at ${baseURL}: ${describeError(cause)}`);
   }
