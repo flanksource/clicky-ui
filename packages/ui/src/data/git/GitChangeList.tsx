@@ -38,6 +38,7 @@ import type {
 } from "./types";
 import { gitWebLink } from "./git-links";
 import { DiffStat } from "./DiffStat";
+import { PathText } from "../PathText";
 export type {
   GitCommitItem,
   GitDiffLoader,
@@ -449,7 +450,7 @@ function CommitRow<T extends GitCommitItem>({
               {author && <span>{author}</span>}
               {commit.committedAt && (
                 <>
-                  <span aria-hidden>·</span>
+                  {author && <span aria-hidden>·</span>}
                   <span className="inline-flex items-center gap-1">
                     <UiClock className="h-3 w-3" />
                     {renderTime
@@ -462,7 +463,7 @@ function CommitRow<T extends GitCommitItem>({
               {(commit.changedFiles ?? 0) > 0 && (
                 <>
                   <span aria-hidden>·</span>
-                  <span>{commit.changedFiles} files</span>
+                  <span>{commit.changedFiles} {commit.changedFiles === 1 ? "file" : "files"}</span>
                 </>
               )}
             </div>
@@ -701,23 +702,24 @@ function FileRow({
       >
         <StatusIcon className={cn("h-4 w-4 shrink-0", status.iconClassName)} />
         <div className="min-w-0 flex-1">
-          <div className="truncate font-mono text-foreground" title={file.path}>
+          <PathText path={file.path} className="font-mono text-foreground">
             {path.directory && (
               <span className="text-muted-foreground">{path.directory}</span>
             )}
             <span>{path.basename}</span>
-          </div>
+          </PathText>
           {file.previousPath && (
             <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
               from {file.previousPath}
             </div>
           )}
         </div>
-        <span className="shrink-0 text-[11px] text-muted-foreground">
+        {/* On a phone the icon carries the status, and the name gets the room. */}
+        <span className="shrink-0 text-[11px] text-muted-foreground max-sm:sr-only">
           {status.label}
         </span>
         <DiffStat
-          className="shrink-0 gap-2"
+          className="shrink-0 gap-2 max-sm:gap-1 max-sm:[&_[data-diff-bar]]:hidden"
           additions={file.additions ?? 0}
           deletions={file.deletions ?? 0}
         />

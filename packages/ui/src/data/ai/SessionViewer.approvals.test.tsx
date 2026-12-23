@@ -61,6 +61,21 @@ const COMMAND: ApprovalRequest = {
   },
 };
 
+describe("what is being approved", () => {
+  it.each([
+    { tool: "Bash", input: { command: "npm test" } },
+    { tool: "Write", input: { file_path: "/repo/a.ts", content: "x" } },
+  ])("stays pinned above the buttons of a pending $tool", (pending) => {
+    renderPending(pending);
+    expect(document.querySelector("[data-tool-header]")).toHaveClass("sticky", "top-0");
+  });
+
+  it("is not pinned once there is nothing to decide", () => {
+    render(<SessionViewer session={[]} pendingTools={[{ tool: "Bash", input: { command: "npm test" } }]} />);
+    expect(document.querySelector("[data-tool-header]")).not.toHaveClass("sticky");
+  });
+});
+
 describe("old-shape pending tools (phase 4 compatibility)", () => {
   it("renders an untyped pending Bash tool as Allow / Reject with no typed controls", async () => {
     const onDecision = renderPending({

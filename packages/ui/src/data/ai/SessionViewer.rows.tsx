@@ -25,6 +25,11 @@ import { Markdown } from "../Markdown";
 import { MessageFilePart } from "../chat/MessageFilePart";
 import { EstimatedToolCost } from "./SessionViewer.tool-cost";
 import { SessionRowTokens } from "./SessionViewer.tokens";
+import {
+  TOUCH_ROW_GAP,
+  TOUCH_TARGET,
+  TOUCH_TARGET_ABOVE,
+} from "./SessionViewer.touch";
 
 export function SessionRow({
   event,
@@ -67,7 +72,10 @@ export function SessionRow({
   return (
     <li
       data-event-kind={event.kind}
-      className="relative flex gap-density-2 pb-density-3 last:pb-0 @min-[48rem]/session-viewer:gap-density-3 @min-[48rem]/session-viewer:pb-density-4"
+      className={cn(
+        "relative flex gap-density-2 pb-density-3 last:pb-0 @min-[48rem]/session-viewer:gap-density-3 @min-[48rem]/session-viewer:pb-density-4",
+        TOUCH_ROW_GAP,
+      )}
     >
       {!last && (
         <span
@@ -141,7 +149,10 @@ export function WaitGroupRow({
     <li
       data-event-kind="tool"
       data-event-group="wait"
-      className="relative flex gap-density-2 pb-density-3 last:pb-0 @min-[48rem]/session-viewer:gap-density-3 @min-[48rem]/session-viewer:pb-density-4"
+      className={cn(
+        "relative flex gap-density-2 pb-density-3 last:pb-0 @min-[48rem]/session-viewer:gap-density-3 @min-[48rem]/session-viewer:pb-density-4",
+        TOUCH_ROW_GAP,
+      )}
     >
       {!last && (
         <span
@@ -164,7 +175,10 @@ export function WaitGroupRow({
             aria-expanded={open}
             aria-label={`${open ? "Collapse" : "Expand"} ${label}`}
             onClick={() => setOpen((value) => !value)}
-            className="flex min-w-0 flex-1 items-center gap-1.5 text-left hover:text-foreground"
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-1.5 text-left hover:text-foreground",
+              TOUCH_TARGET,
+            )}
           >
             <span className="font-medium text-foreground">{label}</span>
             <Icon
@@ -284,7 +298,10 @@ function UserRow({
               }
               aria-expanded={expanded}
               onClick={() => setExpanded((open) => !open)}
-              className="mb-0.5 flex w-full items-center justify-end gap-1 text-right text-xs font-medium text-muted-foreground hover:text-foreground"
+              className={cn(
+                "mb-0.5 flex w-full items-center justify-end gap-1 text-right text-xs font-medium text-muted-foreground hover:text-foreground",
+                TOUCH_TARGET_ABOVE,
+              )}
             >
               {initialPrompt ? "Initial prompt" : "You"}
               <Icon
@@ -450,7 +467,10 @@ function MessageBody({
         aria-label="Toggle assistant message"
         aria-expanded={expanded}
         onClick={() => setExpanded((open) => !open)}
-        className="mb-0.5 flex w-full min-w-0 items-center gap-1.5 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+        className={cn(
+          "mb-0.5 flex w-full min-w-0 items-center gap-1.5 text-left text-xs font-medium text-muted-foreground hover:text-foreground",
+          TOUCH_TARGET_ABOVE,
+        )}
       >
         {badge}
         <span className="shrink-0">Agent</span>

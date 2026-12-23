@@ -65,7 +65,7 @@ export function DecisionActions({
     ...(message ? { message } : {}),
   });
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 pointer-coarse:[&>button]:h-11">
       <Button
         size="sm"
         loading={busy}
@@ -78,7 +78,7 @@ export function DecisionActions({
           })
         }
       >
-        <Icon icon={UiCheck} />
+        <Icon icon={UiCheck} className="text-current" />
         {allowLabel}
       </Button>
       <Button
@@ -150,7 +150,8 @@ export function PendingDecisionControls({
         value={comment}
         onChange={(event) => setComment(event.target.value)}
         placeholder="Optional rejection feedback"
-        className="min-h-16 w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+        rows={1}
+        className="block min-h-9 w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm [field-sizing:content] pointer-coarse:text-base"
       />
       <DecisionActions
         request={request}
@@ -183,7 +184,7 @@ export function PlanDecisionControls({
         value={feedback}
         onChange={(event) => setFeedback(event.target.value)}
         placeholder="What should change before this plan is implemented?"
-        className="min-h-16 w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+        className="min-h-16 w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm pointer-coarse:text-base"
       />
       <DecisionActions
         request={request}
@@ -322,7 +323,7 @@ export function QuestionDecisionControls({
             placeholder={
               question.options.length ? "Other answer" : "Your answer"
             }
-            className="min-h-16 w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+            className="min-h-16 w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm pointer-coarse:text-base"
           />}
         </fieldset>
       ))}
@@ -331,7 +332,7 @@ export function QuestionDecisionControls({
         value={comment}
         onChange={(event) => setComment(event.target.value)}
         placeholder="Optional rejection feedback"
-        className="min-h-16 w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+        className="min-h-16 w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm pointer-coarse:text-base"
       />
       <DecisionActions
         request={request}
