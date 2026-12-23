@@ -634,6 +634,19 @@ export { StackDumpView, type StackDumpViewProps } from "./data/diagnostics/Stack
 export { ThreadStateFilterChips, type ThreadStateFilterChipsProps } from "./data/diagnostics/ThreadStateFilterChips";
 export { MetricTile, type MetricTileProps } from "./data/diagnostics/MetricTile";
 export { cpuTone, memoryTone } from "./data/diagnostics/metric-tone";
+export { SqlSessionDetail, type SqlSessionDetailProps } from "./data/diagnostics/SqlSessionDetail";
+export {
+  trackingRates,
+  sessionDetailText,
+  type SqlSessionProcess,
+  type SqlSessionSample,
+  type SqlSessionTempdb,
+  type SqlSessionTransaction,
+  type SqlSessionDatabaseLog,
+  type SqlSessionDetailData,
+  type SqlSessionRates,
+  type SqlSessionRollbackEstimate,
+} from "./data/diagnostics/sql-session";
 export type { ProcessNode, StackCapture, RunMeta } from "./data/diagnostics/types";
 export {
   findProcessByPID,

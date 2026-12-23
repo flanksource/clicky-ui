@@ -523,7 +523,7 @@ export {
   type HoverCardPlacement,
 } from "./overlay/HoverCard";
 export { HelpTip, type HelpTipProps } from "./overlay/HelpTip";
-export { Modal, type ModalProps, type ModalSize } from "./overlay/Modal";
+export { Modal, ModalHeaderActions, type ModalProps, type ModalSize } from "./overlay/Modal";
 export {
   ModalProvider,
   type ModalProviderProps,

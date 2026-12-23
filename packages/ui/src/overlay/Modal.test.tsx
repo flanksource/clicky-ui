@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
 import { Profiler, useState } from "react";
-import { Modal } from "./Modal";
+import { Modal, ModalHeaderActions } from "./Modal";
 
 function getDialog() {
   return screen.getByRole("dialog");
@@ -275,6 +275,27 @@ describe("Modal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Restore size" }));
     expect(getDialog().className).toMatch(/max-w-2xl/);
     expect(getDialog().className).not.toMatch(/max-w-\[95vw\]/);
+  });
+
+  it("shows controls its body places in the header, and renders them in place outside a modal", () => {
+    function Body() {
+      const [on, setOn] = useState(false);
+      return (
+        <>
+          <ModalHeaderActions><button type="button" onClick={() => setOn(!on)}>Toggle</button></ModalHeaderActions>
+          <p>{on ? "on" : "off"}</p>
+        </>
+      );
+    }
+    const { rerender } = render(<Modal open onClose={vi.fn()} title="Details"><Body /></Modal>);
+    const toggle = screen.getByRole("button", { name: "Toggle" });
+    expect(document.querySelector("[data-slot=modal-body]")).not.toContainElement(toggle);
+    expect(screen.getByRole("dialog", { name: "Details" })).toContainElement(toggle);
+    fireEvent.click(toggle);
+    expect(screen.getByText("on")).toBeInTheDocument();
+
+    rerender(<Body />);
+    expect(screen.getByRole("button", { name: "Toggle" })).toBeInTheDocument();
   });
 
   it("hides the toggle when expandable is false", () => {

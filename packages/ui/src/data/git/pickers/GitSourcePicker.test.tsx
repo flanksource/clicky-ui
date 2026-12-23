@@ -89,6 +89,33 @@ describe("GitSourcePicker repository catalog", () => {
       .toEqual(Array.from({ length: 10 }, (_, n) => `refs/heads/b0${9 - n}`)));
   });
 
+  it("offers the newest 20 open pull requests at their head commit, but none for a pinned repository or in branch mode", async () => {
+    const api = client();
+    const onChange = vi.fn();
+    const head = (n: number) => String(n).padStart(40, "0");
+    api.pullRequests = vi.fn().mockResolvedValue(Array.from({ length: 23 }, (_, n) => ({
+      number: 123 - n, title: "Fix premium", name: `fix/${123 - n}`, base: "main", sha: head(123 - n), author: "Ada" })));
+    const source = { connection: "primary", repo: "acme/rules", ref: "" };
+    const view = render(<GitSourcePicker client={api} value={source} onChange={onChange} />);
+    const ref = await screen.findByRole("combobox", { name: "Git ref" });
+    await waitFor(() => expect(api.pullRequests).toHaveBeenCalledWith({ connection: "primary", repo: "acme/rules" }, expect.anything()));
+    fireEvent.focus(ref);
+    const pulls = () => screen.getAllByRole("option").filter((option) => option.title.startsWith("#"));
+    await waitFor(() => expect(pulls()).toHaveLength(20));
+    fireEvent.click(screen.getByRole("button", { name: "Show 3 more pull requests" }));
+    expect(pulls()).toHaveLength(23);
+    fireEvent.mouseDown(pulls()[0]!);
+    expect(onChange).toHaveBeenCalledWith({ ...source, ref: head(123) });
+
+    vi.mocked(api.pullRequests).mockClear();
+    vi.mocked(api.refs).mockClear();
+    view.rerender(<GitSourcePicker client={api} branchesOnly value={source} onChange={onChange} />);
+    await waitFor(() => expect(api.refs).toHaveBeenCalledTimes(1));
+    view.rerender(<GitSourcePicker client={api} value={{ connection: "pinned", repo: "", ref: "" }} onChange={onChange} />);
+    await waitFor(() => expect(api.refs).toHaveBeenCalledTimes(2));
+    expect(api.pullRequests).not.toHaveBeenCalled();
+  });
+
   it("offers only branches in branch mode and clears the ref when a repository is cleared", async () => {
     const api = client();
     const onChange = vi.fn();

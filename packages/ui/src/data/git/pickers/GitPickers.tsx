@@ -1,6 +1,6 @@
-import { UiFile, UiFolderGit, UiGitBranch, UiGitCommit, UiPlayCircle, UiTag, UiWorkflow } from "../../../icons";
+import { UiFile, UiFolderGit, UiGitBranch, UiGitCommit, UiGitPr, UiPlayCircle, UiTag, UiWorkflow } from "../../../icons";
 import { Avatar } from "../../Avatar";
-import type { GitBranchOption, GitCommitOption, GitConnectionOption, GitPickerProps, GitPipelineExecutionOption, GitPipelineOption, GitRefOption, GitRepositoryOption } from "./types";
+import type { GitBranchOption, GitCommitOption, GitConnectionOption, GitPickerProps, GitPipelineExecutionOption, GitPipelineOption, GitPullRequestOption, GitRefOption, GitRepositoryOption } from "./types";
 import { ReferencePicker, type ReferenceChoice } from "./ReferencePicker";
 import { GIT_REF_GROUP_LIMITS } from "./git-ref-group-limits";
 
@@ -31,9 +31,17 @@ export function GitBranchPicker(props: GitPickerProps<GitBranchOption>) {
   return <ReferencePicker {...props} label={props.label ?? "Branch"} plural="branches" option={(item) => branchOption(item, "refs/heads/")} />;
 }
 
+function pullRequestOption(item: GitPullRequestOption): ReferenceChoice {
+  const label = `#${item.number} ${item.title}`;
+  return { value: item.sha, label, selectedLabel: label, group: "Pull requests",
+    description: [item.author, dateLabel(item.date), `${item.name} → ${item.base}`, item.sha.slice(0, 7)].filter(Boolean).join(" · "),
+    icon: <UiGitPr />, title: `${label}\n${item.sha}`,
+    ...(item.author ? { author: item.author } : {}), ...(item.date ? { date: dateLabel(item.date) } : {}) };
+}
+
 export function GitRefPicker(props: GitPickerProps<GitRefOption> & { allowCustomRef?: boolean }) {
   return <ReferencePicker {...props} label={props.label ?? "Git ref"} plural="refs" groupLimits={GIT_REF_GROUP_LIMITS} {...(props.allowCustomRef ? { custom: (value: string) => value.trim() ? { value: value.trim(), label: value.trim(), icon: <UiGitCommit /> } : null } : {})}
-    option={(item) => ({ ...branchOption(item, item.kind === "tag" ? "refs/tags/" : "refs/heads/"), group: item.kind === "tag" ? "Tags" : "Branches", ...(item.kind === "tag" ? { icon: <UiTag /> } : {}) })} />;
+    option={(item) => item.kind === "pull-request" ? pullRequestOption(item) : ({ ...branchOption(item, item.kind === "tag" ? "refs/tags/" : "refs/heads/"), group: item.kind === "tag" ? "Tags" : "Branches", ...(item.kind === "tag" ? { icon: <UiTag /> } : {}) })} />;
 }
 
 export function GitCommitPicker(props: GitPickerProps<GitCommitOption>) {

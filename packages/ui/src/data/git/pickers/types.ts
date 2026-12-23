@@ -35,7 +35,9 @@ export interface GitPickerProps<T> {
 export interface GitConnectionOption { name: string; type: string; url?: string }
 export interface GitRepositoryOption { fullName: string; name: string; defaultBranch?: string; private?: boolean; archived?: boolean }
 export interface GitBranchOption { name: string; sha: string; author?: string; subject?: string; date?: string }
-export interface GitRefOption extends GitBranchOption { kind: "branch" | "tag" }
+/** A pull request's `name` is its head branch and `sha` its head commit, which is what picking it selects. */
+export interface GitPullRequestOption extends GitBranchOption { number: number; title: string; base: string }
+export type GitRefOption = (GitBranchOption & { kind: "branch" | "tag" }) | (GitPullRequestOption & { kind: "pull-request" });
 export interface GitCommitOption { sha: string; subject: string; author?: string; date?: string }
 export interface GitPipelineOption { id: string; name: string; path?: string; url?: string; state?: string }
 export interface GitPipelineExecutionOption {
@@ -69,6 +71,8 @@ export interface GitPickerClient {
   connections: (signal: AbortSignal) => Promise<GitConnectionOption[]>;
   repositories: (request: GitBrowseRequest, signal: AbortSignal) => Promise<GitRepositoryOption[]>;
   refs: (request: GitBrowseRequest, signal: AbortSignal) => Promise<{ branches: GitBranchOption[]; tags: GitBranchOption[] }>;
+  /** Open pull requests, newest first; a client without it offers none. */
+  pullRequests?: ((request: GitBrowseRequest, signal: AbortSignal) => Promise<GitPullRequestOption[]>) | undefined;
   files: (request: GitBrowseRequest, signal: AbortSignal) => Promise<{ sha: string; paths: string[] }>;
   commits?: (request: GitBrowseRequest, signal: AbortSignal) => Promise<GitPickerPage<GitCommitOption>>;
   pipelines?: (request: GitBrowseRequest, signal: AbortSignal) => Promise<GitPickerPage<GitPipelineOption>>;
