@@ -109,6 +109,15 @@ describe("ConnectionsPage", () => {
     expect(requests).toContain(`GET ${API_BASE}/connection`);
   });
 
+  it("puts Add Connection on the storage layer filter's line", async () => {
+    renderPage();
+    await screen.findByText("warehouse");
+
+    const toolbar = screen.getByRole("toolbar", { name: "Connections" });
+    expect(within(toolbar).getByRole("combobox", { name: "Storage layer" })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: "Add Connection" })).toBeInTheDocument();
+  });
+
   it("renders the host's header in place of Add Connection, its create opening the Add Connection dialog", async () => {
     renderPage({
       renderHeader: (create) => (

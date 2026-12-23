@@ -101,6 +101,19 @@ describe("connection dashboard lanes", () => {
     expect(html).toContain("Global files");
   });
 
+  it("names a file-backed connection by its filename, with the layer and full path as the tooltip", () => {
+    const source = "file:///home/user/.config/flanksource/connections/prod-opensearch.yaml";
+    const html = renderToStaticMarkup(
+      <ConnectionDashboardLanes
+        connections={[connection({ layer: "global", source })]}
+        renderConnectionLink={renderConnectionLink}
+      />,
+    );
+    expect(html).toContain(">prod-opensearch.yaml<");
+    expect(html).toContain(`title="Global files: ${source}"`);
+    expect(html).not.toContain(`>${source}<`);
+  });
+
   it("renders lane health, risks, usage, and a detail link once checked", () => {
     const health: ConnectionHealthMap = {
       "failing-id": {

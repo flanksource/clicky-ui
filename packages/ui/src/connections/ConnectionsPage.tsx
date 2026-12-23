@@ -113,19 +113,23 @@ export function ConnectionsPage({
     <ConnectionTestButton apiBase={apiBase} value={value} canSubmit={canSubmit} />
   );
 
+  const addConnection =
+    dashboard.data && !catalogReadOnly ? (
+      <Button type="button" variant="outline" size="sm" onClick={() => setCreating({})}>
+        Add Connection
+      </Button>
+    ) : null;
+
   return (
     <div className="space-y-4">
       {renderHeader ? (
         renderHeader(dashboard.data && !catalogReadOnly ? () => setCreating({}) : undefined)
-      ) : dashboard.data && !catalogReadOnly ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setCreating({})}>
-            Add Connection
-          </Button>
-        </div>
+      ) : layout === "list" ? (
+        addConnection
       ) : null}
       <ConnectionDashboardSurface
         apiBase={apiBase}
+        {...(!renderHeader && addConnection ? { toolbarActions: addConnection } : {})}
         {...(layout ? { layout } : {})}
         {...(typeLabels ? { typeLabels } : {})}
         renderConnectionLink={renderConnectionLink}
