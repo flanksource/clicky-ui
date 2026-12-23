@@ -26,7 +26,9 @@ pnpm --filter storybook test                       # play tests, real chromium
 and buries your result in unrelated failures. Use `exec vitest run <file>`.
 
 Layout and interaction changes are not done until seen in a browser. Drive it with **agent-browser**
-(repo rule T-7 — not playwright/puppeteer/chrome-mcp), at **1920×1080 and 2560×1440**.
+(repo rule T-7 — not playwright/puppeteer/chrome-mcp), at **1366×768, 3840×2160 and 390×844**, plus
+1920×1080 and 2560×1440 when the layout has panes or density tiers. The `responsive-design` skill has the
+full viewport matrix, the layout rules and the gavel lint prompts.
 
 ---
 
