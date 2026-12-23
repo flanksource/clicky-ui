@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { FilterBar } from "../components/FilterBar";
 import { matchesFilterState } from "../data/test-runner/filterState";
 import { emptyProblemFilters, problemType, type ProblemFilters } from "./file-review/problem-filters";
@@ -33,6 +34,16 @@ export function ProblemFilterBar({
     problemType,
   );
   const types = [...new Set([...problems.map(problemType), ...filters.type.keys()])].sort();
+  // The narrow layout's Apply reports every changed filter from one render, so
+  // each change builds on the last one reported, not on that render's props.
+  const latest = useRef(filters);
+  useEffect(() => {
+    latest.current = filters;
+  }, [filters]);
+  const change = (next: Partial<ProblemFilters>) => {
+    latest.current = { ...latest.current, ...next };
+    onFiltersChange(latest.current);
+  };
   const active = filters.severity.size + filters.type.size;
   return (
     <div className="border-b border-border p-1 text-xs" data-problem-filters="">
@@ -52,8 +63,7 @@ export function ProblemFilterBar({
             label: "Severity",
             options: FINDING_SEVERITIES.map((s) => ({ value: s, label: LABELS[s], count: severityCounts.get(s) ?? 0 })),
             value: Object.fromEntries(filters.severity),
-            onChange: (value) =>
-              onFiltersChange({ ...filters, severity: new Map(Object.entries(value)) as ProblemFilters["severity"] }),
+            onChange: (value) => change({ severity: new Map(Object.entries(value)) as ProblemFilters["severity"] }),
           },
           {
             key: "type",
@@ -61,7 +71,7 @@ export function ProblemFilterBar({
             label: "Issue Type",
             options: types.map((type) => ({ value: type, label: type, count: typeCounts.get(type) ?? 0 })),
             value: Object.fromEntries(filters.type),
-            onChange: (value) => onFiltersChange({ ...filters, type: new Map(Object.entries(value)) }),
+            onChange: (value) => change({ type: new Map(Object.entries(value)) }),
           },
         ]}
         trailing={
@@ -69,7 +79,7 @@ export function ProblemFilterBar({
             <button
               type="button"
               className="text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => onFiltersChange(emptyProblemFilters())}
+              onClick={() => change(emptyProblemFilters())}
             >
               Clear filters
             </button>

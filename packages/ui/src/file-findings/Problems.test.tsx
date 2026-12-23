@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Problems } from "./Problems";
 import type { Problem } from "./problem-model";
@@ -97,6 +97,31 @@ describe("Problems", () => {
     fireEvent.focus(screen.getByRole("combobox", { name: "Severity" }));
     fireEvent.click(document.querySelector('[data-filter-option="warning"] [data-tristate-region="include"]')!);
     expect(rows()).toEqual([{ message: "Unknown key", location: "config.yaml:3:5" }]);
+  });
+
+  it("keeps every filter changed before one Apply on a phone", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({ matches: /max-width/.test(query), media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    // Of the same type as DOB_ERROR, so only both filters together leave that one.
+    const dobWarning: Problem = { ...DOB_ERROR, severity: "warning", message: "Date of birth is long ago" };
+    render(<Problems problems={[...ALL, dobWarning]} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Filters/ }));
+    const dialog = screen.getByRole("dialog", { name: "Filters" });
+    const include = (value: string) => {
+      const region = document.querySelector(`[data-filter-option="${value}"] [data-tristate-region="include"]`);
+      fireEvent.click(region!);
+    };
+    for (const [name, value] of [["Severity", "error"], ["Issue Type", "dob"]] as const) {
+      const field = within(dialog).queryByRole("combobox", { name });
+      if (field) fireEvent.focus(field);
+      include(value);
+    }
+    fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
+    vi.restoreAllMocks();
+    expect(document.querySelector("[data-problem-filters]")?.textContent).toContain("1 of 5 problems");
+    expect(rows().map((row) => row.message)).toEqual(["Date of birth is in the future"]);
   });
 
   it("says there are no problems when given none", () => {
