@@ -184,7 +184,7 @@ export function ToolBody({
           )}
         </div>
         {open && hasDetail && (
-          <div className="mt-1.5">
+          <div className="relative mt-1.5">
             {event.toolResponse !== undefined && (
               <ResponseBlock response={event.toolResponse} />
             )}
@@ -273,7 +273,7 @@ export function ToolBody({
       </div>
 
       {open && hasDetail && (
-        <div className="mt-1.5 space-y-1.5">
+        <div className="relative mt-1.5 space-y-1.5">
           {diff ? (
             <DiffBlock diff={diff} />
           ) : markdownFields.length > 0 && event.toolInput ? (

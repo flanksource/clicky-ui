@@ -161,7 +161,7 @@ function LayerBadge({
   return (
     <span
       className={cn(
-        "inline-flex min-w-0 max-w-[16rem] shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] ring-1 ring-inset",
+        "inline-flex min-w-0 max-w-[16rem] items-center gap-1 rounded px-1.5 py-0.5 text-[11px] ring-1 ring-inset",
         display?.chip ?? "bg-muted text-muted-foreground ring-border",
       )}
       title={source ? [label, source].filter(Boolean).join(": ") : "Storage layer"}
