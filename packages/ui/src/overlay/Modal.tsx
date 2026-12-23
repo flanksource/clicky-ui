@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../lib/utils";
 import { Icon } from "../data/Icon";
@@ -125,6 +125,20 @@ function visibleFocusableElements(container: HTMLElement): HTMLElement[] {
   });
 }
 
+/** The enclosing modal's header mount: undefined outside a modal, null until the header is in the DOM. */
+const ModalHeaderSlotContext = createContext<HTMLElement | null | undefined>(undefined);
+
+/**
+ * Places controls owned by the modal's body into the modal's header, before the
+ * expand/close buttons, so body state can drive a header control without being
+ * lifted to whoever opened the modal. Outside a modal it renders in place.
+ */
+export function ModalHeaderActions({ children }: { children: ReactNode }) {
+  const slot = useContext(ModalHeaderSlotContext);
+  if (slot === undefined) return <div className="flex items-center justify-end gap-density-2">{children}</div>;
+  return slot && createPortal(children, slot);
+}
+
 export function Modal({
   open,
   minimized = false,
@@ -148,6 +162,7 @@ export function Modal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [titleText, setTitleText] = useState<string>();
+  const [headerActions, setHeaderActions] = useState<HTMLElement | null>(null);
   // A rich title has no string to name the dialog by, so name it by the text
   // the title rendered. Portaled dialogs are only commentable when named.
   // The effect runs after every commit, so it only sets state when the text
@@ -329,6 +344,7 @@ export function Modal({
                 <span className="flex-1" />
               )}
               {headerSlot}
+              <div ref={setHeaderActions} className="flex items-center gap-density-2 empty:hidden" />
               {expandable && (
                 <button
                   type="button"
@@ -362,7 +378,7 @@ export function Modal({
             scrollBody ? "overflow-auto" : "flex flex-col overflow-hidden",
           )}
         >
-          {children}
+          <ModalHeaderSlotContext.Provider value={headerActions}>{children}</ModalHeaderSlotContext.Provider>
         </div>
         {error != null && error !== false && error !== "" && (
           <div

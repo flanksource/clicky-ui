@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { cn } from "../../../lib/utils";
 import { GitRefPicker } from "./GitPickers";
+import { gitRefValue } from "./git-ref-value";
 import { RepositoryCatalogPicker } from "./RepositoryCatalogPicker";
 import { usePickerItems } from "./use-picker-items";
 import type { GitBranchOption, GitPickerClient, GitPickerProps, GitPickerLoader, GitConnectionOption, GitRefOption, GitSourceValue } from "./types";
@@ -35,9 +36,13 @@ export function GitSourcePicker({ client, value, onChange, layout = "stacked", l
   const repo = pinned ? "" : value.repo;
   const scope = JSON.stringify([value.connection, repo]);
   const refLoader = useMemo<GitPickerLoader<GitRefOption>>(() => async ({ signal }) => {
-    const refs = await client.refs({ connection: value.connection, ...(repo ? { repo } : {}) }, signal);
-    return { items: [...newestFirst(refs.branches).map((item) => ({ ...item, kind: "branch" as const })), ...(branchesOnly ? [] : newestFirst(refs.tags).map((item) => ({ ...item, kind: "tag" as const })))] };
-  }, [branchesOnly, client, repo, value.connection]);
+    const request = { connection: value.connection, ...(repo ? { repo } : {}) };
+    const [refs, pulls] = await Promise.all([client.refs(request, signal),
+      branchesOnly || pinned || !client.pullRequests ? [] : client.pullRequests(request, signal)]);
+    return { items: [...newestFirst(refs.branches).map((item) => ({ ...item, kind: "branch" as const })),
+      ...(branchesOnly ? [] : newestFirst(refs.tags).map((item) => ({ ...item, kind: "tag" as const }))),
+      ...pulls.map((item) => ({ ...item, kind: "pull-request" as const }))] };
+  }, [branchesOnly, client, pinned, repo, value.connection]);
   const inline = variant === "inline";
   const row = layout === "row" && !inline;
   return <div className={cn(inline ? "inline-flex max-w-full flex-wrap items-center gap-1.5 text-sm text-muted-foreground" : row ? "flex flex-wrap items-start gap-2" : "space-y-2")} data-git-source-picker={inline ? "inline" : layout}>
@@ -50,6 +55,6 @@ export function GitSourcePicker({ client, value, onChange, layout = "stacked", l
     {connection && (pinned || repo) && <GitRefPicker load={refLoader} scope={scope} value={value.ref} disabled={disabled} allowCustomRef={!branchesOnly}
       label={branchesOnly ? "Target branch" : "Git ref"} placeholder={branchesOnly ? "Select a target branch…" : "Branch, tag or full SHA…"} onChange={(ref) => onChange({ connection: value.connection, repo, ref })}
       {...(variant ? { variant } : {})} {...(row ? { size: "sm", className: "w-56" } : {})}
-      {...(optionTrailing ? { optionTrailing: (item: GitRefOption) => optionTrailing({ connection: value.connection, repo, ref: `${item.kind === "tag" ? "refs/tags/" : "refs/heads/"}${item.name}` }) } : {})} />}
+      {...(optionTrailing ? { optionTrailing: (item: GitRefOption) => optionTrailing({ connection: value.connection, repo, ref: gitRefValue(item) }) } : {})} />}
   </div>;
 }
