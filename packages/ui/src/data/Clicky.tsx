@@ -2830,6 +2830,10 @@ function ClickyTableNode({ node }: { node: ClickyNode }) {
   );
 }
 
+// Above this many rows only those near the viewport reach the DOM: a query step's
+// table can hold tens of thousands.
+const VIRTUALIZE_ROWS = 50;
+
 export function ClickyTable({
   columns,
   rows,
@@ -3133,7 +3137,8 @@ export function ClickyTable({
         ? { onCellFilterChange: effectiveCellFilterChange }
         : {})}
       {...(effectivePagination ? { pagination: effectivePagination } : {})}
-      {...(effectiveInfinite ? { infinite: effectiveInfinite, virtualize: rows.length > 50 } : {})}
+      {...(effectiveInfinite ? { infinite: effectiveInfinite } : {})}
+      virtualize={rows.length > VIRTUALIZE_ROWS}
       {...(effectiveMenuActions ? { menuActions: effectiveMenuActions } : {})}
       {...(effectiveLoading !== undefined ? { loading: effectiveLoading } : {})}
       {...(effectiveRenderRowDetail

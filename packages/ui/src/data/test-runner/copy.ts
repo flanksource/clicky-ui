@@ -18,8 +18,10 @@ export type BriefFact = { label: string; value: string };
  * inserted as-is when `markdown` — for lists and links that must stay live.
  * `source` is the file on disk holding the section's full text, which a
  * summarized brief points to when it cuts the section short.
+ * A `body` that serializes a step's data is a function, called only when a
+ * brief is copied: the sections themselves are rebuilt on render.
  */
-export type BriefSection = { title: string; lang?: string; markdown?: boolean; body: string; source?: string };
+export type BriefSection = { title: string; lang?: string; markdown?: boolean; body: string | (() => string); source?: string };
 
 type CopyItemBase = { label: string; icon?: StaticIconComponent | string };
 
@@ -174,14 +176,14 @@ function clipLine(line: string): string {
 }
 
 /** The kept part of a fenced section's body, and a note naming what was cut and where the rest is. */
-function summarize(s: BriefSection, source: string | undefined): { body: string; note?: string } {
-  const all = s.body.split("\n");
+function summarize(s: BriefSection, text: string, source: string | undefined): { body: string; note?: string } {
+  const all = text.split("\n");
   const keepTail = OUTPUT_TITLES.has(s.title);
   const kept = all.length <= BRIEF_LIMITS.lines ? all : keepTail ? all.slice(-BRIEF_LIMITS.lines) : all.slice(0, BRIEF_LIMITS.lines);
   const clipped = kept.map(clipLine);
   const omitted = all.length - kept.length;
   const shortened = clipped.some((line, i) => line !== kept[i]);
-  if (omitted === 0 && !shortened) return { body: s.body };
+  if (omitted === 0 && !shortened) return { body: text };
   const what = omitted > 0 ? `${omitted} ${keepTail ? "earlier" : "more"} line${omitted === 1 ? "" : "s"} omitted` : "long lines shortened";
   const where = s.source ?? source;
   return { body: clipped.join("\n"), note: `_… ${what}; full text in ${where ? `\`${where}\`` : "Copy full details"}_` };
@@ -192,13 +194,14 @@ export function buildBrief(node: Test, sections: BriefSection[], facts: BriefFac
   const lines = [`# ${node.name}`];
   if (facts.length > 0) lines.push("", ...facts.map((f) => `- **${f.label}:** ${f.value}`));
   for (const s of sections) {
-    if (!s.body) continue;
+    const text = typeof s.body === "function" ? s.body() : s.body;
+    if (!text) continue;
     lines.push("", `## ${s.title}`, "");
     if (s.markdown) {
-      lines.push(s.body);
+      lines.push(text);
       continue;
     }
-    const { body, note } = options.full ? { body: s.body } : summarize(s, options.source);
+    const { body, note } = options.full ? { body: text } : summarize(s, text, options.source);
     const marker = fence(body);
     lines.push(`${marker}${s.lang ?? ""}`, body, marker);
     if (note) lines.push(note);

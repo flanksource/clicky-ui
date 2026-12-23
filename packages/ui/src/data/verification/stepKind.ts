@@ -817,9 +817,9 @@ export function formatExportValue(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-function waitCopy(wait: WaitDetail): BriefSection {
+function waitBody(wait: WaitDetail): string {
   const { policy } = wait;
-  const lines = [
+  return [
     `outcome: ${wait.outcome}`,
     `elapsed: ${formatDelay(wait.durationMs)}`,
     `policy: ${policySummary(policy)}`,
@@ -830,8 +830,7 @@ function waitCopy(wait: WaitDetail): BriefSection {
     wait.error && `error: ${wait.error}`,
     wait.trace && `trace: ${wait.trace}`,
     wait.outputs !== undefined && `outputs: ${JSON.stringify(wait.outputs)}`,
-  ];
-  return { title: "Wait", body: lines.filter(Boolean).join("\n") };
+  ].filter(Boolean).join("\n");
 }
 
 function attemptLine(a: StepAttempt): string {
@@ -846,9 +845,10 @@ function eventLine(e: WatcherEvent): string {
 
 /** Brief sections for the "Copy details" button: wait trace, retry attempts, exports and watcher events. */
 export function stepKindCopy(step: StepDetail): BriefSection[] {
+  const { wait } = step;
   return [
-    ...(step.outputs !== undefined ? [{ title: "Outputs", body: JSON.stringify(step.outputs, null, 2), lang: "json" }] : []),
-    ...(step.wait ? [waitCopy(step.wait)] : []),
+    ...(step.outputs !== undefined ? [{ title: "Outputs", body: () => JSON.stringify(step.outputs, null, 2), lang: "json" }] : []),
+    ...(wait ? [{ title: "Wait", body: () => waitBody(wait) }] : []),
     ...(step.attempts.length > 0 ? [{ title: "Attempts", body: step.attempts.map(attemptLine).join("\n") }] : []),
     ...(step.exports.length > 0
       ? [{ title: "Exports", body: step.exports.map((e) => `${e.name}=${formatExportValue(e.value)} (from ${e.step})`).join("\n") }]
