@@ -169,7 +169,7 @@ export function PromptInput({
           title={reason}
           disabled={disabled}
           rows={1}
-          className="max-h-48 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-sm outline-none placeholder:text-placeholder"
+          className="max-h-48 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-sm outline-none placeholder:text-placeholder pointer-coarse:text-base"
         />
         {inputAccessory}
         <PromptActions

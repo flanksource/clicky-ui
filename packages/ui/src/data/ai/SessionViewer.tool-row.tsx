@@ -31,6 +31,16 @@ import {
 } from "./SessionViewer.decision-controls";
 import type { SessionToolDecision } from "./SessionViewer";
 import { EstimatedToolCost } from "./SessionViewer.tool-cost";
+import { TOUCH_TARGET } from "./SessionViewer.touch";
+import { PathText } from "../PathText";
+
+const PATH_TOOLS = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+/** Pins what is being approved above its buttons, so a short window never shows
+ *  Allow without it. A long command scrolls in the space a short window has left
+ *  after the page's own bars and those buttons, so it never covers them. */
+const PINNED_REQUEST =
+  "sticky top-0 z-10 max-h-[clamp(2.5rem,100dvh-18rem,30dvh)] overflow-y-auto bg-background [[data-theme=dark]_&]:bg-[var(--clicky-bg-subtle)]";
 
 export function ToolBody({
   event,
@@ -64,6 +74,7 @@ export function ToolBody({
   const costFooter = showEstimatedToolCost ? (
     <EstimatedToolCost events={[event]} detailed />
   ) : null;
+  const deciding = event.pending === true && onPendingToolDecision !== undefined;
   const hasDetail =
     event.toolResponse !== undefined ||
     (command === undefined && event.toolInput !== undefined) ||
@@ -144,8 +155,10 @@ export function ToolBody({
           }
           className={cn(
             "flex items-start gap-1.5",
+            hasDetail && TOUCH_TARGET,
             hasDetail &&
               "cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            deciding && PINNED_REQUEST,
           )}
         >
           <div
@@ -195,9 +208,13 @@ export function ToolBody({
   const header = (
     <>
       {visual.summaryOnly && summary ? (
-        <span className="min-w-0 truncate font-mono text-xs text-foreground ">
-          {summary}
-        </span>
+        PATH_TOOLS.has(event.tool ?? "") ? (
+          <PathText path={summary} className="font-mono text-xs text-foreground" />
+        ) : (
+          <span className="min-w-0 truncate font-mono text-xs text-foreground ">
+            {summary}
+          </span>
+        )
       ) : (
         <span className="shrink-0 font-medium text-foreground">
           {visual.label}
@@ -224,13 +241,19 @@ export function ToolBody({
 
   return (
     <div className="not-prose">
-      <div data-tool-header className="flex items-center gap-1.5">
+      <div
+        data-tool-header
+        className={cn("flex items-center gap-1.5", deciding && PINNED_REQUEST)}
+      >
         {hasDetail ? (
           <button
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
-            className="flex min-w-0 flex-1 items-center gap-1.5 text-left hover:text-foreground"
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-1.5 text-left hover:text-foreground",
+              TOUCH_TARGET,
+            )}
           >
             {header}
             <Icon
