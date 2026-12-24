@@ -55,9 +55,28 @@ function execCommandSection({ command, args, cwd, ...rest }: {
   return lines;
 }
 
-function taskSection(t: TaskSnapshot): string[] {
+/** Where a copied task came from: the run it belongs to and the page showing it. */
+export interface TaskCopyContext {
+  group: TaskSnapshot;
+  page: { title: string; url: string };
+}
+
+function labelList(labels: TaskSnapshot["labels"]): string {
+  return Object.entries(labels ?? {}).map(([k, v]) => `${k}=${v}`).join(", ");
+}
+
+function contextLines(t: TaskSnapshot, { group, page }: TaskCopyContext): string[] {
+  const labels = labelList(group.labels);
+  const run = [`run: ${group.name}`, `id: ${group.groupId ?? group.id}`];
+  if (group.kind) run.push(`kind: ${group.kind}`);
+  if (labels) run.push(`labels: ${labels}`);
+  return [`task: ${t.id}`, run.join(" · "), `page: ${page.title ? `${page.title} · ` : ""}${page.url}`];
+}
+
+function taskSection(t: TaskSnapshot, context?: TaskCopyContext): string[] {
   const elapsed = elapsedMs(t.startedAt, t.finishedAt, Date.now());
   const lines = [`## ${t.name} — ${t.status}${elapsed === undefined ? "" : ` (${formatDuration(elapsed)})`}`];
+  if (context) lines.push(...contextLines(t, context));
   if (t.description) lines.push(t.description);
   if (t.error) lines.push(`error: ${t.error}`);
   // `message` carries the latest log line; only worth repeating when it differs.
@@ -87,10 +106,8 @@ function groupHeader(group: TaskSnapshot, tasks: TaskSnapshot[]): string[] {
   if (group.kind) summary.push(`kind: ${group.kind}`);
 
   const lines = [`# ${group.name}`, summary.join(" · ")];
-  const labels = Object.entries(group.labels ?? {});
-  if (labels.length > 0) {
-    lines.push(`labels: ${labels.map(([k, v]) => `${k}=${v}`).join(", ")}`);
-  }
+  const labels = labelList(group.labels);
+  if (labels) lines.push(`labels: ${labels}`);
   const timing: string[] = [];
   if (group.startedAt) timing.push(`started ${group.startedAt}`);
   if (group.finishedAt) timing.push(`finished ${group.finishedAt}`);
@@ -105,12 +122,12 @@ function joinBlocks(blocks: string[][]): string {
 
 /** The whole run — group context followed by every task, with logs, streams and details. */
 export function taskGroupMarkdown(group: TaskSnapshot, tasks: TaskSnapshot[]): string {
-  return joinBlocks([groupHeader(group, tasks), ...tasks.map(taskSection)]);
+  return joinBlocks([groupHeader(group, tasks), ...tasks.map((t) => taskSection(t))]);
 }
 
 /** Group context followed by only the failing/warning tasks. */
 export function taskGroupErrors(group: TaskSnapshot, tasks: TaskSnapshot[]): string {
-  return joinBlocks([groupHeader(group, tasks), ...tasks.filter(isErrored).map(taskSection)]);
+  return joinBlocks([groupHeader(group, tasks), ...tasks.filter(isErrored).map((t) => taskSection(t))]);
 }
 
 /** The raw snapshots, for feeding a tool rather than a human. */
@@ -118,7 +135,7 @@ export function taskGroupJson(group: TaskSnapshot, tasks: TaskSnapshot[]): strin
   return JSON.stringify({ group, tasks }, null, 2);
 }
 
-/** A single task, for the per-row copy affordance. */
-export function taskMarkdown(task: TaskSnapshot): string {
-  return joinBlocks([taskSection(task)]);
+/** A single task with the run and page it came from, for the per-row copy affordance. */
+export function taskMarkdown(task: TaskSnapshot, context?: TaskCopyContext): string {
+  return joinBlocks([taskSection(task, context)]);
 }

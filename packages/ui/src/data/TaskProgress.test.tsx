@@ -419,6 +419,31 @@ describe("TaskProgress", () => {
       expect(screen.queryByText("staging one.go")).not.toBeInTheDocument();
     });
 
+    it("copies which task, run and page a row came from", async () => {
+      const title = document.title;
+      const url = window.location.href;
+      document.title = "Pull request #7";
+      window.history.replaceState(null, "", "/pulls/7?step=tests#dev/");
+      try {
+        render(<TaskProgress snapshots={[
+          { id: "g", name: "Compare dev", type: "group", status: "running", groupId: "run-1", kind: "preview", labels: { target: "dev" }, total: 1 },
+          { id: "task-9", name: "Read rules", type: "task", status: "running", groupId: "run-1" },
+        ]} />);
+        fireEvent.click(screen.getByRole("button", { name: "Copy Read rules" }));
+        await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+        expect(writeText.mock.calls[0]?.[0]).toBe([
+          "## Read rules — running",
+          "task: task-9",
+          "run: Compare dev · id: run-1 · kind: preview · labels: target=dev",
+          `page: Pull request #7 · ${window.location.origin}/pulls/7?step=tests#dev/`,
+          "",
+        ].join("\n"));
+      } finally {
+        document.title = title;
+        window.history.replaceState(null, "", url);
+      }
+    });
+
     it("copies the pasteable shell command line from the exec details' copy button", async () => {
       const snapshots: TaskSnapshot[] = [
         { id: "g", name: "Commit gavel", type: "group", status: "failed", groupId: "g1", total: 1, failed: 1 },
