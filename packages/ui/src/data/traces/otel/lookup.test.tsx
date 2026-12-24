@@ -53,6 +53,25 @@ it("says so when the server answers with a search instead of values", async () =
   await waitFor(() => expect(result.current.offer("services", 0).error).toMatch(/does not offer filter values/));
 });
 
+it("stops asking after a reload fails, keeping the values it had", async () => {
+  const { result, fetched } = setup({}, answer(3, 20), new Response("busy", { status: 503 }));
+  act(() => result.current.open("services", 0));
+  await waitFor(() => expect(result.current.offer("services", 0).error).toBe("busy"));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+  expect(fetched).toHaveBeenCalledTimes(2);
+  expect(result.current.offer("services", 0).options).toHaveLength(2);
+});
+
+it("stops asking for a filter the search no longer has", async () => {
+  const { result, rerender, fetched } = setup({ and: [{}] }, answer(3, 100), answer(4, 100));
+  act(() => result.current.open("services", 1));
+  await waitFor(() => expect(result.current.offer("services", 1).options).toHaveLength(2));
+  rerender({ and: [] });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(result.current.offer("services", 1).options).toEqual([]);
+});
+
 it("asks within the filter's own group, less its own selection and the page", () => {
   const values: SearchValues = { services: { web: "include" }, attributes: { "a=1": "include", b: "include" }, and: [{ services: { db: "include" }, statuses: { error: "include" } }], offset: 100, limit: 50 };
   expect(new URLSearchParams(lookupParams(values, "attribute:a", 0)).get("attributes")).toBe('{"b":"include"}');

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { RECEIVER_RUN, sourceChoice } from "./source";
 import { Button, FilterBar, type FilterBarFilter, type FilterBarMultiFilter } from "../../../components";
 import type { MultiSelectOption } from "../../../components/MultiSelect";
@@ -43,7 +43,7 @@ function spanFilters({ value, pinned, group, lookup, onChange }: {
   const unchosen = (options: MultiSelectOption[]) => options.filter(option => !chosen.has(option.value));
   const names = onDemand("attributes");
   const attributes: FilterBarFilter[] = [{
-    ...names, key: "attributes", kind: "multi", label: "Attributes", value: {}, placeholder: "name or name=value",
+    ...names, key: "attributes", kind: "multi", transient: true, label: "Attributes", value: {}, placeholder: "name or name=value",
     description: "Pick an attribute to require it; its own field then takes values.",
     options: unchosen(names.options), onSearch: query => lookup.search("attributes", group, query).then(unchosen),
     onChange: next => {
@@ -98,6 +98,12 @@ function changesTo(value: SearchValues, change: (next: Partial<SearchValues>) =>
   };
 }
 
+/** A key for each of length rows: those in keys, then unused ones. */
+function rowKeys(keys: number[], length: number): number[] {
+  const next = Math.max(-1, ...keys) + 1;
+  return Array.from({ length }, (_, index) => keys[index] ?? next + index);
+}
+
 /**
  * One line of trace filters: source, what a span of the trace meets, span count and the time window, then a line for
  * each further span the trace must have. Any filter change returns to the first page.
@@ -121,6 +127,9 @@ export function QueryBar({ value, onChange: change, onError, sources, runs, look
   const choice = sourceChoice(value);
   const connection = sources.find(source => source.id === value.source && source.id !== "records");
   const and = value.and ?? [];
+  // A row's fields hold edits not yet applied, so a row keeps its key when one above it is removed.
+  const [keptKeys, setKeptKeys] = useState<number[]>([]);
+  const keys = rowKeys(keptKeys, and.length);
   const filters: FilterBarFilter[] = [
     ...(hideSource ? [] : [{
       key: "source", kind: "enum" as const, label: "Source", required: true, value: choice, onChange: next => onChange(chooseSource(next)),
@@ -159,12 +168,15 @@ export function QueryBar({ value, onChange: change, onError, sources, runs, look
       }}
     />
     {and.map((filter, index) => (
-      <div key={index} role="group" aria-label={`And span ${index + 2}`} className="flex min-w-0 items-start gap-2 border-l-2 border-border pl-3">
+      <div key={keys[index]} role="group" aria-label={`And span ${index + 2}`} className="flex min-w-0 items-start gap-2 border-l-2 border-border pl-3">
         <span className="flex h-7 shrink-0 items-center text-xs text-muted-foreground">and a span with</span>
         <div className="min-w-0 flex-1">
           <FilterBar filters={spanFilters({ value: filter, pinned: {}, group: index + 1, lookup, onChange: next => changeSpan(index, next) })} />
         </div>
-        <Button size="sm" variant="ghost" aria-label={`Remove span ${index + 2}`} onClick={() => removeSpan(index)}><UiClose className="size-3.5" aria-hidden /></Button>
+        <Button size="sm" variant="ghost" aria-label={`Remove span ${index + 2}`} onClick={() => {
+          setKeptKeys(keys.filter((_, at) => at !== index));
+          removeSpan(index);
+        }}><UiClose className="size-3.5" aria-hidden /></Button>
       </div>
     ))}
     {and.length < MAX_AND && <div><Button size="sm" variant="ghost" className="text-xs text-muted-foreground" onClick={addSpan}>And another span…</Button></div>}

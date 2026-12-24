@@ -62,6 +62,11 @@ export type FilterBarMultiFilter = {
    * they stay toggleable. Use for MatchItem-style filters (table/login patterns).
    */
   allowCustomValue?: boolean;
+  /**
+   * For a picker whose host moves each choice elsewhere: once `onChange` has a
+   * choice, the field goes back to `value` rather than keep showing it.
+   */
+  transient?: boolean;
   disabled?: boolean;
   className?: string;
 };
@@ -76,7 +81,9 @@ export function MultiFilterField({
   filter: FilterBarMultiFilter;
   grow: boolean;
 }) {
-  const [draft, setDraft] = useDebouncedMultiDraft(filter.value, filter.onChange);
+  const [draft, setDraft] = useDebouncedMultiDraft(filter.value, filter.onChange, {
+    transient: Boolean(filter.transient),
+  });
   // Server-search state: the matches for the active query (they replace the
   // head while searching), plus the in-flight flag. Combobox owns the 250ms
   // debounce; this adapter only resolves the Promise, latest query wins.
@@ -247,7 +254,9 @@ export function MultiFilterPanel({
   const embedded = chrome === "embedded";
   // The panel is mounted when its menu opens, and is always open itself.
   const openOnMount = useRef(filter.onOpen);
-  useEffect(() => openOnMount.current?.(), []);
+  useEffect(() => {
+    openOnMount.current?.();
+  }, []);
   const visibleOptions = useMemo(() => {
     const query = optionQuery.trim().toLowerCase();
     if (!query) return filter.options;
