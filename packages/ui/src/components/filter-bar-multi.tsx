@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FilterPill } from "../data/FilterPill";
 import { Icon, LabelIcon, type LabelIconSpec } from "../data/Icon";
 import { UiSearch } from "../icons";
@@ -85,11 +85,13 @@ export function MultiFilterField({
   const [activeQuery, setActiveQuery] = useState("");
   const latestQuery = useRef("");
 
-  const onSearchProp = filter.onSearch;
-  const onOpenProp = filter.onOpen;
-  // The latest one, called once per opening however often the host re-renders.
-  const openRef = useRef(onOpenProp);
-  openRef.current = onOpenProp;
+  // Read through a ref: Combobox restarts its debounce when it is given a new
+  // search function, so a host that re-renders often would never be searched.
+  const latestOnSearch = useRef(filter.onSearch);
+  useEffect(() => {
+    latestOnSearch.current = filter.onSearch;
+  }, [filter.onSearch]);
+  const searchable = filter.onSearch !== undefined;
   const handleSearch = useCallback(
     (query: string) => {
       latestQuery.current = query;
@@ -97,12 +99,10 @@ export function MultiFilterField({
       if (!query) {
         setSearchOptions([]);
         setLoading(false);
-        openRef.current?.();
         return;
       }
-      if (!onSearchProp) return;
       setLoading(true);
-      Promise.resolve(onSearchProp?.(query))
+      Promise.resolve(latestOnSearch.current?.(query))
         .then((opts) => {
           if (latestQuery.current !== query) return;
           setLoading(false);
@@ -114,7 +114,7 @@ export function MultiFilterField({
           setSearchOptions([]);
         });
     },
-    [onSearchProp],
+    [],
   );
 
   // allowCustomValue: any toggled value absent from `options` (a free-typed name
@@ -136,10 +136,10 @@ export function MultiFilterField({
   // Without a query (or without onSearch) the head set renders and Combobox
   // client-filters it.
   const visibleOptions = useMemo(() => {
-    if (!onSearchProp || !activeQuery) return baseOptions;
+    if (!searchable || !activeQuery) return baseOptions;
     const selectedHead = baseOptions.filter((o) => draft[o.value] !== undefined);
     return mergeMultiSelectOptions(selectedHead, searchOptions);
-  }, [onSearchProp, activeQuery, baseOptions, searchOptions, draft]);
+  }, [searchable, activeQuery, baseOptions, searchOptions, draft]);
 
   const moreCount =
     filter.truncated && filter.total ? Math.max(filter.total - filter.options.length, 0) : 0;
@@ -148,7 +148,7 @@ export function MultiFilterField({
   ) : moreCount > 0 && !activeQuery ? (
       <>
         … and {moreCount.toLocaleString()} more
-        {onSearchProp ? " — type to search all" : ""}
+        {searchable ? " — type to search all" : ""}
       </>
     ) : undefined;
 
@@ -164,7 +164,9 @@ export function MultiFilterField({
       size="sm"
       className={cn(lookupFieldWidthClass(grow), filter.className)}
       {...(filter.placeholder !== undefined ? { placeholder: filter.placeholder } : {})}
-      {...(onSearchProp || onOpenProp ? { onSearch: handleSearch, loading: loading || Boolean(filter.loading) } : {})}
+      loading={loading || Boolean(filter.loading)}
+      {...(searchable ? { onSearch: handleSearch } : {})}
+      {...(filter.onOpen !== undefined ? { onOpen: filter.onOpen } : {})}
       {...(filter.disabled !== undefined ? { disabled: filter.disabled } : {})}
       {...(footer !== undefined ? { footer } : {})}
     />
@@ -214,6 +216,8 @@ export type TriStateMultiSelectProps = {
   grow?: boolean;
 };
 
+const FORM_CONTEXT = { autoSubmit: false, compact: false };
+
 // TriStateMultiSelect is the standalone include/exclude/neutral multi-select used
 // by FilterBar's "multi" kind, exposed for hand-written forms. It renders a
 // tristate combobox whose rows cycle neutral → include → exclude. It commits
@@ -221,7 +225,7 @@ export type TriStateMultiSelectProps = {
 export function TriStateMultiSelect({ grow = true, ...rest }: TriStateMultiSelectProps) {
   const filter: FilterBarMultiFilter = { key: rest.label, kind: "multi", ...rest };
   return (
-    <FilterBarContext.Provider value={{ autoSubmit: false, compact: false }}>
+    <FilterBarContext.Provider value={FORM_CONTEXT}>
       <MultiFilterField filter={filter} grow={grow} />
     </FilterBarContext.Provider>
   );
@@ -241,6 +245,9 @@ export function MultiFilterPanel({
   const [draft, setDraft] = useDebouncedMultiDraft(filter.value, filter.onChange);
   const showOptionFilter = filter.options.length > 7;
   const embedded = chrome === "embedded";
+  // The panel is mounted when its menu opens, and is always open itself.
+  const openOnMount = useRef(filter.onOpen);
+  useEffect(() => openOnMount.current?.(), []);
   const visibleOptions = useMemo(() => {
     const query = optionQuery.trim().toLowerCase();
     if (!query) return filter.options;
@@ -295,24 +302,18 @@ export function MultiFilterPanel({
           const title = option.title ?? multiSelectOptionText(option);
 
           return (
-            <div
+            <button
               key={option.value}
-              role="button"
-              tabIndex={0}
+              type="button"
               data-filter-option={option.value}
-              className="rounded-md px-1.5 py-0.5 hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none"
+              className="block w-full rounded-md px-1.5 py-0.5 hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none"
               onClick={() =>
                 setDraft(updateMultiFilterValue(draft, option.value, nextFilterMode(mode)))
               }
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  setDraft(updateMultiFilterValue(draft, option.value, nextFilterMode(mode)));
-                }
-              }}
             >
               <FilterPill
                 className="w-full justify-between"
+                interactive={false}
                 label={
                   <span className="inline-flex min-w-0 items-start gap-1.5">
                     <LabelIcon icon={option.icon} className="mt-0.5 shrink-0 text-sm text-muted-foreground" />
@@ -332,11 +333,16 @@ export function MultiFilterPanel({
                 {...(option.count !== undefined ? { count: option.count } : {})}
                 onModeChange={(next) => setDraft(updateMultiFilterValue(draft, option.value, next))}
               />
-            </div>
+            </button>
           );
         })}
-        {visibleOptions.length === 0 && (
-          <div className="px-2 py-3 text-sm text-muted-foreground">No options found</div>
+        {filter.error && (
+          <div role="alert" className="px-2 py-3 text-sm text-destructive">{filter.error}</div>
+        )}
+        {visibleOptions.length === 0 && !filter.error && (
+          <div role="status" className="px-2 py-3 text-sm text-muted-foreground">
+            {filter.loading ? "Loading options…" : "No options found"}
+          </div>
         )}
       </div>
     </div>

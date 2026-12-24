@@ -79,7 +79,9 @@ export function useTraceLookup(baseUrl: string, values: SearchValues): TraceLook
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const response = await fetch(`${baseUrl}?${params}`, { signal });
       if (!response.ok) throw new Error((await response.text()).trim() || `${response.status} ${response.statusText}`.trim());
-      return (await response.json()) as LookupResponse;
+      const body = (await response.json()) as Partial<LookupResponse>;
+      if (!body.filters?.[new URLSearchParams(params).get("__lookup_filter")!]) throw new Error("This server does not offer filter values; type one instead");
+      return body as LookupResponse;
     },
     staleTime: (query: { state: { data?: LookupResponse | undefined } }) => query.state.data?.refreshAfterMs ?? 0,
     retry: false,

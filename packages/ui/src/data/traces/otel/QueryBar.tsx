@@ -39,17 +39,18 @@ function spanFilters({ value, pinned, group, lookup, onChange }: {
   // fields one onChange at a time within a render, so they all edit this one running copy.
   const locked = pinned.attributes ?? {};
   let current: Modes = { ...value.attributes, ...locked };
-  const chosen = [...new Set(Object.keys(current).map(attributeKey))];
+  const chosen = new Set(Object.keys(current).map(attributeKey));
+  const unchosen = (options: MultiSelectOption[]) => options.filter(option => !chosen.has(option.value));
   const names = onDemand("attributes");
   const attributes: FilterBarFilter[] = [{
     ...names, key: "attributes", kind: "multi", label: "Attributes", value: {}, placeholder: "name or name=value",
     description: "Pick an attribute to require it; its own field then takes values.",
-    options: names.options.filter(option => !chosen.includes(option.value)),
+    options: unchosen(names.options), onSearch: query => lookup.search("attributes", group, query).then(unchosen),
     onChange: next => {
       current = { ...current, ...next };
       onChange({ attributes: current });
     },
-  }, ...chosen.map((key): FilterBarFilter => {
+  }, ...[...chosen].map((key): FilterBarFilter => {
     const ownEntries = (modes: Modes) => Object.fromEntries(Object.entries(modes).filter(([expr]) => attributeKey(expr) === key));
     const values = onDemand(`attribute:${key}`);
     const selected = ownEntries(current);
@@ -75,6 +76,29 @@ function spanFilters({ value, pinned, group, lookup, onChange }: {
 }
 
 /**
+ * Changes to one rendering of the search. FilterBar applies staged fields one onChange at a time within a render, so
+ * each change carries the ones before it: the host has not rendered them back yet.
+ */
+function changesTo(value: SearchValues, change: (next: Partial<SearchValues>) => void) {
+  let pending: Partial<SearchValues> = {};
+  let and = value.and ?? [];
+  const onChange = (next: Partial<SearchValues>) => {
+    pending = { ...pending, ...next };
+    change({ ...pending, offset: undefined });
+  };
+  const setSpans = (next: SpanFilter[]) => {
+    and = next;
+    onChange({ and });
+  };
+  return {
+    onChange,
+    addSpan: () => change({ ...pending, and: [...and, {}] }),
+    changeSpan: (index: number, next: SpanFilter) => setSpans(and.map((filter, at) => at === index ? { ...filter, ...next } : filter)),
+    removeSpan: (index: number) => setSpans(and.filter((_, at) => at !== index)),
+  };
+}
+
+/**
  * One line of trace filters: source, what a span of the trace meets, span count and the time window, then a line for
  * each further span the trace must have. Any filter change returns to the first page.
  */
@@ -93,11 +117,10 @@ export function QueryBar({ value, onChange: change, onError, sources, runs, look
   /** Filter entries the page fixes: shown among the selected values, but every change keeps them. */
   pinned?: SearchValues;
 }) {
-  const onChange = (next: Partial<SearchValues>) => change({ ...next, offset: undefined });
+  const { onChange, addSpan, changeSpan, removeSpan } = changesTo(value, change);
   const choice = sourceChoice(value);
   const connection = sources.find(source => source.id === value.source && source.id !== "records");
   const and = value.and ?? [];
-  const changeSpan = (index: number, next: SpanFilter) => onChange({ and: and.map((filter, at) => at === index ? { ...filter, ...next } : filter) });
   const filters: FilterBarFilter[] = [
     ...(hideSource ? [] : [{
       key: "source", kind: "enum" as const, label: "Source", required: true, value: choice, onChange: next => onChange(chooseSource(next)),
@@ -141,10 +164,10 @@ export function QueryBar({ value, onChange: change, onError, sources, runs, look
         <div className="min-w-0 flex-1">
           <FilterBar filters={spanFilters({ value: filter, pinned: {}, group: index + 1, lookup, onChange: next => changeSpan(index, next) })} />
         </div>
-        <Button size="sm" variant="ghost" aria-label={`Remove span ${index + 2}`} onClick={() => onChange({ and: and.filter((_, at) => at !== index) })}><UiClose className="size-3.5" aria-hidden /></Button>
+        <Button size="sm" variant="ghost" aria-label={`Remove span ${index + 2}`} onClick={() => removeSpan(index)}><UiClose className="size-3.5" aria-hidden /></Button>
       </div>
     ))}
-    {and.length < MAX_AND && <div><Button size="sm" variant="ghost" className="text-xs text-muted-foreground" onClick={() => change({ and: [...and, {}] })}>And another span…</Button></div>}
+    {and.length < MAX_AND && <div><Button size="sm" variant="ghost" className="text-xs text-muted-foreground" onClick={addSpan}>And another span…</Button></div>}
     </div>
   );
 }

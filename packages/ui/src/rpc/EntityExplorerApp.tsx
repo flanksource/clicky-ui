@@ -144,8 +144,10 @@ export function EntityExplorerApp({
     [surfaces],
   );
   const relativePath = useMemo(() => stripBasePath(pathname, basePath), [basePath, pathname]);
-  const route = useMemo(() => parseExplorerRoute(relativePath), [relativePath]);
   const page = pages.find((item) => item.key === relativePath.split("/")[1]);
+  // What follows a host page's key is the page's own to read.
+  const routedPath = page ? `/${page.key}` : relativePath;
+  const route = useMemo(() => parseExplorerRoute(routedPath), [routedPath]);
   const resolvedRoute = useMemo(() => resolveRouteSurface(route, surfaces), [route, surfaces]);
   const commandRuntime = useMemo<ClickyCommandRuntime>(
     () => ({

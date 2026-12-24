@@ -274,6 +274,13 @@ describe("autoOpenSingle", () => {
     expect(screen.queryByTestId("detail")).toBeNull();
   });
 
+  it("stays on the search when more traces may match than the one it found", async () => {
+    serve(() => ({ body: { ...searchExample, total: 1, totalIsMinimum: true } }));
+    mount({ autoOpenSingle: true });
+    await screen.findByText(`open ${traceId}`);
+    expect(screen.queryByTestId("detail")).toBeNull();
+  });
+
   it("stays on the search for one trace when not asked to open it", async () => {
     mount();
     await screen.findByText(`open ${traceId}`);

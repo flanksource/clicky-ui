@@ -47,6 +47,12 @@ it("reports why the values could not be found", async () => {
   await waitFor(() => expect(result.current.offer("services", 0)).toMatchObject({ loading: false, error: "the index is gone" }));
 });
 
+it("says so when the server answers with a search instead of values", async () => {
+  const { result } = setup({}, new Response(JSON.stringify({ traces: [], total: 0 })));
+  act(() => result.current.open("services", 0));
+  await waitFor(() => expect(result.current.offer("services", 0).error).toMatch(/does not offer filter values/));
+});
+
 it("asks within the filter's own group, less its own selection and the page", () => {
   const values: SearchValues = { services: { web: "include" }, attributes: { "a=1": "include", b: "include" }, and: [{ services: { db: "include" }, statuses: { error: "include" } }], offset: 100, limit: 50 };
   expect(new URLSearchParams(lookupParams(values, "attribute:a", 0)).get("attributes")).toBe('{"b":"include"}');
@@ -59,4 +65,6 @@ it("keeps further spans in the URL, and refuses ones it does not know", () => {
   const values: SearchValues = { and: [{ statuses: { error: "include" }, minDuration: "1s" }] };
   expect(readBrowserLocation(`?${searchParams(values)}`).values).toEqual(values);
   expect(() => readBrowserLocation(`?and=${encodeURIComponent('[{"service":"x"}]')}`)).toThrow(/unknown span filter/);
+  expect(() => readBrowserLocation(`?and=${encodeURIComponent('[{"minDuration":"bad"}]')}`)).toThrow(/minDuration must be a number/);
+  expect(() => readBrowserLocation("?maxDuration=bad")).toThrow(/maxDuration must be a number/);
 });

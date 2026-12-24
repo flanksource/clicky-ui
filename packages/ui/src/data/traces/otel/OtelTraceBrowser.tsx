@@ -1,5 +1,5 @@
-import { useMemo, useRef, useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useRef, useEffect, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useRouter } from "../../../rpc/router";
 import { searchParams, type SearchResult, type SearchValues, type Source, type Trace } from "./api";
 import { browserHref, mergePinned, readBrowserLocation, withoutPinned, type BrowserLocation } from "./browser-state";
@@ -52,6 +52,39 @@ function parseLocation(search: string): BrowserLocation | { error: string } {
   }
 }
 
+/** The one trace a search is certain to have found, or undefined. */
+function onlyTrace(search: UseQueryResult<SearchResult>): string | undefined {
+  if (!search.data || search.isPlaceholderData || search.isFetching) return undefined;
+  const { total, totalIsMinimum, traces } = search.data;
+  return total === 1 && !totalIsMinimum && traces.length === 1 ? traces[0]!.traceId : undefined;
+}
+
+/** Calls open with the only trace of a search, once per search. */
+function useOpenSingle(search: UseQueryResult<SearchResult>, searchKey: string, enabled: boolean, open: (trace: string) => void) {
+  const opened = useRef<string | undefined>(undefined);
+  const only = onlyTrace(search);
+  useEffect(() => {
+    if (!enabled || !only || opened.current === searchKey) return;
+    opened.current = searchKey;
+    open(only);
+  });
+}
+
+function OpenedTrace({ baseUrl, scope, trace, span, back, onSelectSpan }: {
+  baseUrl: string; scope: Pick<SearchValues, "source" | "run" | "index" | "format">; trace: string; span: string | undefined; back: ReactNode; onSelectSpan: (span: string) => void;
+}) {
+  const detail = useQuery({
+    queryKey: [TRACE_KEY, baseUrl, scope.source, scope.run, scope.index, scope.format, trace], retry: false,
+    queryFn: ({ signal }) => read<Trace>(`${baseUrl}/${encodeURIComponent(trace)}?${searchParams(scope)}`, signal),
+  });
+  return <div className="min-w-0 space-y-3">
+    {back}
+    {detail.isPending && <p role="status">Loading trace…</p>}
+    {detail.error && <p role="alert">{detail.error.message}</p>}
+    {detail.data && <OtelTraceDetail trace={detail.data} {...(span ? { selectedSpanId: span } : {})} onSelectSpan={onSelectSpan} />}
+  </div>;
+}
+
 /**
  * Searches traces and opens one in a waterfall: the stateful container around OtelTraceSearch and OtelTraceDetail.
  *
@@ -85,33 +118,20 @@ export function OtelTraceBrowser({ baseUrl, sources, defaults = NONE, pinned = N
       scope.every((part, index) => query?.queryKey[index + 1] === part) ? previous : undefined,
     queryFn: ({ signal }) => read<SearchResult>(`${baseUrl}?${searchParams(values)}`, signal),
   });
-  const detail = useQuery({
-    queryKey: [TRACE_KEY, ...scope, trace], enabled: !!trace, retry: false,
-    queryFn: ({ signal }) => read<Trace>(`${baseUrl}/${encodeURIComponent(trace!)}?${searchParams({ source: values.source, run: values.run, index: values.index, format: values.format })}`, signal),
-  });
-
   const lookup = useTraceLookup(baseUrl, values);
 
-  const autoOpened = useRef<string | undefined>(undefined);
-  const only = search.data && !search.isPlaceholderData && !search.isFetching && search.data.total === 1 && search.data.traces.length === 1 ? search.data.traces[0]!.traceId : undefined;
-  const searchKey = urlKey(values);
-  useEffect(() => {
-    if (!autoOpenSingle || trace || !only || autoOpened.current === searchKey) return;
-    autoOpened.current = searchKey;
-    navigate(hrefFor(state.values, { trace: only }), { replace: true });
-  });
+  useOpenSingle(search, urlKey(values), autoOpenSingle && !trace, only => navigate(hrefFor(state.values, { trace: only }), { replace: true }));
 
   if ("error" in location) return <div className="space-y-3">
     <p role="alert">Invalid trace search URL: {location.error}</p>
     {renderLink({ to: browserHref({ pathname, search: locationSearch, values: {}, pinned }), children: "Clear search", className: "underline" })}
   </div>;
 
-  if (trace) return <div className="min-w-0 space-y-3">
-    {renderLink({ to: hrefFor(state.values), children: "Back to trace search", className: "text-sm underline" })}
-    {detail.isPending && <p role="status">Loading trace…</p>}
-    {detail.error && <p role="alert">{detail.error.message}</p>}
-    {detail.data && <OtelTraceDetail trace={detail.data} {...(span ? { selectedSpanId: span } : {})} onSelectSpan={id => navigate(hrefFor(state.values, { trace, span: id }), { replace: true })} />}
-  </div>;
+  if (trace) return <OpenedTrace
+    baseUrl={baseUrl} scope={{ source: values.source, run: values.run, index: values.index, format: values.format }} trace={trace} span={span}
+    back={renderLink({ to: hrefFor(state.values), children: "Back to trace search", className: "text-sm underline" })}
+    onSelectSpan={id => navigate(hrefFor(state.values, { trace, span: id }), { replace: true })}
+  />;
 
   return <OtelTraceSearch
     value={values} lookup={lookup} sources={sources} allowRecords={allowRecords} pinned={pinned}
