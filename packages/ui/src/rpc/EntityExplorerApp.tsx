@@ -112,79 +112,121 @@ const SIDEBAR_COLLAPSED_KEY = "clicky-ui:sidebar:collapsed";
 
 const NO_PAGES: ExplorerPage[] = [];
 
+const EXPLORER_DEFINITION = {
+  key: "explorer",
+  title: "API Explorer",
+  description: "Every operation exposed by the current OpenAPI spec.",
+};
+
 const pagePath = (page: ExplorerPage) => `/${encodeURIComponent(page.key)}`;
 
-export function EntityExplorerApp({
-  client,
-  pages = NO_PAGES,
-  basePath = "",
-  showApiExplorer = true,
-  actions,
-  formExtensions,
-  formActions,
-  surfaceActionLabels,
-  resultRenderer,
-  entityDetailBodyRenderer,
-  entityDetailHeaderRenderer,
-  surfaceTitleActions,
-  surfacePaginationMode,
-  surfaceFilter,
-  surfaceLockedValues,
-}: EntityExplorerAppProps) {
-  const formPre = formExtensions?.pre;
-  const formPost = formExtensions?.post;
-  const { pathname, search = "", renderLink, navigate } = useRouter();
+export function EntityExplorerApp(props: EntityExplorerAppProps) {
+  const { client, pages = NO_PAGES, basePath = "", showApiExplorer = true, actions, surfaceTitleActions, surfaceFilter } = props;
+  const { pathname } = useRouter();
   const { spec, operations } = useOperations(client);
   const surfaces = useMemo(() => getClickySurfaces(spec), [spec]);
-  const navSurfaces = useMemo(
-    () => (surfaceFilter ? surfaces.filter(surfaceFilter) : surfaces),
-    [surfaces, surfaceFilter],
-  );
-  const surfaceGroups = useMemo(() => groupSurfacesByParent(navSurfaces), [navSurfaces]);
   const defaultSurface = useMemo(
     () => surfaces.find((surface) => !surface.admin) ?? surfaces[0],
     [surfaces],
   );
   const relativePath = useMemo(() => stripBasePath(pathname, basePath), [basePath, pathname]);
-  // Browsers report the path encoded, some routers decoded.
+  const { page, route } = useExplorerRoute({ relativePath, pages, surfaces });
+  const navSections = useNavSections({ surfaces, surfaceFilter, operations, pages, page, route, basePath, showApiExplorer });
+  const commandRuntime = useCommandRuntime(client, basePath);
+  const surface = route.kind === "surface" ? route.surface : undefined;
+  const titleActions = surface ? surfaceTitleActions?.(surface.key) : undefined;
+  const { navSlot, claimed, setNavContainer } = useNavSlot({ page, surface, titleActions });
+  useLandingRedirect({ relativePath, basePath, landing: pages[0] ? pagePath(pages[0]) : defaultSurface && `/${defaultSurface.key}` });
+
+  return (
+    <ExplorerNavContext.Provider value={navSlot}>
+      <AppShell
+        brand={
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold">
+              {spec?.info.title ?? "Clicky Explorer"}
+            </div>
+            <div className="truncate text-xs text-sidebar-foreground/60">
+              Metadata-driven entity explorer
+            </div>
+          </div>
+        }
+        navSections={navSections}
+        sidebarFooter={() => <ThemeSwitcher />}
+        {...(actions ? { actions } : {})}
+        // The page header belongs to the host, not to OperationCatalog — the
+        // catalog renders only its results. OperationEntityPage still titles
+        // itself, so this covers the collection route only.
+        //
+        // It rides in the top bar rather than a bodyHeader row: next to the rail
+        // that bar is otherwise empty, and the row it replaces cost the result
+        // table ~72px of the viewport it needs to keep its sticky head and
+        // pagination footer on screen without the page itself scrolling.
+        {...(page || surface
+          ? {
+              nav: (
+                <>
+                  {!claimed && <ExplorerTitle page={page} surface={surface} titleActions={titleActions} />}
+                  <div ref={setNavContainer} data-slot="explorer-nav" className="contents" />
+                </>
+              ),
+            }
+          : {})}
+        collapsedStorageKey={SIDEBAR_COLLAPSED_KEY}
+        // Results are wide tables, not prose — let them use the whole workspace
+        // instead of the centred reading column.
+        contentWidth="full"
+        contentClassName={page ? "p-0" : "p-6"}
+      >
+        {page ? (
+          page.render()
+        ) : (
+          <RouteContent {...props} basePath={basePath} commandRuntime={commandRuntime} route={route} loading={defaultSurface == null} />
+        )}
+      </AppShell>
+    </ExplorerNavContext.Provider>
+  );
+}
+
+/** The host page or the surface route that the path names. */
+function useExplorerRoute({ relativePath, pages, surfaces }: {
+  relativePath: string; pages: ExplorerPage[]; surfaces: ClickySurface[];
+}) {
+  // Browsers report the path encoded, some routers decoded. Links are encoded, so
+  // that reading comes first: one page's key can be another's encoded.
   const pageSegment = relativePath.split("/")[1];
-  const page = pages.find((item) => item.key === pageSegment || pagePath(item) === `/${pageSegment}`);
+  const page =
+    pages.find((item) => pagePath(item) === `/${pageSegment}`) ??
+    pages.find((item) => item.key === pageSegment);
   // What follows a host page's key is the page's own to read.
   const routedPath = page ? pagePath(page) : relativePath;
-  const route = useMemo(() => parseExplorerRoute(routedPath), [routedPath]);
-  const resolvedRoute = useMemo(() => resolveRouteSurface(route, surfaces), [route, surfaces]);
-  const commandRuntime = useMemo<ClickyCommandRuntime>(
-    () => ({
-      client,
-      hrefForCommand: (resolved) => buildCommandHref(basePath, resolved),
-      onNavigate: (resolved) => {
-        const href = buildCommandHref(basePath, resolved);
-        if (!href) return;
-        navigate(href);
-      },
-    }),
-    [basePath, client, navigate],
+  const route = useMemo(
+    () => resolveRouteSurface(parseExplorerRoute(routedPath), surfaces),
+    [routedPath, surfaces],
   );
-  const { initialValues: commandInitialValues } = useMemo(
-    () =>
-      resolvedRoute.kind === "command"
-        ? readCommandQueryParams()
-        : { initialValues: {}, autoRun: false },
-    [resolvedRoute.kind, pathname],
+  return { page, route };
+}
+
+function useNavSections({ surfaces, surfaceFilter, operations, pages, page, route, basePath, showApiExplorer }: {
+  surfaces: ClickySurface[];
+  surfaceFilter: EntityExplorerAppProps["surfaceFilter"];
+  operations: ReturnType<typeof useOperations>["operations"];
+  pages: ExplorerPage[];
+  page: ExplorerPage | undefined;
+  route: ExplorerRoute;
+  basePath: string;
+  showApiExplorer: boolean;
+}) {
+  const { search = "" } = useRouter();
+  const surfaceGroups = useMemo(
+    () => groupSurfacesByParent(surfaceFilter ? surfaces.filter(surfaceFilter) : surfaces),
+    [surfaces, surfaceFilter],
   );
-  const explorerDefinition = useMemo(
-    () => ({
-      key: "explorer",
-      title: "API Explorer",
-      description: "Every operation exposed by the current OpenAPI spec.",
-    }),
-    [],
-  );
-  const activeSurfaceKey = resolvedRoute.kind === "surface" ? resolvedRoute.surface?.key : undefined;
-  const navSections = useMemo<AppShellNavSection[]>(() => {
+  const activeSurfaceKey = route.kind === "surface" ? route.surface?.key : undefined;
+  return useMemo<AppShellNavSection[]>(() => {
     const sections: AppShellNavSection[] = surfaceGroups.map((group) =>
       surfaceNavSection(group.label, group.surfaces, {
-        isActive: (surface) => isSurfaceRouteActive(resolvedRoute, surface.key),
+        isActive: (surface) => isSurfaceRouteActive(route, surface.key),
         hrefFor: (surface) =>
           withBasePath(basePath, `/${surface.key}`) +
           (surface.key === activeSurfaceKey ? "" : carriedTimeRange(operations, { from: activeSurfaceKey, to: surface.key, search })),
@@ -205,33 +247,44 @@ export function EntityExplorerApp({
       sections.push({
         items: [
           {
-            key: explorerDefinition.key,
-            label: explorerDefinition.title,
-            active: resolvedRoute.kind === "explorer" || resolvedRoute.kind === "command",
+            key: EXPLORER_DEFINITION.key,
+            label: EXPLORER_DEFINITION.title,
+            active: route.kind === "explorer" || route.kind === "command",
             to: withBasePath(basePath, "/explorer"),
           },
         ],
       });
     }
     return sections;
-  }, [surfaceGroups, basePath, resolvedRoute, activeSurfaceKey, operations, search, showApiExplorer, explorerDefinition, pages, page]);
+  }, [surfaceGroups, basePath, route, activeSurfaceKey, operations, search, showApiExplorer, pages, page]);
+}
 
+function useCommandRuntime(client: OperationsApiClient, basePath: string) {
+  const { navigate } = useRouter();
+  return useMemo<ClickyCommandRuntime>(
+    () => ({
+      client,
+      hrefForCommand: (resolved) => buildCommandHref(basePath, resolved),
+      onNavigate: (resolved) => {
+        const href = buildCommandHref(basePath, resolved);
+        if (!href) return;
+        navigate(href);
+      },
+    }),
+    [basePath, client, navigate],
+  );
+}
+
+/** The top-bar slot the routed content may claim for its own header. */
+function useNavSlot({ page, surface, titleActions }: {
+  page: ExplorerPage | undefined; surface: ClickySurface | undefined; titleActions: ReactNode;
+}) {
   const [navContainer, setNavContainer] = useState<HTMLElement | null>(null);
   const [navClaims, setNavClaims] = useState(0);
   const claimNav = useCallback(() => {
     setNavClaims((count) => count + 1);
     return () => setNavClaims((count) => count - 1);
   }, []);
-  const surface = resolvedRoute.kind === "surface" ? resolvedRoute.surface : undefined;
-  const titleActions = surface ? surfaceTitleActions?.(surface.key) : undefined;
-  const paginationMode = surface ? surfacePaginationMode?.(surface.key) : undefined;
-  // Keyed by content so a host function that rebuilds an equal object every
-  // render does not re-query the surface.
-  const lockedValuesKey = JSON.stringify((surface && surfaceLockedValues?.(surface.key)) ?? null);
-  const lockedValues = useMemo(
-    () => (JSON.parse(lockedValuesKey) as Record<string, string> | null) ?? undefined,
-    [lockedValuesKey],
-  );
   // The container only exists while a surface is resolved, so a portal
   // mounted before the spec loads renders nothing rather than a bare crumb.
   const navSlot = useMemo<ExplorerNavSlot>(
@@ -243,157 +296,140 @@ export function EntityExplorerApp({
     }),
     [claimNav, navContainer, page, surface, titleActions],
   );
+  return { navSlot, claimed: navClaims > 0, setNavContainer };
+}
 
+function useLandingRedirect({ relativePath, basePath, landing }: {
+  relativePath: string; basePath: string; landing: string | undefined;
+}) {
+  const { navigate } = useRouter();
   useEffect(() => {
-    const landing = pages[0] ? pagePath(pages[0]) : defaultSurface && `/${defaultSurface.key}`;
     if (landing == null || relativePath !== "/") return;
     navigate(withBasePath(basePath, landing), { replace: true });
-  }, [basePath, defaultSurface, pages, relativePath, navigate]);
+  }, [basePath, landing, relativePath, navigate]);
+}
 
-  const content = (
-    <AppShell
-      brand={
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold">
-            {spec?.info.title ?? "Clicky Explorer"}
-          </div>
-          <div className="truncate text-xs text-sidebar-foreground/60">
-            Metadata-driven entity explorer
-          </div>
-        </div>
-      }
-      navSections={navSections}
-      sidebarFooter={() => <ThemeSwitcher />}
-      {...(actions ? { actions } : {})}
-      // The page header belongs to the host, not to OperationCatalog — the
-      // catalog renders only its results. OperationEntityPage still titles
-      // itself, so this covers the collection route only.
-      //
-      // It rides in the top bar rather than a bodyHeader row: next to the rail
-      // that bar is otherwise empty, and the row it replaces cost the result
-      // table ~72px of the viewport it needs to keep its sticky head and
-      // pagination footer on screen without the page itself scrolling.
-      {...(page
-        ? {
-            nav: (
-              <>
-                {navClaims === 0 && (
-                  <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{page.label}</h1>
-                )}
-                <div ref={setNavContainer} data-slot="explorer-nav" className="contents" />
-              </>
-            ),
-          }
-        : resolvedRoute.kind === "surface" && resolvedRoute.surface
-        ? {
-            nav: (
-              <>
-                {navClaims === 0 && (
-                  <div className="flex min-w-0 flex-1 items-baseline gap-density-2">
-                    <h1 className="min-w-0 truncate text-base font-semibold tracking-tight">
-                      {resolvedRoute.surface.title}
-                    </h1>
-                    {titleActions ? (
-                      <div className="flex shrink-0 items-center self-center">{titleActions}</div>
-                    ) : null}
-                    <p className="hidden min-w-0 truncate text-sm text-muted-foreground lg:block">
-                      {makeSurfaceDefinition(resolvedRoute.surface).description}
-                    </p>
-                  </div>
-                )}
-                <div ref={setNavContainer} data-slot="explorer-nav" className="contents" />
-              </>
-            ),
-          }
-        : {})}
-      collapsedStorageKey={SIDEBAR_COLLAPSED_KEY}
-      // Results are wide tables, not prose — let them use the whole workspace
-      // instead of the centred reading column.
-      contentWidth="full"
-      contentClassName={page ? "p-0" : "p-6"}
-    >
-      {page ? (
-          page.render()
-        ) : resolvedRoute.kind === "surface" ? (
-          resolvedRoute.surface ? (
-            <OperationCatalog
-              // Filter state is seeded from the URL when the catalog mounts and
-              // written back to it, so one instance spanning two surfaces would
-              // carry the first surface's filters onto the second's URL. Keying
-              // on the surface makes each one start from its own query string.
-              key={resolvedRoute.surface.key}
-              definition={makeSurfaceDefinition(resolvedRoute.surface)}
-              entities={[resolvedRoute.surface.entity]}
-              client={client}
-              renderLink={renderLink}
-              surfaceKey={resolvedRoute.surface.key}
-              commandRuntime={commandRuntime}
-              {...(formPre ? { formPre } : {})}
-            {...(formPost ? { formPost } : {})}
-            {...(formActions ? { formActions } : {})}
-            {...(surfaceActionLabels?.[resolvedRoute.surface.key]
-              ? { actionLabels: surfaceActionLabels[resolvedRoute.surface.key] }
-              : {})}
-            {...(resultRenderer ? { resultRenderer } : {})}
-            {...(paginationMode ? { paginationMode } : {})}
-            {...(lockedValues ? { lockedValues } : {})}
-            />
-          ) : (
-            <UnknownSurface surfaceKey={resolvedRoute.surfaceKey} />
-          )
-        ) : resolvedRoute.kind === "entity" ? (
-          resolvedRoute.surface ? (
-            <OperationEntityPage
-              definition={makeSurfaceDefinition(resolvedRoute.surface)}
-              entities={[resolvedRoute.surface.entity]}
-              client={client}
-              renderLink={renderLink}
-              surfaceKey={resolvedRoute.surface.key}
-              backHref={withBasePath(basePath, `/${resolvedRoute.surface.key}`)}
-              backLabel={`Back to ${resolvedRoute.surface.title}`}
-              commandRuntime={commandRuntime}
-              {...(formPre ? { formPre } : {})}
-            {...(formPost ? { formPost } : {})}
-            {...(formActions ? { formActions } : {})}
-            {...(surfaceActionLabels?.[resolvedRoute.surface.key]
-              ? { actionLabels: surfaceActionLabels[resolvedRoute.surface.key] }
-              : {})}
-            {...(entityDetailBodyRenderer ? { entityDetailBodyRenderer } : {})}
-            {...(entityDetailHeaderRenderer ? { entityDetailHeaderRenderer } : {})}
-            {...(resolvedRoute.id ? { id: resolvedRoute.id } : {})}
-            />
-          ) : (
-            <UnknownSurface surfaceKey={resolvedRoute.surfaceKey} />
-          )
-        ) : resolvedRoute.kind === "command" ? (
-          <OperationCommandPage
-            client={client}
-            backHref={withBasePath(basePath, "/explorer")}
-            backLabel="Back to API Explorer"
-            renderLink={renderLink}
-            commandRuntime={commandRuntime}
-            initialValues={commandInitialValues}
-            autoRun={true}
-            {...(resolvedRoute.operationId ? { operationId: resolvedRoute.operationId } : {})}
-          />
-        ) : resolvedRoute.kind === "explorer" ? (
-          <OperationCatalog
-            definition={explorerDefinition}
-            entities={[]}
-            allOperations
-            client={client}
-            renderLink={renderLink}
-            commandRuntime={commandRuntime}
-          />
-        ) : defaultSurface == null ? (
-          <div className="text-sm text-muted-foreground">Loading surfaces…</div>
-        ) : (
-          <div className="text-sm text-muted-foreground">Redirecting…</div>
-        )}
-    </AppShell>
+function ExplorerTitle({ page, surface, titleActions }: {
+  page: ExplorerPage | undefined; surface: ClickySurface | undefined; titleActions: ReactNode;
+}) {
+  if (page) {
+    return <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{page.label}</h1>;
+  }
+  if (!surface) return null;
+  return (
+    <div className="flex min-w-0 flex-1 items-baseline gap-density-2">
+      <h1 className="min-w-0 truncate text-base font-semibold tracking-tight">{surface.title}</h1>
+      {titleActions ? (
+        <div className="flex shrink-0 items-center self-center">{titleActions}</div>
+      ) : null}
+      <p className="hidden min-w-0 truncate text-sm text-muted-foreground lg:block">
+        {makeSurfaceDefinition(surface).description}
+      </p>
+    </div>
   );
+}
 
-  return <ExplorerNavContext.Provider value={navSlot}>{content}</ExplorerNavContext.Provider>;
+type RouteProps = EntityExplorerAppProps & { basePath: string; commandRuntime: ClickyCommandRuntime };
+
+function RouteContent({ route, loading, ...props }: RouteProps & { route: ExplorerRoute; loading: boolean }) {
+  const { renderLink } = useRouter();
+  switch (route.kind) {
+    case "surface":
+      return route.surface ? <SurfaceRoute {...props} surface={route.surface} /> : <UnknownSurface surfaceKey={route.surfaceKey} />;
+    case "entity":
+      return route.surface ? <EntityRoute {...props} surface={route.surface} id={route.id} /> : <UnknownSurface surfaceKey={route.surfaceKey} />;
+    case "command":
+      return <CommandRoute {...props} operationId={route.operationId} />;
+    case "explorer":
+      return (
+        <OperationCatalog
+          definition={EXPLORER_DEFINITION}
+          entities={[]}
+          allOperations
+          client={props.client}
+          renderLink={renderLink}
+          commandRuntime={props.commandRuntime}
+        />
+      );
+    case "root":
+      return <div className="text-sm text-muted-foreground">{loading ? "Loading surfaces…" : "Redirecting…"}</div>;
+  }
+}
+
+/** What a surface's collection and its entities are both rendered with. */
+function surfaceProps({ client, commandRuntime, formExtensions, formActions, surfaceActionLabels }: RouteProps, surface: ClickySurface) {
+  const actionLabels = surfaceActionLabels?.[surface.key];
+  return {
+    definition: makeSurfaceDefinition(surface),
+    entities: [surface.entity],
+    client,
+    surfaceKey: surface.key,
+    commandRuntime,
+    ...(formExtensions?.pre ? { formPre: formExtensions.pre } : {}),
+    ...(formExtensions?.post ? { formPost: formExtensions.post } : {}),
+    ...(formActions ? { formActions } : {}),
+    ...(actionLabels ? { actionLabels } : {}),
+  };
+}
+
+function SurfaceRoute({ surface, ...props }: RouteProps & { surface: ClickySurface }) {
+  const { resultRenderer, surfacePaginationMode, surfaceLockedValues } = props;
+  const { renderLink } = useRouter();
+  const paginationMode = surfacePaginationMode?.(surface.key);
+  // Keyed by content so a host function that rebuilds an equal object every
+  // render does not re-query the surface.
+  const lockedValuesKey = JSON.stringify(surfaceLockedValues?.(surface.key) ?? null);
+  const lockedValues = useMemo(
+    () => (JSON.parse(lockedValuesKey) as Record<string, string> | null) ?? undefined,
+    [lockedValuesKey],
+  );
+  return (
+    <OperationCatalog
+      // Filter state is seeded from the URL when the catalog mounts and
+      // written back to it, so one instance spanning two surfaces would
+      // carry the first surface's filters onto the second's URL. Keying
+      // on the surface makes each one start from its own query string.
+      key={surface.key}
+      {...surfaceProps(props, surface)}
+      renderLink={renderLink}
+      {...(resultRenderer ? { resultRenderer } : {})}
+      {...(paginationMode ? { paginationMode } : {})}
+      {...(lockedValues ? { lockedValues } : {})}
+    />
+  );
+}
+
+function EntityRoute({ surface, id, ...props }: RouteProps & { surface: ClickySurface; id: string | undefined }) {
+  const { basePath, entityDetailBodyRenderer, entityDetailHeaderRenderer } = props;
+  const { renderLink } = useRouter();
+  return (
+    <OperationEntityPage
+      {...surfaceProps(props, surface)}
+      renderLink={renderLink}
+      backHref={withBasePath(basePath, `/${surface.key}`)}
+      backLabel={`Back to ${surface.title}`}
+      {...(entityDetailBodyRenderer ? { entityDetailBodyRenderer } : {})}
+      {...(entityDetailHeaderRenderer ? { entityDetailHeaderRenderer } : {})}
+      {...(id ? { id } : {})}
+    />
+  );
+}
+
+function CommandRoute({ client, basePath, commandRuntime, operationId }: RouteProps & { operationId: string | undefined }) {
+  const { pathname, renderLink } = useRouter();
+  const { initialValues } = useMemo(() => readCommandQueryParams(), [pathname]);
+  return (
+    <OperationCommandPage
+      client={client}
+      backHref={withBasePath(basePath, "/explorer")}
+      backLabel="Back to API Explorer"
+      renderLink={renderLink}
+      commandRuntime={commandRuntime}
+      initialValues={initialValues}
+      autoRun={true}
+      {...(operationId ? { operationId } : {})}
+    />
+  );
 }
 
 type ExplorerRoute =
