@@ -65,6 +65,15 @@ function optionsOf(filter: string, response: LookupResponse): MultiSelectOption[
     .sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || a.label.localeCompare(b.label));
 }
 
+/** Whether the search still has the filter of an opened slot, `<group>/<filter>`. */
+function isShown({ and = [], ...own }: SearchValues, slot: string): boolean {
+  const group = Number(slot.slice(0, slot.indexOf("/")));
+  const filter = slot.slice(slot.indexOf("/") + 1);
+  const span: SpanFilter | undefined = group === 0 ? own : and[group - 1];
+  if (!span) return false;
+  return !filter.startsWith("attribute:") || Object.keys(span.attributes ?? {}).some((expr) => `attribute:${attributeKey(expr)}` === filter);
+}
+
 /**
  * The lookup of a trace search served at `baseUrl` (the tracequery contract).
  * It needs a react-query `QueryClientProvider`.
@@ -86,13 +95,13 @@ export function useTraceLookup(baseUrl: string, values: SearchValues): TraceLook
     staleTime: (query: { state: { data?: LookupResponse | undefined } }) => query.state.data?.refreshAfterMs ?? 0,
     retry: false,
   }), [baseUrl]);
-  const slots = Object.keys(opened);
+  const slots = Object.keys(opened).filter((slot) => isShown(values, slot));
   const results = useQueries({
     queries: slots.map((slot) => ({
       ...request(opened[slot]!.params),
       refetchOnWindowFocus: false,
-      refetchInterval: (query: { state: { data?: LookupResponse | undefined } }) => {
-        const wait = query.state.data?.refreshAfterMs ?? 0;
+      refetchInterval: (query: { state: { data?: LookupResponse | undefined; status: string } }) => {
+        const wait = query.state.status === "error" ? 0 : (query.state.data?.refreshAfterMs ?? 0);
         return wait > 0 && wait <= RELOADING_MS ? wait : false;
       },
     })),

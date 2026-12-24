@@ -61,6 +61,7 @@ export function summarizeMultiFilter(
 export function useDebouncedMultiDraft(
   value: Record<string, FilterBarMultiFilterMode>,
   onChange: (value: Record<string, FilterBarMultiFilterMode>) => void,
+  { transient = false }: { transient?: boolean } = {},
 ) {
   const { autoSubmit } = useContext(FilterBarContext);
   const [draft, setDraft] = useState(value);
@@ -88,10 +89,11 @@ export function useDebouncedMultiDraft(
 
     const timeoutId = window.setTimeout(() => {
       latestOnChange.current(draft);
+      if (transient) setDraft(latestValue.current);
     }, FILTER_INPUT_DEBOUNCE_MS);
 
     return () => window.clearTimeout(timeoutId);
-  }, [autoSubmit, draft, valueKey]);
+  }, [autoSubmit, draft, transient, valueKey]);
 
   return [draft, setDraft] as const;
 }
