@@ -19,6 +19,13 @@ export type OperationCatalogFilterState = {
    * anything the FilterBar itself could produce.
    */
   effectiveFilters: ParameterValues;
+  /**
+   * The parameters a request is packed from: the declared ones plus every
+   * locked name the operation does not declare. A host may pin a reserved
+   * parameter the server accepts but leaves out of its spec, and dropping it
+   * would silently run the request without the scope the host shows.
+   */
+  requestParameters: OpenAPIParameter[];
 };
 
 /**
@@ -68,6 +75,16 @@ export function useOperationCatalogFilterState({
     [filters, lockedValues]
   );
 
+  const requestParameters = useMemo(() => {
+    const declared = new Set(listParameters.map((parameter) => parameter.name));
+    return [
+      ...listParameters,
+      ...Object.keys(lockedValues)
+        .filter((name) => !declared.has(name))
+        .map((name): OpenAPIParameter => ({ name, in: "query" })),
+    ];
+  }, [listParameters, lockedValues]);
+
   useEffect(() => {
     if (urlStateDisabled) return;
     writeOperationFiltersToUrl(
@@ -81,5 +98,5 @@ export function useOperationCatalogFilterState({
     );
   }, [filters, listParameters, lockedValues, urlStateDisabled, urlStatePrefix]);
 
-  return { filters, setFilters, effectiveFilters };
+  return { filters, setFilters, effectiveFilters, requestParameters };
 }

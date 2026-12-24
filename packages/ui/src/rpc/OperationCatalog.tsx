@@ -287,7 +287,7 @@ export function OperationCatalog({
     [domainOps, surfaceKey, useSurfaceMetadata]
   );
   const listParameters = listEndpoint?.operation.parameters ?? [];
-  const { filters, setFilters, effectiveFilters } =
+  const { filters, setFilters, effectiveFilters, requestParameters } =
     useOperationCatalogFilterState({
       listParameters,
       lockedValues,
@@ -329,8 +329,8 @@ export function OperationCatalog({
     }
   }, [membershipFilterKey]);
   const lookupParameters = useMemo(
-    () => packLookupParameterValues(effectiveFilters, listParameters),
-    [effectiveFilters, listParameters]
+    () => packLookupParameterValues(effectiveFilters, requestParameters),
+    [effectiveFilters, requestParameters]
   );
   const exportOptions = useMemo<ClickyDownloadOptions | undefined>(() => {
     const meta = listEndpoint?.operation["x-clicky"]?.export;
@@ -356,7 +356,7 @@ export function OperationCatalog({
   const list = useOperationPages({
     client,
     endpoint: listEndpoint,
-    parameters: listParameters,
+    parameters: requestParameters,
     filters: recorded.filters,
     ...(recordedStream ? { generation: recordedStream.generation } : {}),
     ...(paginationMode ? { paginationMode } : {}),
@@ -377,7 +377,7 @@ export function OperationCatalog({
         : follow,
     operations,
     listEndpoint,
-    listParameters,
+    listParameters: requestParameters,
     effectiveFilters,
     showTable: !!listEndpoint,
   });
@@ -437,7 +437,7 @@ export function OperationCatalog({
     client,
     listEndpoint,
     effectiveFilters,
-    listParameters
+    requestParameters
   );
 
   const filterBarConfig = useMemo(() => {
