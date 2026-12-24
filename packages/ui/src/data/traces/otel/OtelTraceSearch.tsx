@@ -61,7 +61,7 @@ export function OtelTraceSearch({ value, result, sources, runs = NO_RUNS, loadin
         pagination: {
           page: Math.floor((value.offset ?? 0) / limit), pageSize: limit,
           total: result.total,
-          ...(result.totalIsMinimum ? { totalRelation: "gte" as const, hasMore: true } : {}),
+          ...(result.totalIsMinimum ? { totalRelation: "gte" as const, hasMore: result.traces.length >= limit } : {}),
           onPageChange: page => onChange({ offset: page * limit || undefined }),
           onPageSizeChange: pageSize => onChange({ limit: pageSize, offset: undefined }),
         },
