@@ -15,7 +15,7 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-dig
 export function ResultSummary({ result }: { result: SearchResult }) {
   return (
     <p className="text-sm text-muted-foreground">
-      <span className="font-medium text-foreground">{result.total.toLocaleString()}</span> {result.total === 1 ? "trace matches" : "traces match"} · newest first
+      <span className="font-medium text-foreground">{result.total.toLocaleString()}{result.totalIsMinimum ? "+" : ""}</span> {result.total === 1 && !result.totalIsMinimum ? "trace matches" : "traces match"} · newest first
     </p>
   );
 }

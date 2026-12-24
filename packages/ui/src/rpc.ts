@@ -65,6 +65,7 @@ export { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 export {
   EntityExplorerApp,
   type EntityExplorerAppProps,
+  type ExplorerPage,
   type SurfaceActionLabels,
 } from "./rpc/EntityExplorerApp";
 export { ExplorerNavPortal, type ExplorerNavPortalProps } from "./rpc/ExplorerNav";

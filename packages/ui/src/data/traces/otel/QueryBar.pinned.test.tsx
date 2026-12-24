@@ -14,7 +14,7 @@ it.each([
     pinned={{ services: { worker: "include" } }}
     sources={[{ id: "lab", name: "Lab", type: "opensearch" }]}
     runs={[]}
-    result={{ traces: [], total: 0, services: ["constructor", "__proto__"], rootOperations: [], attributes: [] }}
+    lookup={{ offer: filter => ({ options: filter === "services" ? ["constructor", "__proto__"].map(value => ({ value, label: value })) : [], loading: false, truncated: false }), open: () => {}, search: () => Promise.resolve([]) }}
     onChange={onChange}
     onError={vi.fn()}
   />);

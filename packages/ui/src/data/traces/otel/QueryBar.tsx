@@ -1,44 +1,92 @@
 import type { ReactNode } from "react";
 import { RECEIVER_RUN, sourceChoice } from "./source";
-import { FilterBar, type FilterBarFilter, type FilterBarMultiFilter, type FilterTreeNode } from "../../../components";
-import type { ModeFilter, Modes, SearchResult, SearchValues, Source } from "./api";
-import { durationOf, durationRequest, MULTI_SPAN, rangeOf, shortOperation, windowOf } from "./query";
+import { Button, FilterBar, type FilterBarFilter, type FilterBarMultiFilter } from "../../../components";
+import type { MultiSelectOption } from "../../../components/MultiSelect";
+import { UiClose } from "../../../icons";
+import { attributeKey, type ModeFilter, type Modes, type SearchValues, type Source, type SpanFilter } from "./api";
+import { withSelected, type TraceLookup } from "./lookup";
+import { durationOf, durationRequest, MULTI_SPAN, rangeOf, windowOf } from "./query";
+
+/** The server's limit on further span filters. */
+const MAX_AND = 3;
 
 function chooseSource(choice: string): SearchValues {
   if (choice === "received") return { source: "records", run: RECEIVER_RUN, index: undefined, format: undefined };
   return { source: choice, run: undefined, index: undefined, format: undefined };
 }
 
-/** Options for a filter, keeping its selected values listed while the result that suggests them loads. */
-function withSelected(options: { value: string; label: string; description?: string }[], selected: Modes | undefined) {
-  const listed = new Set(options.map(option => option.value));
-  return [...options, ...Object.keys(selected ?? {}).filter(value => !listed.has(value)).map(value => ({ value, label: value }))];
+const NO_LOOKUP: TraceLookup = { offer: () => ({ options: [], loading: false, truncated: false }), open: () => {}, search: () => Promise.resolve([]) };
+
+/** The filters of one span: they all match on the same one. */
+function spanFilters({ value, pinned, group, lookup, onChange }: {
+  value: SpanFilter; pinned: SpanFilter; group: number; lookup: TraceLookup; onChange: (next: SpanFilter) => void;
+}): FilterBarFilter[] {
+  const lock = (options: MultiSelectOption[], selected: Modes, locked: Modes) => withSelected(options, selected)
+    .map(option => Object.hasOwn(locked, option.value) ? { ...option, disabled: true, description: "Pinned by this page" } : option);
+  const onDemand = (filter: string): Partial<FilterBarMultiFilter> & { options: MultiSelectOption[] } => {
+    const { options, loading, error, truncated } = lookup.offer(filter, group);
+    return {
+      options, loading, truncated, allowCustomValue: true, ...(error ? { error } : {}),
+      onOpen: () => lookup.open(filter, group), onSearch: query => lookup.search(filter, group, query),
+    };
+  };
+  const multi = (key: ModeFilter, label: string, extra: Partial<FilterBarMultiFilter> & { options: MultiSelectOption[] }): FilterBarMultiFilter => {
+    const locked = pinned[key] ?? {};
+    const selected = { ...value[key], ...locked };
+    return { ...extra, key, kind: "multi", label, value: selected, onChange: next => onChange({ [key]: { ...next, ...locked } }), options: lock(extra.options, selected, locked) };
+  };
+  // Every chosen attribute has its own field; the first one offers the rest. FilterBar applies staged
+  // fields one onChange at a time within a render, so they all edit this one running copy.
+  const locked = pinned.attributes ?? {};
+  let current: Modes = { ...value.attributes, ...locked };
+  const chosen = [...new Set(Object.keys(current).map(attributeKey))];
+  const names = onDemand("attributes");
+  const attributes: FilterBarFilter[] = [{
+    ...names, key: "attributes", kind: "multi", label: "Attributes", value: {}, placeholder: "name or name=value",
+    description: "Pick an attribute to require it; its own field then takes values.",
+    options: names.options.filter(option => !chosen.includes(option.value)),
+    onChange: next => {
+      current = { ...current, ...next };
+      onChange({ attributes: current });
+    },
+  }, ...chosen.map((key): FilterBarFilter => {
+    const ownEntries = (modes: Modes) => Object.fromEntries(Object.entries(modes).filter(([expr]) => attributeKey(expr) === key));
+    const values = onDemand(`attribute:${key}`);
+    const selected = ownEntries(current);
+    return {
+      ...values, key: `attribute:${key}`, kind: "multi", label: key, value: selected, placeholder: "value or prefix*",
+      options: lock([{ value: key, label: "any value", description: "Has this attribute" }, ...values.options], selected, locked)
+        .map(option => option.label === option.value && option.value.startsWith(`${key}=`) ? { ...option, label: option.value.slice(key.length + 1) } : option),
+      onChange: next => {
+        const typed = Object.entries(next).map(([expr, mode]) => [expr === key || expr.startsWith(`${key}=`) ? expr : `${key}=${expr}`, mode] as const);
+        const others = Object.fromEntries(Object.entries(current).filter(([expr]) => attributeKey(expr) !== key));
+        current = { ...others, ...Object.fromEntries(typed), ...ownEntries(locked) };
+        onChange({ attributes: current });
+      },
+    };
+  })];
+  return [
+    multi("services", "Service", onDemand("services")),
+    multi("operations", "Operation", onDemand("operations")),
+    ...attributes,
+    multi("statuses", "Status", { options: [{ value: "ok", label: "OK" }, { value: "error", label: "Error" }] }),
+    { key: "duration", kind: "duration", label: "Span duration", value: durationOf(value), onChange: next => onChange(durationRequest(next)), unit: "ms" },
+  ];
 }
 
-/** The attribute an expression names: `key`, `key=value` and `key=prefix*` all name `key`. */
-const attributeKey = (expr: string) => expr.split("=", 1)[0]!.trim();
-
-/** The suggested attributes as a tree of keys, each holding its values; a key selects its presence. Promoted keys have their own fields instead. */
-function attributeTree(suggested: SearchResult["attributes"], promoted: ReadonlySet<string>): FilterTreeNode[] {
-  const values = new Map<string, FilterTreeNode[]>();
-  for (const { value: expr, count } of suggested) {
-    const key = attributeKey(expr);
-    if (promoted.has(key)) continue;
-    const children = values.get(key) ?? [];
-    values.set(key, children);
-    if (expr !== key) children.push({ key: expr, label: expr.slice(key.length + 1), description: `${count} traces` });
-  }
-  return [...values].sort(([a], [b]) => a.localeCompare(b)).map(([key, children]) => ({ key, label: key, description: "Has this attribute", children }));
-}
-
-/** One line of trace filters: source, services, root operations, attributes, status, duration, span count and the time window. Any filter change returns to the first page. */
-export function QueryBar({ value, onChange: change, onError, sources, runs, result, allowRecords = true, trailing, pinned = {} }: {
+/**
+ * One line of trace filters: source, what a span of the trace meets, span count and the time window, then a line for
+ * each further span the trace must have. Any filter change returns to the first page.
+ */
+export function QueryBar({ value, onChange: change, onError, sources, runs, lookup = NO_LOOKUP, allowRecords = true, trailing, pinned = {}, hideSource = false }: {
   value: SearchValues;
   onChange: (next: Partial<SearchValues>) => void;
   onError: (message: string) => void;
   sources: Source[];
+  hideSource?: boolean;
   runs: string[];
-  result?: SearchResult;
+  /** Finds what the filters offer; without it they take typed values. */
+  lookup?: TraceLookup;
   allowRecords?: boolean;
   /** Rendered beside the time window, such as the in-flight search's timer. */
   trailing?: ReactNode;
@@ -48,65 +96,18 @@ export function QueryBar({ value, onChange: change, onError, sources, runs, resu
   const onChange = (next: Partial<SearchValues>) => change({ ...next, offset: undefined });
   const choice = sourceChoice(value);
   const connection = sources.find(source => source.id === value.source && source.id !== "records");
-  const multi = (key: ModeFilter, label: string, options: { value: string; label: string; description?: string }[], extra: Partial<FilterBarMultiFilter> = {}): FilterBarMultiFilter => {
-    const locked = pinned[key] ?? {};
-    const selected = { ...value[key], ...locked };
-    return {
-      ...extra, key, kind: "multi", label, value: selected, onChange: next => onChange({ [key]: { ...next, ...locked } }),
-      options: withSelected(options, selected).map(option => Object.hasOwn(locked, option.value) ? { ...option, disabled: true, description: "Pinned by this page" } : option),
-    };
-  };
-  // Every chosen attribute key has its own field; the tree offers the rest. FilterBar applies staged
-  // fields one onChange at a time within a render, so they all edit this one running copy.
-  const attributeFilters = (): FilterBarFilter[] => {
-    const locked = pinned.attributes ?? {};
-    let current: Modes = { ...value.attributes, ...locked };
-    const suggested = result?.attributes ?? [];
-    const promoted = [...new Set(Object.keys(current).map(attributeKey))];
-    const tree: FilterBarFilter = {
-      key: "attributes", kind: "tree", label: "Attributes", value: {}, nodes: attributeTree(suggested, new Set(promoted)),
-      description: "Any span's attribute: a key matches its presence, a value matches exactly. A chosen attribute gets its own field.",
-      onChange: next => {
-        current = { ...current, ...next };
-        onChange({ attributes: current });
-      },
-    };
-    return [tree, ...promoted.map((key): FilterBarFilter => {
-      const ownEntries = (modes: Modes) => Object.fromEntries(Object.entries(modes).filter(([expr]) => attributeKey(expr) === key));
-      const selected = ownEntries(current);
-      const options = [
-        { value: key, label: "any value", description: "Has this attribute" },
-        ...suggested.filter(({ value: expr }) => expr !== key && attributeKey(expr) === key)
-          .map(({ value: expr, count }) => ({ value: expr, label: expr.slice(key.length + 1), description: `${count} traces` })),
-      ];
-      return {
-        key: `attribute:${key}`, kind: "multi", label: key, value: selected, allowCustomValue: true, placeholder: "value or prefix*",
-        options: withSelected(options, selected).map(option => Object.hasOwn(locked, option.value) ? { ...option, disabled: true, description: "Pinned by this page" } : option),
-        onChange: next => {
-          const typed = Object.entries(next).map(([expr, mode]) => [expr === key || expr.startsWith(`${key}=`) ? expr : `${key}=${expr}`, mode] as const);
-          const others = Object.fromEntries(Object.entries(current).filter(([expr]) => attributeKey(expr) !== key));
-          current = { ...others, ...Object.fromEntries(typed), ...ownEntries(locked) };
-          onChange({ attributes: current });
-        },
-      };
-    })];
-  };
+  const and = value.and ?? [];
+  const changeSpan = (index: number, next: SpanFilter) => onChange({ and: and.map((filter, at) => at === index ? { ...filter, ...next } : filter) });
   const filters: FilterBarFilter[] = [
-    {
-      key: "source", kind: "enum", label: "Source", required: true, value: choice, onChange: next => onChange(chooseSource(next)),
+    ...(hideSource ? [] : [{
+      key: "source", kind: "enum" as const, label: "Source", required: true, value: choice, onChange: next => onChange(chooseSource(next)),
       options: [
         ...(runs.includes(RECEIVER_RUN) ? [{ value: "received", label: "Received" }] : []),
         ...(allowRecords ? [{ value: "records", label: "Recorded" }] : []),
         ...sources.filter(source => source.id !== "records").map(source => ({ value: source.id, label: source.name })),
       ],
-    },
-    multi("services", "Service", (result?.services ?? []).map(service => ({ value: service, label: service }))),
-    multi("operations", "Root operation", (result?.rootOperations ?? []).map(({ operation }) => ({
-      value: operation, label: shortOperation(operation), ...(operation !== shortOperation(operation) ? { description: operation } : {}),
-    }))),
-    ...attributeFilters(),
-    multi("statuses", "Status", [{ value: "ok", label: "OK" }, { value: "error", label: "Error" }]),
-    { key: "duration", kind: "duration", label: "Duration", value: durationOf(value), onChange: next => onChange(durationRequest(next)), unit: "ms" },
+    } satisfies FilterBarFilter]),
+    ...spanFilters({ value, pinned, group: 0, lookup, onChange }),
     { key: "hide-single", kind: "boolean", label: "Hide single-span traces", value: (value.minSpans ?? 0) >= MULTI_SPAN, onChange: hide => onChange({ minSpans: hide ? MULTI_SPAN : undefined }) },
   ];
   if (choice === "records") filters.push({
@@ -119,6 +120,7 @@ export function QueryBar({ value, onChange: change, onError, sources, runs, resu
   );
   const range = rangeOf(value);
   return (
+    <div className="flex min-w-0 flex-col gap-2">
     <FilterBar
       filters={filters}
       trailing={trailing}
@@ -133,5 +135,16 @@ export function QueryBar({ value, onChange: change, onError, sources, runs, resu
         },
       }}
     />
+    {and.map((filter, index) => (
+      <div key={index} role="group" aria-label={`And span ${index + 2}`} className="flex min-w-0 items-start gap-2 border-l-2 border-border pl-3">
+        <span className="flex h-7 shrink-0 items-center text-xs text-muted-foreground">and a span with</span>
+        <div className="min-w-0 flex-1">
+          <FilterBar filters={spanFilters({ value: filter, pinned: {}, group: index + 1, lookup, onChange: next => changeSpan(index, next) })} />
+        </div>
+        <Button size="sm" variant="ghost" aria-label={`Remove span ${index + 2}`} onClick={() => onChange({ and: and.filter((_, at) => at !== index) })}><UiClose className="size-3.5" aria-hidden /></Button>
+      </div>
+    ))}
+    {and.length < MAX_AND && <div><Button size="sm" variant="ghost" className="text-xs text-muted-foreground" onClick={() => change({ and: [...and, {}] })}>And another span…</Button></div>}
+    </div>
   );
 }

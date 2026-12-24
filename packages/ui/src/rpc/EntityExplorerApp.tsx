@@ -4,7 +4,7 @@ import { ExplorerNavContext, type ExplorerNavSlot } from "./explorer-nav-context
 import { ThemeSwitcher } from "../components/theme-switcher";
 import type { PreExtension, PostExtension } from "../components/json-schema-form-types";
 import type { ClickyCommandRuntime } from "../data/Clicky";
-import { AppShell, type AppShellNavSection } from "../layout/AppShell";
+import { AppShell, type AppShellNavItem, type AppShellNavSection } from "../layout/AppShell";
 import { getClickySurfaces, makeSurfaceDefinition } from "./clickyMetadata";
 import {
   ARG_QUERY_PREFIX,
@@ -30,8 +30,20 @@ import { useOperations } from "./useOperations";
 
 export type SurfaceActionLabels = Record<string, Record<string, string>>;
 
+/** A host's own page inside the explorer's shell, beside the surfaces the spec declares. */
+export type ExplorerPage = {
+  /** First path segment the page answers for; everything below it is the page's own to route. */
+  key: string;
+  label: string;
+  icon?: AppShellNavItem["icon"];
+  /** Rendered edge to edge, so a page can lay out its own panes. */
+  render: () => ReactNode;
+};
+
 export type EntityExplorerAppProps = {
   client: OperationsApiClient;
+  /** Host pages, listed first in the sidebar. The first one is the landing page. */
+  pages?: ExplorerPage[];
   basePath?: string;
   showApiExplorer?: boolean;
   /** Right-aligned top-bar cluster forwarded to AppShell's actions slot. */
@@ -98,8 +110,11 @@ export type EntityExplorerAppProps = {
 // SIDEBAR_COLLAPSED_KEY persists the AppShell rail collapsed flag across reloads.
 const SIDEBAR_COLLAPSED_KEY = "clicky-ui:sidebar:collapsed";
 
+const NO_PAGES: ExplorerPage[] = [];
+
 export function EntityExplorerApp({
   client,
+  pages = NO_PAGES,
   basePath = "",
   showApiExplorer = true,
   actions,
@@ -130,6 +145,7 @@ export function EntityExplorerApp({
   );
   const relativePath = useMemo(() => stripBasePath(pathname, basePath), [basePath, pathname]);
   const route = useMemo(() => parseExplorerRoute(relativePath), [relativePath]);
+  const page = pages.find((item) => item.key === relativePath.split("/")[1]);
   const resolvedRoute = useMemo(() => resolveRouteSurface(route, surfaces), [route, surfaces]);
   const commandRuntime = useMemo<ClickyCommandRuntime>(
     () => ({
@@ -168,6 +184,17 @@ export function EntityExplorerApp({
           (surface.key === activeSurfaceKey ? "" : carriedTimeRange(operations, { from: activeSurfaceKey, to: surface.key, search })),
       }),
     );
+    if (pages.length > 0) {
+      sections.unshift({
+        items: pages.map((item) => ({
+          key: item.key,
+          label: item.label,
+          ...(item.icon ? { icon: item.icon } : {}),
+          active: item.key === page?.key,
+          to: withBasePath(basePath, `/${item.key}`),
+        })),
+      });
+    }
     if (showApiExplorer) {
       sections.push({
         items: [
@@ -181,7 +208,7 @@ export function EntityExplorerApp({
       });
     }
     return sections;
-  }, [surfaceGroups, basePath, resolvedRoute, activeSurfaceKey, operations, search, showApiExplorer, explorerDefinition]);
+  }, [surfaceGroups, basePath, resolvedRoute, activeSurfaceKey, operations, search, showApiExplorer, explorerDefinition, pages, page]);
 
   const [navContainer, setNavContainer] = useState<HTMLElement | null>(null);
   const [navClaims, setNavClaims] = useState(0);
@@ -203,18 +230,19 @@ export function EntityExplorerApp({
   // mounted before the spec loads renders nothing rather than a bare crumb.
   const navSlot = useMemo<ExplorerNavSlot>(
     () => ({
-      container: surface ? navContainer : null,
-      title: surface?.title ?? "",
+      container: surface || page ? navContainer : null,
+      title: page?.label ?? surface?.title ?? "",
       titleActions,
       claim: claimNav,
     }),
-    [claimNav, navContainer, surface, titleActions],
+    [claimNav, navContainer, page, surface, titleActions],
   );
 
   useEffect(() => {
-    if (defaultSurface == null || relativePath !== "/") return;
-    navigate(withBasePath(basePath, `/${defaultSurface.key}`), { replace: true });
-  }, [basePath, defaultSurface, relativePath, navigate]);
+    const landing = pages[0] ?? defaultSurface;
+    if (landing == null || relativePath !== "/") return;
+    navigate(withBasePath(basePath, `/${landing.key}`), { replace: true });
+  }, [basePath, defaultSurface, pages, relativePath, navigate]);
 
   const content = (
     <AppShell
@@ -239,7 +267,18 @@ export function EntityExplorerApp({
       // that bar is otherwise empty, and the row it replaces cost the result
       // table ~72px of the viewport it needs to keep its sticky head and
       // pagination footer on screen without the page itself scrolling.
-      {...(resolvedRoute.kind === "surface" && resolvedRoute.surface
+      {...(page
+        ? {
+            nav: (
+              <>
+                {navClaims === 0 && (
+                  <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{page.label}</h1>
+                )}
+                <div ref={setNavContainer} data-slot="explorer-nav" className="contents" />
+              </>
+            ),
+          }
+        : resolvedRoute.kind === "surface" && resolvedRoute.surface
         ? {
             nav: (
               <>
@@ -265,9 +304,11 @@ export function EntityExplorerApp({
       // Results are wide tables, not prose — let them use the whole workspace
       // instead of the centred reading column.
       contentWidth="full"
-      contentClassName="p-6"
+      contentClassName={page ? "p-0" : "p-6"}
     >
-      {resolvedRoute.kind === "surface" ? (
+      {page ? (
+          page.render()
+        ) : resolvedRoute.kind === "surface" ? (
           resolvedRoute.surface ? (
             <OperationCatalog
               // Filter state is seeded from the URL when the catalog mounts and

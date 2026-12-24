@@ -11,6 +11,5 @@ export const traceExample: Trace = {
 };
 
 export const searchExample: SearchResult = {
-  traces: [traceExample.summary], total: 1, services: ["checkout"], attributes: [],
-  rootOperations: [{ operation: "POST /orders", count: 1, p50Ms: 100, p95Ms: 100 }],
+  traces: [traceExample.summary], total: 1,
 };

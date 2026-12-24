@@ -4,12 +4,14 @@ import { useRouter } from "../../../rpc/router";
 import { searchParams, type SearchResult, type SearchValues, type Source, type Trace } from "./api";
 import { browserHref, mergePinned, readBrowserLocation, withoutPinned, type BrowserLocation } from "./browser-state";
 import { OtelTraceDetail } from "./OtelTraceDetail";
+import { useTraceLookup } from "./lookup";
 import { OtelTraceSearch } from "./OtelTraceSearch";
 
 export interface OtelTraceBrowserProps {
   /**
    * The trace query endpoint: `GET {baseUrl}?<search values>` returns a SearchResult and
    * `GET {baseUrl}/{traceId}?<source, index, format>` returns a Trace (the tracequery contract).
+   * What a filter offers comes from the search URL with `__lookup=filters`.
    * Requests are same-origin `fetch`es, so cookies carry the session.
    */
   baseUrl: string;
@@ -88,6 +90,8 @@ export function OtelTraceBrowser({ baseUrl, sources, defaults = NONE, pinned = N
     queryFn: ({ signal }) => read<Trace>(`${baseUrl}/${encodeURIComponent(trace!)}?${searchParams({ source: values.source, run: values.run, index: values.index, format: values.format })}`, signal),
   });
 
+  const lookup = useTraceLookup(baseUrl, values);
+
   const autoOpened = useRef<string | undefined>(undefined);
   const only = search.data && !search.isPlaceholderData && !search.isFetching && search.data.total === 1 && search.data.traces.length === 1 ? search.data.traces[0]!.traceId : undefined;
   const searchKey = urlKey(values);
@@ -110,7 +114,7 @@ export function OtelTraceBrowser({ baseUrl, sources, defaults = NONE, pinned = N
   </div>;
 
   return <OtelTraceSearch
-    value={values} sources={sources} allowRecords={allowRecords} pinned={pinned}
+    value={values} lookup={lookup} sources={sources} allowRecords={allowRecords} pinned={pinned}
     {...(search.data ? { result: search.data } : {})} loading={search.isFetching} {...(search.error ? { error: search.error.message } : {})}
     onChange={next => {
       const user = withoutPinned({ ...values, ...next }, pinned);

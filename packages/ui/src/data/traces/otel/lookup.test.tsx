@@ -1,0 +1,62 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import type { SearchValues } from "./api";
+import { readBrowserLocation } from "./browser-state";
+import { searchParams } from "./api";
+import { lookupParams, useTraceLookup } from "./lookup";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const answer = (count: number, refreshAfterMs: number) => new Response(JSON.stringify({
+  filters: { services: { options: { api: { plain: "api" }, web: { plain: "web" } }, counts: { web: count, api: 1 } } }, refreshAfterMs,
+}));
+
+function setup(values: SearchValues, ...answers: Response[]) {
+  const fetched = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+  answers.forEach((response) => fetched.mockResolvedValueOnce(response));
+  vi.stubGlobal("fetch", fetched);
+  const client = new QueryClient();
+  const hook = renderHook((search: SearchValues) => useTraceLookup("/traces", search), {
+    initialProps: values, wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  return { ...hook, fetched };
+}
+
+it("asks for a filter's values only when it is opened, and again only once they are stale", async () => {
+  const { result, rerender, fetched } = setup({ lookback: "30m" }, answer(3, 60_000));
+  rerender({ lookback: "15m" });
+  expect(fetched).not.toHaveBeenCalled();
+  act(() => result.current.open("services", 0));
+  await waitFor(() => expect(result.current.offer("services", 0).options).toEqual([{ value: "web", label: "web", count: 3 }, { value: "api", label: "api", count: 1 }]));
+  act(() => result.current.open("services", 0));
+  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(fetched.mock.calls[0]![0]).toBe("/traces?lookback=15m&__lookup=filters&__lookup_filter=services");
+});
+
+it("catches up with a reload the server has already started", async () => {
+  const { result, fetched } = setup({}, answer(3, 20), answer(9, 60_000));
+  act(() => result.current.open("services", 0));
+  await waitFor(() => expect(result.current.offer("services", 0).options[0]).toMatchObject({ value: "web", count: 9 }));
+  expect(fetched).toHaveBeenCalledTimes(2);
+});
+
+it("reports why the values could not be found", async () => {
+  const { result } = setup({}, new Response("the index is gone", { status: 400 }));
+  act(() => result.current.open("services", 0));
+  await waitFor(() => expect(result.current.offer("services", 0)).toMatchObject({ loading: false, error: "the index is gone" }));
+});
+
+it("asks within the filter's own group, less its own selection and the page", () => {
+  const values: SearchValues = { services: { web: "include" }, attributes: { "a=1": "include", b: "include" }, and: [{ services: { db: "include" }, statuses: { error: "include" } }], offset: 100, limit: 50 };
+  expect(new URLSearchParams(lookupParams(values, "attribute:a", 0)).get("attributes")).toBe('{"b":"include"}');
+  expect(new URLSearchParams(lookupParams(values, "attribute:a", 0)).has("and")).toBe(false);
+  const further = new URLSearchParams(lookupParams(values, "services", 1, "d"));
+  expect(Object.fromEntries(further)).toEqual({ services: '{"web":"include"}', attributes: '{"a=1":"include","b":"include"}', and: '[{"statuses":{"error":"include"}}]', __lookup: "filters", __lookup_filter: "services", __group: "1", __lookup_q: "d" });
+});
+
+it("keeps further spans in the URL, and refuses ones it does not know", () => {
+  const values: SearchValues = { and: [{ statuses: { error: "include" }, minDuration: "1s" }] };
+  expect(readBrowserLocation(`?${searchParams(values)}`).values).toEqual(values);
+  expect(() => readBrowserLocation(`?and=${encodeURIComponent('[{"service":"x"}]')}`)).toThrow(/unknown span filter/);
+});

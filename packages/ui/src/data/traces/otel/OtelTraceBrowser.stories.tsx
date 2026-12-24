@@ -12,7 +12,7 @@ const traces = [traceExample, other];
 
 function search(only: boolean): SearchResult {
   const shown = only ? traces.slice(0, 1) : traces;
-  return { ...searchExample, traces: shown.map(trace => trace.summary), total: shown.length, rootOperations: shown.map(({ summary }) => ({ operation: summary.operation, count: 1, p50Ms: summary.durationMs, p95Ms: summary.durationMs })) };
+  return { ...searchExample, traces: shown.map(trace => trace.summary), total: shown.length };
 }
 
 /** Answers the browser's trace endpoints over the fixtures and leaves every other request alone. */

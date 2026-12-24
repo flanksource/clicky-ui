@@ -1,5 +1,5 @@
 import type { FilterBarDurationUnit, FilterBarDurationValue } from "../../../components";
-import type { SearchValues } from "./api";
+import type { SearchValues, SpanFilter } from "./api";
 
 // The pure side of the trace search bar: how its time range and duration
 // controls map onto the server's request (lookback, from/until and
@@ -51,12 +51,12 @@ function bound(text: string | undefined, edge: "min" | "max"): FilterBarDuration
 }
 
 /** The duration control's value for a request's minDuration and maxDuration. */
-export function durationOf(value: SearchValues): FilterBarDurationValue {
+export function durationOf(value: SpanFilter): FilterBarDurationValue {
   return { ...bound(value.minDuration, "min"), ...bound(value.maxDuration, "max") };
 }
 
 /** The request's minDuration and maxDuration for the duration control, a bare bound in milliseconds. */
-export function durationRequest(value: FilterBarDurationValue): Pick<SearchValues, "minDuration" | "maxDuration"> {
+export function durationRequest(value: FilterBarDurationValue): Pick<SpanFilter, "minDuration" | "maxDuration"> {
   const edge = (amount: string | undefined, unit: FilterBarDurationUnit | undefined) => (amount?.trim() ? `${amount.trim()}${unit ?? "ms"}` : undefined);
   return { minDuration: edge(value.min, value.minUnit), maxDuration: edge(value.max, value.maxUnit) };
 }
