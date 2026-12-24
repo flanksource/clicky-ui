@@ -244,7 +244,12 @@ function TaskRowActions({
         className="text-xs text-muted-foreground"
       />
       <CopyButton
-        value={() => taskMarkdown(task)}
+        value={() =>
+          taskMarkdown(task, {
+            group,
+            page: { title: document.title, url: window.location.href },
+          })
+        }
         label={`Copy ${task.name}`}
         className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
         iconClassName="text-xs"
