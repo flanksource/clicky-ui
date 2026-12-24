@@ -28,6 +28,27 @@ describe("useOperationCatalogFilterState", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("keeps bulk selection across paging and sorting but clears it permanently on search", () => {
+    const { result } = renderState({
+      listParameters: [
+        ...listParameters,
+        { name: "offset", in: "query", "x-clicky": { role: "offset" } },
+        { name: "sort", in: "query", "x-clicky": { role: "sort" } },
+      ],
+    });
+    const selection = { ids: ["widget-1"], rows: [], scopeId: "all-matching" };
+    act(() => result.current.setSelection(selection));
+    act(() => result.current.setFilters({ offset: "10", sort: "name" }));
+    expect(result.current.selection).toEqual(selection);
+
+    act(() =>
+      result.current.setFilters((filters) => ({ ...filters, q: "new" }))
+    );
+    expect(result.current.selection).toBeUndefined();
+    act(() => result.current.setFilters({}));
+    expect(result.current.selection).toBeUndefined();
+  });
+
   it("merges lockedValues into effectiveFilters without adding them to filters itself", () => {
     const { result } = renderState({ lockedValues: { stream: "trace-1" } });
 
