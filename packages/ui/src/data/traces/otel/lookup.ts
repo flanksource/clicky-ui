@@ -15,6 +15,8 @@ export type FilterOffer = {
 
 /** Finds what the trace filters offer, one filter at a time and only once it is opened. */
 export type TraceLookup = {
+  /** Where the values are looked up. Answers from another scope do not apply. */
+  scope?: string;
   /** What `filter` of the span filter `group` offers, as far as it has been asked. */
   offer: (filter: string, group: number) => FilterOffer;
   /** Asks for it, unless what is known is still fresh. */
@@ -35,13 +37,14 @@ type LookupResponse = {
 const RELOADING_MS = 15_000;
 const NOTHING: FilterOffer = { options: [], loading: false, truncated: false };
 
-/** The request for a filter's values: the search it belongs to, less its own selection and the page. */
-export function lookupParams(values: SearchValues, filter: string, group: number, query = ""): string {
+/** The request for a filter's values: the search it belongs to, less the page and what the user chose in it. */
+export function lookupParams(values: SearchValues, filter: string, group: number, query = "", pinned: SearchValues = {}): string {
+  const locked: SpanFilter = group === 0 ? pinned : {};
   const own = (filters: SpanFilter): SpanFilter => {
-    if (filter === "services" || filter === "operations") return { ...filters, [filter]: undefined };
+    if (filter === "services" || filter === "operations") return { ...filters, [filter]: locked[filter] };
     if (!filter.startsWith("attribute:")) return filters;
     const key = filter.slice("attribute:".length);
-    return { ...filters, attributes: Object.fromEntries(Object.entries(filters.attributes ?? {}).filter(([expr]) => attributeKey(expr) !== key)) };
+    return { ...filters, attributes: Object.fromEntries(Object.entries(filters.attributes ?? {}).filter(([expr]) => attributeKey(expr) !== key || Object.hasOwn(locked.attributes ?? {}, expr))) };
   };
   const { limit: _limit, offset: _offset, minSpans: _minSpans, and = [], ...search } = values;
   // The groups after the first do not narrow it, or each other.
@@ -75,14 +78,15 @@ function isShown({ and = [], ...own }: SearchValues, slot: string): boolean {
 }
 
 /**
- * The lookup of a trace search served at `baseUrl` (the tracequery contract).
+ * The lookup of a trace search served at `baseUrl` (the tracequery contract), within what the page has `pinned`.
  * It needs a react-query `QueryClientProvider`.
  */
-export function useTraceLookup(baseUrl: string, values: SearchValues): TraceLookup {
+export function useTraceLookup(baseUrl: string, values: SearchValues, pinned?: SearchValues): TraceLookup {
   const client = useQueryClient();
+  const scope = JSON.stringify([baseUrl, values.source, values.run, values.index, values.format]);
   // Each opened filter, with the request it was opened for: a search that moves
   // on asks again when the filter is next opened, not on every change.
-  const [opened, setOpened] = useState<Record<string, { filter: string; params: string }>>({});
+  const [opened, setOpened] = useState<Record<string, { scope: string; filter: string; params: string }>>({});
   const request = useCallback((params: string) => ({
     queryKey: ["otel-trace-lookup", baseUrl, params] as const,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
@@ -95,7 +99,7 @@ export function useTraceLookup(baseUrl: string, values: SearchValues): TraceLook
     staleTime: (query: { state: { data?: LookupResponse | undefined } }) => query.state.data?.refreshAfterMs ?? 0,
     retry: false,
   }), [baseUrl]);
-  const slots = Object.keys(opened).filter((slot) => isShown(values, slot));
+  const slots = Object.keys(opened).filter((slot) => opened[slot]!.scope === scope && isShown(values, slot));
   const results = useQueries({
     queries: slots.map((slot) => ({
       ...request(opened[slot]!.params),
@@ -116,16 +120,17 @@ export function useTraceLookup(baseUrl: string, values: SearchValues): TraceLook
     };
   });
   return useMemo(() => ({
+    scope,
     offer: (filter, group) => offers[`${group}/${filter}`] ?? NOTHING,
     open: (filter, group) => {
       const slot = `${group}/${filter}`;
-      const params = lookupParams(values, filter, group);
-      if (opened[slot]?.params !== params) setOpened((current) => ({ ...current, [slot]: { filter, params } }));
+      const params = lookupParams(values, filter, group, "", pinned);
+      if (opened[slot]?.params !== params || opened[slot].scope !== scope) setOpened((current) => ({ ...current, [slot]: { scope, filter, params } }));
       else void client.refetchQueries({ queryKey: request(params).queryKey, stale: true });
     },
-    search: async (filter, group, query) => optionsOf(filter, await client.fetchQuery(request(lookupParams(values, filter, group, query)))),
+    search: async (filter, group, query) => optionsOf(filter, await client.fetchQuery(request(lookupParams(values, filter, group, query, pinned)))),
     // The offers are new objects on every render; what they show is not.
-  }), [JSON.stringify(offers), opened, values, client, request]);
+  }), [JSON.stringify(offers), scope, opened, values, pinned, client, request]);
 }
 
 /** The options with those selected but not offered kept among them. */

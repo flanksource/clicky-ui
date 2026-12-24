@@ -76,8 +76,8 @@ export type OperationCatalogProps = {
   selectionNoun?: string;
   /**
    * Parameter values pinned by the host — sent on every list request, every
-   * filter lookup (both `client.lookupFilters` and per-filter type-ahead), and
-   * every export/download URL. Never rendered as an editable filter chip or
+   * filter lookup (both `client.lookupFilters` and per-filter type-ahead),
+   * every export/download URL, and every action on all matching rows. Never rendered as an editable filter chip or
    * form field, and never round-tripped through the URL: the host, not the
    * reader, owns them (e.g. the `stream` a trace-results panel is scoped to).
    */
@@ -229,14 +229,14 @@ function CatalogActions({ catalog, data }: SectionProps) {
     list,
     dataTablePagination,
   } = data;
-  const { selection, setSelection, filters, membershipFilterParameterNames } =
+  const { selection, setSelection, effectiveFilters, membershipFilterParameterNames } =
     state;
   const selectedScopeId = selection?.scopeId;
   return (
     <OperationCatalogActions
       actions={collectionActionOps}
       selectionActions={selectionActionOps}
-      filters={filters}
+      filters={effectiveFilters}
       filterParameterNames={listParameters.map((parameter) => parameter.name)}
       membershipFilterParameterNames={membershipFilterParameterNames}
       selectedRowIds={selection?.ids ?? []}

@@ -80,6 +80,34 @@ it("asks within the filter's own group, less its own selection and the page", ()
   expect(Object.fromEntries(further)).toEqual({ services: '{"web":"include"}', attributes: '{"a=1":"include","b":"include"}', and: '[{"statuses":{"error":"include"}}]', __lookup: "filters", __lookup_filter: "services", __group: "1", __lookup_q: "d" });
 });
 
+it("keeps what the page pins when it leaves out the filter's own selection", () => {
+  const pinned: SearchValues = { services: { api: "include" }, attributes: { "a=1": "include" } };
+  const values: SearchValues = { services: { api: "include", web: "include" }, attributes: { "a=1": "include", "a=2": "include" } };
+  expect(new URLSearchParams(lookupParams(values, "services", 0, "", pinned)).get("services")).toBe('{"api":"include"}');
+  expect(new URLSearchParams(lookupParams(values, "attribute:a", 0, "", pinned)).get("attributes")).toBe('{"a=1":"include"}');
+});
+
+it("offers nothing found at another endpoint or source until it is opened there", async () => {
+  const fetched = vi.fn((_url: string) => Promise.resolve(answer(3, 60_000)));
+  vi.stubGlobal("fetch", fetched);
+  const client = new QueryClient();
+  const { result, rerender } = renderHook(({ url, source }) => useTraceLookup(url, { source }), {
+    initialProps: { url: "/a", source: "one" }, wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  act(() => result.current.open("services", 0));
+  await waitFor(() => expect(result.current.offer("services", 0).options).toHaveLength(2));
+  for (const next of [{ url: "/a", source: "two" }, { url: "/b", source: "one" }]) {
+    const { scope } = result.current;
+    rerender(next);
+    expect(result.current.scope).not.toBe(scope);
+    expect(result.current.offer("services", 0).options).toEqual([]);
+  }
+  expect(fetched).toHaveBeenCalledTimes(1);
+  act(() => result.current.open("services", 0));
+  await waitFor(() => expect(result.current.offer("services", 0).options).toHaveLength(2));
+  expect(fetched.mock.calls[1]![0]).toMatch(/^\/b\?/);
+});
+
 it("keeps further spans in the URL, and refuses ones it does not know", () => {
   const values: SearchValues = { and: [{ statuses: { error: "include" }, minDuration: "1s" }] };
   expect(readBrowserLocation(`?${searchParams(values)}`).values).toEqual(values);

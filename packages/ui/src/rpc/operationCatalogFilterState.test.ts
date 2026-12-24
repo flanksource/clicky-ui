@@ -49,6 +49,27 @@ describe("useOperationCatalogFilterState", () => {
     expect(result.current.selection).toBeUndefined();
   });
 
+  it.each(["stream", "tenant"])("clears bulk selection permanently when the locked %s changes", (name) => {
+    const { result, rerender } = renderHook(
+      (value: string) =>
+        useOperationCatalogFilterState({
+          listParameters,
+          lockedValues: { [name]: value },
+          urlState: undefined,
+        }),
+      { initialProps: "one" },
+    );
+    const selection = { ids: ["widget-1"], rows: [], scopeId: "all-matching" };
+    act(() => result.current.setSelection(selection));
+    rerender("one");
+    expect(result.current.selection).toEqual(selection);
+
+    rerender("two");
+    expect(result.current.selection).toBeUndefined();
+    rerender("one");
+    expect(result.current.selection).toBeUndefined();
+  });
+
   it("merges lockedValues into effectiveFilters without adding them to filters itself", () => {
     const { result } = renderState({ lockedValues: { stream: "trace-1" } });
 

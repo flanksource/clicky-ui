@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { FilterPill } from "../data/FilterPill";
 import { Icon, LabelIcon, type LabelIconSpec } from "../data/Icon";
 import { UiSearch } from "../icons";
@@ -49,6 +49,11 @@ export type FilterBarMultiFilter = {
    * absent, the search box filters the static `options` client-side only.
    */
   onSearch?: (query: string) => Promise<MultiSelectOption[]> | void;
+  /**
+   * Identifies what `onSearch` searches, such as an endpoint and source. When it
+   * changes, earlier matches are dropped and an open list is searched again.
+   */
+  searchScope?: string;
   /** Called when the option list opens, for options that are loaded on demand. */
   onOpen?: () => void;
   /** Shows that `options` are still being loaded. */
@@ -71,6 +76,15 @@ export type FilterBarMultiFilter = {
   className?: string;
 };
 
+const NO_SEARCH = { query: "", options: [] as MultiSelectOption[], loading: false };
+
+function moreOptionsHint({ options, truncated, total }: FilterBarMultiFilter, searchable: boolean) {
+  const more = truncated && total ? total - options.length : 0;
+  return more > 0
+    ? `… and ${more.toLocaleString()} more${searchable ? " — type to search all" : ""}`
+    : undefined;
+}
+
 // MultiFilterField renders a "multi" filter as a tristate Combobox so the bar
 // stays one control family with the lookup fields: same shell, inline label,
 // typeahead input, and portaled listbox of FilterPill rows.
@@ -87,10 +101,11 @@ export function MultiFilterField({
   // Server-search state: the matches for the active query (they replace the
   // head while searching), plus the in-flight flag. Combobox owns the 250ms
   // debounce; this adapter only resolves the Promise, latest query wins.
-  const [searchOptions, setSearchOptions] = useState<MultiSelectOption[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [activeQuery, setActiveQuery] = useState("");
-  const latestQuery = useRef("");
+  const { searchScope } = filter;
+  const [search, setSearch] = useState({ ...NO_SEARCH, scope: searchScope });
+  const { query: activeQuery, options: searchOptions, loading } =
+    search.scope === searchScope ? search : NO_SEARCH;
+  const latestSearch = useRef(0);
 
   // Read through a ref: Combobox restarts its debounce when it is given a new
   // search function, so a host that re-renders often would never be searched.
@@ -99,29 +114,28 @@ export function MultiFilterField({
     latestOnSearch.current = filter.onSearch;
   }, [filter.onSearch]);
   const searchable = filter.onSearch !== undefined;
+  // A new scope is a new function, so Combobox searches it if it is open.
   const handleSearch = useCallback(
     (query: string) => {
-      latestQuery.current = query;
-      setActiveQuery(query);
+      const id = ++latestSearch.current;
+      const finish = (options: MultiSelectOption[]) => {
+        if (latestSearch.current === id) setSearch({ scope: searchScope, query, options, loading: false });
+      };
       if (!query) {
-        setSearchOptions([]);
-        setLoading(false);
+        finish([]);
         return;
       }
-      setLoading(true);
+      setSearch((current) => ({
+        scope: searchScope,
+        query,
+        options: current.scope === searchScope ? current.options : [],
+        loading: true,
+      }));
       Promise.resolve(latestOnSearch.current?.(query))
-        .then((opts) => {
-          if (latestQuery.current !== query) return;
-          setLoading(false);
-          setSearchOptions(Array.isArray(opts) ? opts : []);
-        })
-        .catch(() => {
-          if (latestQuery.current !== query) return;
-          setLoading(false);
-          setSearchOptions([]);
-        });
+        .then((opts) => finish(Array.isArray(opts) ? opts : []))
+        .catch(() => finish([]));
     },
-    [],
+    [searchScope],
   );
 
   // allowCustomValue: any toggled value absent from `options` (a free-typed name
@@ -148,16 +162,11 @@ export function MultiFilterField({
     return mergeMultiSelectOptions(selectedHead, searchOptions);
   }, [searchable, activeQuery, baseOptions, searchOptions, draft]);
 
-  const moreCount =
-    filter.truncated && filter.total ? Math.max(filter.total - filter.options.length, 0) : 0;
   const footer = filter.error ? (
     <span role="alert" className="text-destructive">{filter.error}</span>
-  ) : moreCount > 0 && !activeQuery ? (
-      <>
-        … and {moreCount.toLocaleString()} more
-        {searchable ? " — type to search all" : ""}
-      </>
-    ) : undefined;
+  ) : activeQuery ? undefined : (
+    moreOptionsHint(filter, searchable)
+  );
 
   return (
     <Combobox
@@ -240,16 +249,54 @@ export function TriStateMultiSelect({ grow = true, ...rest }: TriStateMultiSelec
 
 // MultiFilterPanel is the always-open embedded form of the multi filter (the
 // FilterBarFilterPanel / DataTable column-popover surface). Unlike the inline
-// field it is a panel, not an input, so it keeps the FilterPill row list.
+// field it is a panel, not an input, so it keeps the FilterPill row list — unless
+// the filter searches or takes typed values, which need the field's input.
 export function MultiFilterPanel({
   filter,
   chrome = "full",
-}: {
+}: MultiFilterPanelProps) {
+  const Panel = filter.onSearch || filter.allowCustomValue ? MultiFilterSearchPanel : MultiFilterListPanel;
+  return <Panel filter={filter} chrome={chrome} />;
+}
+
+type MultiFilterPanelProps = {
   filter: FilterBarMultiFilter;
   chrome?: "full" | "embedded";
-}) {
+};
+
+function multiFilterPanelClass(embedded: boolean) {
+  return cn(
+    "min-w-[18rem] max-w-[22rem] text-popover-foreground",
+    embedded
+      ? "p-0"
+      : "rounded-md border border-border bg-popover p-2 shadow-sm shadow-black/5",
+  );
+}
+
+function MultiFilterSearchPanel({ filter, chrome }: MultiFilterPanelProps) {
+  const context = useContext(FilterBarContext);
+  const inline = useMemo(() => ({ ...context, hideLabels: true, inlineMenus: true }), [context]);
+  const embedded = chrome === "embedded";
+  return (
+    <div data-filter-panel-chrome={chrome} className={multiFilterPanelClass(embedded)}>
+      {!embedded && (
+        <div className="mb-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+          {filter.label}
+        </div>
+      )}
+      <FilterBarContext.Provider value={inline}>
+        <MultiFilterField filter={filter} grow />
+      </FilterBarContext.Provider>
+    </div>
+  );
+}
+
+function MultiFilterListPanel({ filter, chrome }: MultiFilterPanelProps) {
   const [optionQuery, setOptionQuery] = useState("");
-  const [draft, setDraft] = useDebouncedMultiDraft(filter.value, filter.onChange);
+  const [draft, setDraft] = useDebouncedMultiDraft(filter.value, filter.onChange, {
+    transient: Boolean(filter.transient),
+  });
+  const hint = optionQuery ? undefined : moreOptionsHint(filter, false);
   const showOptionFilter = filter.options.length > 7;
   const embedded = chrome === "embedded";
   // The panel is mounted when its menu opens, and is always open itself.
@@ -268,12 +315,7 @@ export function MultiFilterPanel({
   return (
     <div
       data-filter-panel-chrome={chrome}
-      className={cn(
-        "min-w-[18rem] max-w-[22rem] text-popover-foreground",
-        embedded
-          ? "p-0"
-          : "rounded-md border border-border bg-popover p-2 shadow-sm shadow-black/5",
-      )}
+      className={multiFilterPanelClass(embedded)}
     >
       {!embedded && (
         <div className="mb-2 flex items-center justify-between gap-2">
@@ -353,6 +395,7 @@ export function MultiFilterPanel({
             {filter.loading ? "Loading options…" : "No options found"}
           </div>
         )}
+        {hint && <div className="px-2 py-1.5 text-xs text-muted-foreground">{hint}</div>}
       </div>
     </div>
   );

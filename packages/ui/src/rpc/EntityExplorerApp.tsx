@@ -112,6 +112,8 @@ const SIDEBAR_COLLAPSED_KEY = "clicky-ui:sidebar:collapsed";
 
 const NO_PAGES: ExplorerPage[] = [];
 
+const pagePath = (page: ExplorerPage) => `/${encodeURIComponent(page.key)}`;
+
 export function EntityExplorerApp({
   client,
   pages = NO_PAGES,
@@ -144,9 +146,11 @@ export function EntityExplorerApp({
     [surfaces],
   );
   const relativePath = useMemo(() => stripBasePath(pathname, basePath), [basePath, pathname]);
-  const page = pages.find((item) => item.key === relativePath.split("/")[1]);
+  // Browsers report the path encoded, some routers decoded.
+  const pageSegment = relativePath.split("/")[1];
+  const page = pages.find((item) => item.key === pageSegment || pagePath(item) === `/${pageSegment}`);
   // What follows a host page's key is the page's own to read.
-  const routedPath = page ? `/${page.key}` : relativePath;
+  const routedPath = page ? pagePath(page) : relativePath;
   const route = useMemo(() => parseExplorerRoute(routedPath), [routedPath]);
   const resolvedRoute = useMemo(() => resolveRouteSurface(route, surfaces), [route, surfaces]);
   const commandRuntime = useMemo<ClickyCommandRuntime>(
@@ -193,7 +197,7 @@ export function EntityExplorerApp({
           label: item.label,
           ...(item.icon ? { icon: item.icon } : {}),
           active: item.key === page?.key,
-          to: withBasePath(basePath, `/${item.key}`),
+          to: withBasePath(basePath, pagePath(item)),
         })),
       });
     }
@@ -241,9 +245,9 @@ export function EntityExplorerApp({
   );
 
   useEffect(() => {
-    const landing = pages[0] ?? defaultSurface;
+    const landing = pages[0] ? pagePath(pages[0]) : defaultSurface && `/${defaultSurface.key}`;
     if (landing == null || relativePath !== "/") return;
-    navigate(withBasePath(basePath, `/${landing.key}`), { replace: true });
+    navigate(withBasePath(basePath, landing), { replace: true });
   }, [basePath, defaultSurface, pages, relativePath, navigate]);
 
   const content = (

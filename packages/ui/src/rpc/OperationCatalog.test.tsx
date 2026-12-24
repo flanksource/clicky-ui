@@ -708,6 +708,39 @@ describe("OperationCatalog", () => {
     );
   });
 
+  it("keeps the host's locked values in what an all-pages action targets", async () => {
+    const client = makeClient(
+      clickyTablePageResponse(1, { limit: 1, offset: 0, total: 3, totalRelation: "eq", hasMore: true }),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+        <OperationCatalog
+          definition={{ key: "widgets", title: "Widgets", description: "" }}
+          entities={["widget"]}
+          surfaceKey="widgets"
+          client={client}
+          renderLink={renderFakeLink}
+          selectionNoun="widgets"
+          lockedValues={{ q: "pinned", tenant: "acme" }}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row widget-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select all 3 widgets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    const dialog = await screen.findByRole("dialog", { name: "Pause" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Pause" }));
+
+    await waitFor(() =>
+      expect(client.executeMock).toHaveBeenLastCalledWith(
+        "/api/v1/widgets/pause",
+        "post",
+        expect.objectContaining({ q: "pinned", filter: "q=pinned, tenant=acme", limit: "3" }),
+        { Accept: "application/json+clicky" },
+      ),
+    );
+  });
+
   it("uses a wide modal for schema actions and places controls in its footer", async () => {
     const client = makeClient();
     client.getSchema = vi.fn(async () => ({ type: "object", properties: {} }));

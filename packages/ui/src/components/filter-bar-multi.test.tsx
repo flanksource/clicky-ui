@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FilterBar, FilterBarFilterPanel } from "./FilterBar";
 import type { FilterBarMultiFilter } from "./filter-bar-multi";
+import type { MultiSelectOption } from "./MultiSelect";
 
 const filter = (extra: Partial<FilterBarMultiFilter> = {}): FilterBarMultiFilter => ({
   key: "service", kind: "multi", label: "Service", value: {}, onChange: () => {},
@@ -46,9 +47,46 @@ describe("a multi filter whose options load on demand", () => {
     expect(onSearch).toHaveBeenCalledExactlyOnceWith("wor");
     expect(names()).toEqual(["worker"]);
   });
+
+  it("drops an answer from the scope it left, and searches the new one", async () => {
+    let answerOld: (options: MultiSelectOption[]) => void = () => {};
+    const bar = (searchScope: string, onSearch: FilterBarMultiFilter["onSearch"] & {}) =>
+      <FilterBar filters={[filter({ options: [], searchScope, onSearch })]} />;
+    const { rerender } = render(bar("old", () => new Promise((resolve) => { answerOld = resolve; })));
+    open();
+    type("wor");
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    const searchNew = vi.fn(() => Promise.resolve([{ value: "new-worker", label: "new-worker" }]));
+    rerender(bar("new", searchNew));
+    await act(async () => answerOld([{ value: "old-worker", label: "old-worker" }]));
+    expect(screen.queryByText("old-worker")).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    expect(searchNew).toHaveBeenCalledExactlyOnceWith("wor");
+    expect(names()).toEqual(["new-worker"]);
+  });
 });
 
 describe("a multi filter panel", () => {
+  it("searches for options and takes typed values", async () => {
+    vi.useFakeTimers();
+    const onChange = vi.fn();
+    const onSearch = vi.fn(() => Promise.resolve([{ value: "worker", label: "worker" }]));
+    render(<FilterBarFilterPanel autoSubmit={false} filter={filter({ onChange, onSearch, allowCustomValue: true })} />);
+    type("wor*");
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    vi.useRealTimers();
+    expect(onSearch).toHaveBeenLastCalledWith("wor*");
+    expect(names()).toEqual(["worker", 'Add "wor*"']);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Service" }), { key: "Enter" });
+    expect(onChange).toHaveBeenLastCalledWith({ "wor*": "include" });
+  });
+
+  it("says how many options it was not given", () => {
+    render(<FilterBarFilterPanel filter={filter({ truncated: true, total: 12 })} />);
+    expect(screen.getByText("… and 10 more")).toBeInTheDocument();
+  });
+
+
   it("asks for its options when it is shown, and says while they load or why they did not", () => {
     const onOpen = vi.fn();
     const { rerender } = render(<FilterBarFilterPanel filter={filter({ options: [], onOpen, loading: true })} />);
