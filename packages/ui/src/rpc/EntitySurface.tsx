@@ -12,6 +12,8 @@ export type EntitySurfaceProps = {
   surfaceKey: string;
   resultRenderer?: ResultRenderer;
   paginationMode?: "paged" | "infinite";
+  /** Values the host pins on every request, as OperationCatalog's `lockedValues`. */
+  lockedValues?: Record<string, string>;
 };
 
 /**
@@ -20,7 +22,7 @@ export type EntitySurfaceProps = {
  * route, embedded in another page (e.g. a connection's logs on its detail page).
  * Filter state lives in the current URL's query string, as it does on the route.
  */
-export function EntitySurface({ client, surfaceKey, resultRenderer, paginationMode }: EntitySurfaceProps) {
+export function EntitySurface({ client, surfaceKey, resultRenderer, paginationMode, lockedValues }: EntitySurfaceProps) {
   const { renderLink } = useRouter();
   const { spec } = useOperations(client);
   const surface = useMemo(
@@ -45,6 +47,7 @@ export function EntitySurface({ client, surfaceKey, resultRenderer, paginationMo
       surfaceKey={surface.key}
       {...(resultRenderer ? { resultRenderer } : {})}
       {...(paginationMode ? { paginationMode } : {})}
+      {...(lockedValues ? { lockedValues } : {})}
     />
   );
 }

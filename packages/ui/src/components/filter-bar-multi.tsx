@@ -49,6 +49,12 @@ export type FilterBarMultiFilter = {
    * absent, the search box filters the static `options` client-side only.
    */
   onSearch?: (query: string) => Promise<MultiSelectOption[]> | void;
+  /** Called when the option list opens, for options that are loaded on demand. */
+  onOpen?: () => void;
+  /** Shows that `options` are still being loaded. */
+  loading?: boolean;
+  /** Why `options` could not be loaded, shown under the list. */
+  error?: string;
   /**
    * Lets the user commit a value absent from `options` (a free-typed name or a
    * `*` wildcard). The option search box stays visible and an "Add" row appears
@@ -80,6 +86,10 @@ export function MultiFilterField({
   const latestQuery = useRef("");
 
   const onSearchProp = filter.onSearch;
+  const onOpenProp = filter.onOpen;
+  // The latest one, called once per opening however often the host re-renders.
+  const openRef = useRef(onOpenProp);
+  openRef.current = onOpenProp;
   const handleSearch = useCallback(
     (query: string) => {
       latestQuery.current = query;
@@ -87,8 +97,10 @@ export function MultiFilterField({
       if (!query) {
         setSearchOptions([]);
         setLoading(false);
+        openRef.current?.();
         return;
       }
+      if (!onSearchProp) return;
       setLoading(true);
       Promise.resolve(onSearchProp?.(query))
         .then((opts) => {
@@ -131,8 +143,9 @@ export function MultiFilterField({
 
   const moreCount =
     filter.truncated && filter.total ? Math.max(filter.total - filter.options.length, 0) : 0;
-  const footer =
-    moreCount > 0 && !activeQuery ? (
+  const footer = filter.error ? (
+    <span role="alert" className="text-destructive">{filter.error}</span>
+  ) : moreCount > 0 && !activeQuery ? (
       <>
         … and {moreCount.toLocaleString()} more
         {onSearchProp ? " — type to search all" : ""}
@@ -151,7 +164,7 @@ export function MultiFilterField({
       size="sm"
       className={cn(lookupFieldWidthClass(grow), filter.className)}
       {...(filter.placeholder !== undefined ? { placeholder: filter.placeholder } : {})}
-      {...(onSearchProp !== undefined ? { onSearch: handleSearch, loading } : {})}
+      {...(onSearchProp || onOpenProp ? { onSearch: handleSearch, loading: loading || Boolean(filter.loading) } : {})}
       {...(filter.disabled !== undefined ? { disabled: filter.disabled } : {})}
       {...(footer !== undefined ? { footer } : {})}
     />

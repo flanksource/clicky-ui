@@ -5,7 +5,7 @@ import { MODE_FILTERS, readSearchValues, searchParams, type Modes, type SearchVa
 
 /** The query keys of the search form (SearchValues); every other key belongs to the host. */
 const SEARCH_KEYS = [
-  "source", "run", "index", "format", "services", "operations", "statuses", "attributes", "minSpans", "traceId",
+  "source", "run", "index", "format", "services", "operations", "statuses", "attributes", "and", "minSpans", "traceId",
   "lookback", "from", "until", "minDuration", "maxDuration", "limit", "offset",
 ] as const;
 const SEARCH_KEY_SET: ReadonlySet<string> = new Set(SEARCH_KEYS);

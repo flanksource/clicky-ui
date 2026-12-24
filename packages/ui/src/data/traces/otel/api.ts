@@ -37,23 +37,12 @@ export interface Trace {
   spans: Span[];
   missingParents: string[];
 }
-/** The traces of one root operation in the window (tracequery.OperationStats). */
-export interface OperationStats {
-  operation: string;
-  count: number;
-  singleSpan?: boolean;
-  p50Ms: number;
-  p95Ms: number;
-}
 export interface SearchResult {
   traces: Summary[];
   total: number;
-  services: string[];
-  /** Every filter but the operation and span-count ones applied, by root operation: the root-operation filter's options. */
-  rootOperations: OperationStats[];
-  /** key=value suggestions from those traces' root spans, most frequent first. */
-  attributes: { value: string; count: number }[];
-  /** Set when the attribute filter stopped at its span limit: only the newest `checkedTraces` of `candidateTraces` were checked. */
+  /** At least `total` traces match: the search stopped once its page was full. */
+  totalIsMinimum?: boolean;
+  /** Set when traces were left unchecked: only the newest `checkedTraces` of `candidateTraces` were, before `spanLimit` spans or, when it is 0, before any were read. */
   truncated?: { spanLimit: number; checkedTraces: number; candidateTraces: number };
 }
 export interface Source {
@@ -65,24 +54,30 @@ export interface Source {
 export type Modes = Record<string, "include" | "exclude">;
 export const MODE_FILTERS = ["services", "operations", "statuses", "attributes"] as const;
 export type ModeFilter = (typeof MODE_FILTERS)[number];
-export type SearchValues = Record<string, unknown> & {
+/** What one span meets, all of it at once (tracequery.SpanFilter). */
+export type SpanFilter = {
+  services?: Modes | undefined;
+  operations?: Modes | undefined;
+  statuses?: Modes | undefined;
+  /** key, key=value or a value with * wildcards. */
+  attributes?: Modes | undefined;
+  minDuration?: string | undefined;
+  maxDuration?: string | undefined;
+};
+/** The attribute an expression names: `key`, `key=value` and `key=prefix*` all name `key`. */
+export const attributeKey = (expr: string) => expr.split("=", 1)[0]!.trim();
+export type SearchValues = Record<string, unknown> & SpanFilter & {
   source?: string | undefined;
   run?: string | undefined;
   index?: string | undefined;
   format?: string | undefined;
-  services?: Modes | undefined;
-  /** Root operations. */
-  operations?: Modes | undefined;
-  statuses?: Modes | undefined;
-  /** key, key=value or key=prefix* expressions. */
-  attributes?: Modes | undefined;
+  /** Further filters, each met by a span of the trace: the same one as the others or another. */
+  and?: SpanFilter[] | undefined;
   minSpans?: number | undefined;
   traceId?: string | undefined;
   lookback?: string | undefined;
   from?: string | undefined;
   until?: string | undefined;
-  minDuration?: string | undefined;
-  maxDuration?: string | undefined;
   limit?: number | undefined;
   /** Matching traces to skip, newest first: the page's start. */
   offset?: number | undefined;
@@ -106,10 +101,26 @@ export function searchParams(value: SearchValues): URLSearchParams {
 }
 
 function parseModes(key: string, text: string): Modes {
-  const value: unknown = JSON.parse(text);
+  return modesOf(key, JSON.parse(text));
+}
+
+function modesOf(key: string, value: unknown): Modes {
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.values(value).some(mode => mode !== "include" && mode !== "exclude"))
     throw new Error(`${key} must be a JSON object of values to include or exclude`);
   return value as Modes;
+}
+
+function parseSpanFilters(text: string): SpanFilter[] {
+  const value: unknown = JSON.parse(text);
+  if (!Array.isArray(value)) throw new Error("and must be a JSON array of span filters");
+  return value.map((filter: unknown) => {
+    if (!filter || typeof filter !== "object") throw new Error("and must hold span filters");
+    for (const [key, item] of Object.entries(filter)) {
+      if ((MODE_FILTERS as readonly string[]).includes(key)) modesOf(key, item);
+      else if ((key !== "minDuration" && key !== "maxDuration") || typeof item !== "string") throw new Error(`and holds an unknown span filter ${JSON.stringify(key)}`);
+    }
+    return filter as SpanFilter;
+  });
 }
 
 export function readSearchValues(params: URLSearchParams = new URLSearchParams(window.location.search)): SearchValues {
@@ -117,6 +128,7 @@ export function readSearchValues(params: URLSearchParams = new URLSearchParams(w
   for (const [key, value] of params) {
     if (key === "span") continue;
     if ((MODE_FILTERS as readonly string[]).includes(key)) result[key] = parseModes(key, value);
+    else if (key === "and") result.and = parseSpanFilters(value);
     else if (key === "limit" || key === "offset" || key === "minSpans") {
       if (!/^\d+$/.test(value)) throw new Error(`${key} must be a whole number, not ${JSON.stringify(value)}`);
       result[key] = Number(value);
