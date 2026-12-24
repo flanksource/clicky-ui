@@ -65,22 +65,21 @@ export function useDebouncedMultiDraft(
 ) {
   const { autoSubmit } = useContext(FilterBarContext);
   const [draft, setDraft] = useState(value);
+  // Hosts may rebuild an equal value on every render, which must not restart the debounce.
+  const [applied, setApplied] = useState(value);
   const latestOnChange = useRef(onChange);
-  const latestValue = useRef(value);
-  const valueKey = multiFilterValueKey(value);
+
+  if (!sameMultiFilterValue(applied, value)) {
+    setApplied(value);
+    setDraft(value);
+  }
 
   useEffect(() => {
     latestOnChange.current = onChange;
   }, [onChange]);
 
   useEffect(() => {
-    const externalChange = !sameMultiFilterValue(latestValue.current, value);
-    latestValue.current = value;
-    if (externalChange) {
-      setDraft(value);
-      return;
-    }
-    if (sameMultiFilterValue(draft, value)) return;
+    if (sameMultiFilterValue(draft, applied)) return;
 
     if (!autoSubmit) {
       latestOnChange.current(draft);
@@ -88,21 +87,14 @@ export function useDebouncedMultiDraft(
     }
 
     const timeoutId = window.setTimeout(() => {
+      if (transient) setDraft(applied);
       latestOnChange.current(draft);
-      if (transient) setDraft(latestValue.current);
     }, FILTER_INPUT_DEBOUNCE_MS);
 
     return () => window.clearTimeout(timeoutId);
-  }, [autoSubmit, draft, transient, valueKey]);
+  }, [applied, autoSubmit, draft, transient]);
 
   return [draft, setDraft] as const;
-}
-
-function multiFilterValueKey(value: Record<string, FilterBarMultiFilterMode>): string {
-  return Object.keys(value)
-    .sort()
-    .map((key) => `${key}:${value[key]}`)
-    .join("\u0000");
 }
 
 function sameMultiFilterValue(

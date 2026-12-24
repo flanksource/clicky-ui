@@ -117,27 +117,30 @@ export function OperationCatalogActions({
   return (
     <>
       {actionsContainer ? createPortal(actionBar, actionsContainer) : actionBar}
-      <OperationActionBar
-        {...actionProps}
-        initialValuesByAction={selectionInitialValues}
-        actions={selectionActions}
-        selection={{
-          selectedRowIds,
-          selectedRows,
-          ...(selectedScope ? { selectedScope } : {}),
-          clearSelection,
-        }}
-        getLockedValues={
-          selectedScope ? getActionLockedValues : () => ({ filter: "" })
-        }
-        getRequestValues={() => (selectedScope ? {} : { args: selectedRowIds })}
-        excludedParameterNames={
-          selectedScope
-            ? excludedParameterNames
-            : [...excludedParameterNames, "count"]
-        }
-        onExecuted={onExecuted}
-      />
+      {/* Unmounted with the selection, so an open action cannot run without its rows. */}
+      {(selectedScope || selectedRowIds.length > 0) && (
+        <OperationActionBar
+          {...actionProps}
+          initialValuesByAction={selectionInitialValues}
+          actions={selectionActions}
+          selection={{
+            selectedRowIds,
+            selectedRows,
+            ...(selectedScope ? { selectedScope } : {}),
+            clearSelection,
+          }}
+          getLockedValues={
+            selectedScope ? getActionLockedValues : () => ({ filter: "" })
+          }
+          getRequestValues={() => (selectedScope ? {} : { args: selectedRowIds })}
+          excludedParameterNames={
+            selectedScope
+              ? excludedParameterNames
+              : [...excludedParameterNames, "count"]
+          }
+          onExecuted={onExecuted}
+        />
+      )}
     </>
   );
 }

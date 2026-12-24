@@ -43,12 +43,12 @@ async function read<T>(url: string, signal: AbortSignal): Promise<T> {
 const searchOf = (href: string) => (href.includes("?") ? href.slice(href.indexOf("?")) : "");
 const urlKey = (values: SearchValues) => searchParams(values).toString();
 
-/** The browser's location read as search values, or the reason it cannot be. */
-function parseLocation(search: string): BrowserLocation | { error: string } {
+/** The location read as search values, with the reason when it cannot be. */
+function parseLocation(search: string): BrowserLocation & { error?: string } {
   try {
     return readBrowserLocation(search);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
+    return { values: {}, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -59,15 +59,15 @@ function onlyTrace(search: UseQueryResult<SearchResult>): string | undefined {
   return total === 1 && !totalIsMinimum && traces.length === 1 ? traces[0]!.traceId : undefined;
 }
 
-/** Calls open with the only trace of a search, once per search. */
-function useOpenSingle(search: UseQueryResult<SearchResult>, searchKey: string, enabled: boolean, open: (trace: string) => void) {
+/** Replaces the search's history entry with href, when there is one, once per search. */
+function useOpenOnce(searchKey: string, href: string | undefined) {
+  const { navigate } = useRouter();
   const opened = useRef<string | undefined>(undefined);
-  const only = onlyTrace(search);
   useEffect(() => {
-    if (!enabled || !only || opened.current === searchKey) return;
+    if (!href || opened.current === searchKey) return;
     opened.current = searchKey;
-    open(only);
-  });
+    navigate(href, { replace: true });
+  }, [href, navigate, searchKey]);
 }
 
 function OpenedTrace({ baseUrl, scope, trace, span, back, onSelectSpan }: {
@@ -100,29 +100,29 @@ export function OtelTraceBrowser({ baseUrl, sources, defaults = NONE, pinned = N
 
   const locationSearch = window.location.search;
   const location = useMemo(() => parseLocation(locationSearch), [locationSearch]);
-  const [state, setState] = useState(() => ({ search: locationSearch, values: { ...baseValues, ...("error" in location ? {} : location.values) } }));
-  if (state.search !== locationSearch && !("error" in location)) {
+  const [state, setState] = useState(() => ({ search: locationSearch, values: { ...baseValues, ...location.values } }));
+  if (state.search !== locationSearch && location.error === undefined) {
     setState({ search: locationSearch, values: { ...baseValues, ...location.values } });
   }
   const values = mergePinned(state.values, pinned);
-  const trace = "error" in location ? undefined : location.trace;
-  const span = "error" in location ? undefined : location.span;
+  const { trace, span } = location;
 
   const hrefFor = (next: SearchValues, to?: { trace: string; span?: string }) =>
     browserHref({ pathname, search: window.location.search, values: next, pinned, defaults: baseValues, trace: to?.trace, span: to?.span });
 
   const scope = [baseUrl, values.source, values.run, values.index, values.format] as const;
   const search = useQuery<SearchResult>({
-    queryKey: [SEARCH_KEY, ...scope, values], enabled: !trace && !("error" in location), retry: false,
+    queryKey: [SEARCH_KEY, ...scope, values], enabled: !trace && location.error === undefined, retry: false,
     placeholderData: (previous, query) =>
       scope.every((part, index) => query?.queryKey[index + 1] === part) ? previous : undefined,
     queryFn: ({ signal }) => read<SearchResult>(`${baseUrl}?${searchParams(values)}`, signal),
   });
   const lookup = useTraceLookup(baseUrl, values, pinned);
 
-  useOpenSingle(search, urlKey(values), autoOpenSingle && !trace, only => navigate(hrefFor(state.values, { trace: only }), { replace: true }));
+  const only = autoOpenSingle && !trace ? onlyTrace(search) : undefined;
+  useOpenOnce(urlKey(values), only && hrefFor(state.values, { trace: only }));
 
-  if ("error" in location) return <div className="space-y-3">
+  if (location.error !== undefined) return <div className="space-y-3">
     <p role="alert">Invalid trace search URL: {location.error}</p>
     {renderLink({ to: browserHref({ pathname, search: locationSearch, values: {}, pinned }), children: "Clear search", className: "underline" })}
   </div>;

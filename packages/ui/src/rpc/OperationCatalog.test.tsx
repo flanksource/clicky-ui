@@ -741,6 +741,33 @@ describe("OperationCatalog", () => {
     );
   });
 
+  it("closes a bulk action when the host moves on from the rows it was opened for", async () => {
+    const client = makeClient();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const catalog = (tenant: string) => (
+      <QueryClientProvider client={queryClient}>
+        <OperationCatalog
+          definition={{ key: "widgets", title: "Widgets", description: "" }}
+          entities={["widget"]}
+          surfaceKey="widgets"
+          client={client}
+          renderLink={renderFakeLink}
+          getRowDetailHref={(id) => `/widgets/${id}`}
+          lockedValues={{ tenant }}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(catalog("acme"));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row one" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await screen.findByRole("dialog", { name: "Pause" });
+
+    rerender(catalog("acme"));
+    expect(screen.getByRole("dialog", { name: "Pause" })).toBeInTheDocument();
+    rerender(catalog("example"));
+    expect(screen.queryByRole("dialog", { name: "Pause" })).toBeNull();
+  });
+
   it("uses a wide modal for schema actions and places controls in its footer", async () => {
     const client = makeClient();
     client.getSchema = vi.fn(async () => ({ type: "object", properties: {} }));

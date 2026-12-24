@@ -108,6 +108,28 @@ it("offers nothing found at another endpoint or source until it is opened there"
   expect(fetched.mock.calls[1]![0]).toMatch(/^\/b\?/);
 });
 
+it("asks again for the opened filters when the page pins something else", async () => {
+  const fetched = vi.fn((url: string) => Promise.resolve(answer(url.includes("beta") ? 9 : 3, 60_000)));
+  vi.stubGlobal("fetch", fetched);
+  const client = new QueryClient();
+  const pin = (name: string): SearchValues => ({ operations: { [name]: "include" } });
+  const { result, rerender } = renderHook(({ pinned }) => useTraceLookup("/traces", pinned, pinned), {
+    initialProps: { pinned: pin("alpha") }, wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  act(() => result.current.open("services", 0));
+  await waitFor(() => expect(result.current.offer("services", 0).options[0]).toMatchObject({ count: 3 }));
+  const { scope } = result.current;
+  rerender({ pinned: pin("alpha") });
+  expect(result.current.scope).toBe(scope);
+  expect(fetched).toHaveBeenCalledTimes(1);
+
+  rerender({ pinned: pin("beta") });
+  expect(result.current.scope).not.toBe(scope);
+  expect(result.current.offer("services", 0)).toMatchObject({ options: [], loading: true });
+  await waitFor(() => expect(result.current.offer("services", 0).options[0]).toMatchObject({ count: 9 }));
+  expect(fetched).toHaveBeenCalledTimes(2);
+});
+
 it("keeps further spans in the URL, and refuses ones it does not know", () => {
   const values: SearchValues = { and: [{ statuses: { error: "include" }, minDuration: "1s" }] };
   expect(readBrowserLocation(`?${searchParams(values)}`).values).toEqual(values);

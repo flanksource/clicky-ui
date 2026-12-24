@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useState } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import type { MultiSelectOption } from "../../../components/MultiSelect";
 import { attributeKey, searchParams, type Modes, type SearchValues, type SpanFilter } from "./api";
@@ -68,9 +68,12 @@ function optionsOf(filter: string, response: LookupResponse): MultiSelectOption[
     .sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || a.label.localeCompare(b.label));
 }
 
-/** Whether the search still has the filter of an opened slot, `<group>/<filter>`. */
+/** The span filter group of an opened slot, `<group>/<filter>`. */
+const groupOf = (slot: string): number => Number(slot.slice(0, slot.indexOf("/")));
+
+/** Whether the search still has the filter of an opened slot. */
 function isShown({ and = [], ...own }: SearchValues, slot: string): boolean {
-  const group = Number(slot.slice(0, slot.indexOf("/")));
+  const group = groupOf(slot);
   const filter = slot.slice(slot.indexOf("/") + 1);
   const span: SpanFilter | undefined = group === 0 ? own : and[group - 1];
   if (!span) return false;
@@ -87,7 +90,16 @@ export function useTraceLookup(baseUrl: string, values: SearchValues, pinned?: S
   // Each opened filter, with the request it was opened for: a search that moves
   // on asks again when the filter is next opened, not on every change.
   const [opened, setOpened] = useState<Record<string, { scope: string; filter: string; params: string }>>({});
-  const request = useCallback((params: string) => ({
+  // What the page pins bounds every answer, so changing it asks again for what is already open.
+  const pins = JSON.stringify(pinned ?? {});
+  const [openedPins, setOpenedPins] = useState(pins);
+  if (openedPins !== pins) {
+    setOpenedPins(pins);
+    setOpened(Object.fromEntries(Object.entries(opened)
+      .filter(([slot, entry]) => entry.scope === scope && isShown(values, slot))
+      .map(([slot, entry]) => [slot, { ...entry, params: lookupParams(values, entry.filter, groupOf(slot), "", pinned) }])));
+  }
+  const request = (params: string) => ({
     queryKey: ["otel-trace-lookup", baseUrl, params] as const,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const response = await fetch(`${baseUrl}?${params}`, { signal });
@@ -98,7 +110,7 @@ export function useTraceLookup(baseUrl: string, values: SearchValues, pinned?: S
     },
     staleTime: (query: { state: { data?: LookupResponse | undefined } }) => query.state.data?.refreshAfterMs ?? 0,
     retry: false,
-  }), [baseUrl]);
+  });
   const slots = Object.keys(opened).filter((slot) => opened[slot]!.scope === scope && isShown(values, slot));
   const results = useQueries({
     queries: slots.map((slot) => ({
@@ -119,8 +131,8 @@ export function useTraceLookup(baseUrl: string, values: SearchValues, pinned?: S
       ...(error ? { error: error.message } : {}),
     };
   });
-  return useMemo(() => ({
-    scope,
+  return {
+    scope: `${scope}${pins}`,
     offer: (filter, group) => offers[`${group}/${filter}`] ?? NOTHING,
     open: (filter, group) => {
       const slot = `${group}/${filter}`;
@@ -129,8 +141,7 @@ export function useTraceLookup(baseUrl: string, values: SearchValues, pinned?: S
       else void client.refetchQueries({ queryKey: request(params).queryKey, stale: true });
     },
     search: async (filter, group, query) => optionsOf(filter, await client.fetchQuery(request(lookupParams(values, filter, group, query, pinned)))),
-    // The offers are new objects on every render; what they show is not.
-  }), [JSON.stringify(offers), scope, opened, values, pinned, client, request]);
+  };
 }
 
 /** The options with those selected but not offered kept among them. */
