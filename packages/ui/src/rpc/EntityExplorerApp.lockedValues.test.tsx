@@ -41,11 +41,16 @@ const spec: OpenAPISpec = {
 
 function renderExplorer(path: string, surfaceLockedValues: (key: string) => Record<string, string> | undefined) {
   const calls: Array<{ path: string; params: Record<string, string> }> = [];
+  const lookups: Array<Record<string, string>> = [];
   const client: OperationsApiClient = {
     getOpenAPISpec: () => Promise.resolve(spec),
     executeCommand: (requestPath, _method, params) => {
       calls.push({ path: requestPath, params: params as Record<string, string> });
       return Promise.resolve({ success: true, exit_code: 0, contentType: "application/json", stdout: "[]" });
+    },
+    lookupFilters: (_path, _method, params) => {
+      lookups.push(params as Record<string, string>);
+      return Promise.resolve({ filters: {} });
     },
   };
   function Harness() {
@@ -62,7 +67,7 @@ function renderExplorer(path: string, surfaceLockedValues: (key: string) => Reco
     );
   }
   render(<Harness />);
-  return calls;
+  return Object.assign(calls, { lookups });
 }
 
 describe("EntityExplorerApp surfaceLockedValues", () => {
@@ -73,6 +78,23 @@ describe("EntityExplorerApp surfaceLockedValues", () => {
     await waitFor(() => expect(calls.length).toBeGreaterThan(0));
     expect(calls[0]?.path).toBe("/api/v1/widgets");
     expect(calls[0]?.params.connection).toBe("connection://OS");
+  });
+
+  it("sends a pinned value the operation does not declare on the list request and its filter lookup", async () => {
+    const calls = renderExplorer("/widgets", () => ({ __connection: "connection://OS" }));
+    await waitFor(() => {
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.lookups.length).toBeGreaterThan(0);
+    });
+    expect(calls[0]?.params).toEqual({ __connection: "connection://OS" });
+    expect(calls.lookups[0]).toEqual({ __connection: "connection://OS" });
+  });
+
+  it("offers no filter control for a pinned value the operation does not declare", async () => {
+    const calls = renderExplorer("/widgets", () => ({ __connection: "connection://OS" }));
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    expect(document.body.textContent).not.toContain("connection");
+    expect(window.location.search).toBe("");
   });
 
   it("leaves a surface the host pins nothing for unfiltered", async () => {
