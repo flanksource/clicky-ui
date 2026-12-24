@@ -15,6 +15,20 @@ function search(only: boolean): SearchResult {
   return { ...searchExample, traces: shown.map(trace => trace.summary), total: shown.length };
 }
 
+/** What a filter offers over the fixtures' spans. */
+function offer(filter: string, query: string) {
+  const counts: Record<string, number> = {};
+  for (const span of traces.flatMap(trace => trace.spans)) {
+    const attributes = Object.entries(span.attributes ?? {});
+    const values = filter === "services" ? [span.service] : filter === "operations" ? [span.operation]
+      : filter === "attributes" ? attributes.map(([key]) => key)
+        : attributes.filter(([key]) => filter === `attribute:${key}`).map(([key, value]) => `${key}=${String(value)}`);
+    for (const value of values) if (value.includes(query)) counts[value] = (counts[value] ?? 0) + 1;
+  }
+  const options = Object.fromEntries(Object.keys(counts).map(value => [value, { plain: filter.startsWith("attribute:") ? value.slice(value.indexOf("=") + 1) : value }]));
+  return { filters: { [filter]: { options, counts } }, refreshAfterMs: 60_000 };
+}
+
 /** Answers the browser's trace endpoints over the fixtures and leaves every other request alone. */
 function mockTraces(): () => void {
   const real = window.fetch;
@@ -22,6 +36,8 @@ function mockTraces(): () => void {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, window.location.href);
     const endpoint = [base, singleBase].find(path => url.pathname === path || url.pathname.startsWith(`${path}/`));
     if (!endpoint) return real.call(window, input, init);
+    const filter = url.searchParams.get("__lookup_filter");
+    if (url.pathname === endpoint && filter) return Response.json(offer(filter, url.searchParams.get("__lookup_q") ?? ""));
     if (url.pathname === endpoint) return Response.json(search(endpoint === singleBase));
     const found = traces.find(trace => trace.summary.traceId === decodeURIComponent(url.pathname.slice(endpoint.length + 1)));
     return found ? Response.json(found) : new Response("trace not found", { status: 404 });

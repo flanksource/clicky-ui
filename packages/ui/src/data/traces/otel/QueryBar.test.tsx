@@ -53,12 +53,14 @@ describe("options", () => {
 });
 
 describe("a further span", () => {
-  it("is added empty, changed on its own and removed", async () => {
+  it("is added empty", () => {
     const onChange = bar({ source: "lab", services: { api: "include" }, and: [{ statuses: { error: "include" } }] });
     fireEvent.click(screen.getByRole("button", { name: "And another span…" }));
     expect(onChange).toHaveBeenLastCalledWith({ and: [{ statuses: { error: "include" } }, {}] });
-    fireEvent.click(screen.getByRole("button", { name: "Remove span 2" }));
-    expect(onChange).toHaveBeenLastCalledWith({ and: [], offset: undefined });
+  });
+
+  it("is changed on its own", async () => {
+    const onChange = bar({ source: "lab", services: { api: "include" }, and: [{ statuses: { error: "include" } }] });
     const second = within(screen.getByRole("group", { name: "And span 2" }));
     fireEvent.focus(second.getByRole("combobox", { name: "Service" }));
     fireEvent.click(screen.getByRole("option", { name: (name) => name.includes("web") }));
@@ -102,4 +104,32 @@ describe("a pinned attribute", () => {
     fireEvent.focus(screen.getByRole("combobox", { name: "oipa.plan.guid" }));
     expect(screen.getByRole("option", { name: (name) => name.includes("P1") })).not.toHaveAttribute("aria-disabled", "true");
   });
+});
+
+it("removes a further span", () => {
+  const onChange = bar({ source: "lab", and: [{ statuses: { error: "include" } }] });
+  fireEvent.click(screen.getByRole("button", { name: "Remove span 2" }));
+  expect(onChange).toHaveBeenLastCalledWith({ and: [], offset: undefined });
+});
+
+it("keeps every edit made before the host renders the first one back", async () => {
+  const onChange = bar({ source: "lab", and: [{}, {}] });
+  const choose = (group: HTMLElement) => {
+    fireEvent.focus(within(group).getByRole("combobox", { name: "Service" }));
+    fireEvent.click(screen.getByRole("option", { name: (name) => name.includes("web") }));
+    fireEvent.keyDown(within(group).getByRole("combobox", { name: "Service" }), { key: "Escape" });
+  };
+  choose(screen.getByRole("group", { name: "And span 2" }));
+  choose(screen.getByRole("group", { name: "And span 3" }));
+  await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ and: [{ services: { web: "include" } }, { services: { web: "include" } }], offset: undefined }));
+});
+
+it("does not offer a promoted attribute again when attributes are searched", async () => {
+  const asked = { ...lookup(), search: vi.fn(() => Promise.resolve([{ value: "db.system", label: "db.system" }, { value: "db.name", label: "db.name" }])) };
+  bar({ source: "lab", attributes: { [own]: "include" } }, undefined, asked);
+  const field = screen.getByRole("combobox", { name: "Attributes" });
+  fireEvent.focus(field);
+  fireEvent.change(field, { target: { value: "db" } });
+  await screen.findByRole("option", { name: (name) => name.includes("db.name") });
+  expect(screen.queryByRole("option", { name: (name) => name.includes("db.system") })).not.toBeInTheDocument();
 });

@@ -28,3 +28,13 @@ it("puts the filter bar between the aggregation and the table it filters", () =>
   const table = screen.getByRole("table");
   expect([follows(scatter, summary), follows(filters, scatter), follows(table, filters)]).toEqual([true, true, true]);
 });
+
+it("offers a next page, and claims no exact total, when more traces may match", () => {
+  render(
+    <OtelTraceSearch value={{ source: "lab", limit: 1 }} result={{ ...searchExample, totalIsMinimum: true }} sources={[{ id: "lab", name: "Lab", type: "opensearch" }]}
+      onChange={vi.fn()} onOpen={vi.fn()} href={id => `/t/${id}`} onCancel={vi.fn()} onRetry={vi.fn()} />,
+  );
+  expect(screen.getByText(/traces match/)).toHaveTextContent("1+ traces match");
+  expect(screen.getByText(/1-1 of ~1\+/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /next/i })).toBeEnabled();
+});

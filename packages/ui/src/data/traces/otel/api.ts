@@ -1,4 +1,5 @@
 import type { JsonSchemaObject } from "../../../components";
+import { durationOf } from "./query";
 
 export type Span = {
   traceId: string;
@@ -119,6 +120,8 @@ function parseSpanFilters(text: string): SpanFilter[] {
       if ((MODE_FILTERS as readonly string[]).includes(key)) modesOf(key, item);
       else if ((key !== "minDuration" && key !== "maxDuration") || typeof item !== "string") throw new Error(`and holds an unknown span filter ${JSON.stringify(key)}`);
     }
+    // Throws on a bound its control cannot show.
+    durationOf(filter as SpanFilter);
     return filter as SpanFilter;
   });
 }
@@ -134,6 +137,7 @@ export function readSearchValues(params: URLSearchParams = new URLSearchParams(w
       result[key] = Number(value);
     } else result[key] = value;
   }
+  durationOf(result);
   return result;
 }
 

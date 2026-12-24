@@ -60,8 +60,8 @@ export function OtelTraceSearch({ value, result, sources, runs = NO_RUNS, loadin
         attributeFilter={{ attributes: value.attributes ?? {}, onChange: attributes => onChange({ attributes, offset: undefined }) }} tableProps={{
         pagination: {
           page: Math.floor((value.offset ?? 0) / limit), pageSize: limit,
-          // One more, so the next page can be asked for: it finds how many more there are.
-          total: result.total + (result.totalIsMinimum ? 1 : 0),
+          total: result.total,
+          ...(result.totalIsMinimum ? { totalRelation: "gte" as const, hasMore: true } : {}),
           onPageChange: page => onChange({ offset: page * limit || undefined }),
           onPageSizeChange: pageSize => onChange({ limit: pageSize, offset: undefined }),
         },

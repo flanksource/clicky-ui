@@ -59,6 +59,7 @@ export function Combobox(props: ComboboxProps) {
     className,
     loading,
     onSearch,
+    onOpen,
     onKeyDown: onKeyDownProp,
     suffix,
     prefix,
@@ -164,6 +165,16 @@ export function Combobox(props: ComboboxProps) {
   }, [browse, onSearch, options, query, selectedValues]);
   const filtered = useComboboxTree(matches, selectedOption, browsing);
   const tree = filtered[0]?.level !== undefined;
+
+  // Read through a ref, so a host that passes a new function on every render is
+  // still told once per opening.
+  const latestOnOpen = useRef(onOpen);
+  useEffect(() => {
+    latestOnOpen.current = onOpen;
+  }, [onOpen]);
+  useEffect(() => {
+    if (open) latestOnOpen.current?.();
+  }, [open]);
 
   useEffect(() => {
     if (!onSearch || !open) return;

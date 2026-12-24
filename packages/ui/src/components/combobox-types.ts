@@ -123,6 +123,8 @@ type ComboboxBaseProps = ClearableFieldProps & {
    * consumer fetches and feeds matching options back via the `options` prop.
    */
   onSearch?: (query: string) => void;
+  /** Called each time the option menu opens, for options that are loaded on demand. */
+  onOpen?: () => void;
   /** Reports raw user typing immediately, before Enter or selection commits it. */
   onInputValueChange?: (value: string) => void;
   /** Called when a key is pressed in the input. */
