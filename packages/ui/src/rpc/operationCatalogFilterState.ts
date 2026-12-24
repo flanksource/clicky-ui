@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ClickyRow } from "../data/Clicky";
 import type { ParameterValues, ParameterValuesSetter } from "./formMetadata";
 import {
   readOperationFiltersFromUrl,
@@ -8,7 +9,13 @@ import type { OpenAPIParameter } from "./types";
 
 export type OperationCatalogUrlState = false | { prefix: string };
 
+type BulkSelection = { ids: string[]; rows: ClickyRow[]; scopeId?: string };
+
 export type OperationCatalogFilterState = {
+  selection: BulkSelection | undefined;
+  setSelection: (selection: BulkSelection | undefined) => void;
+  membershipFilterParameterNames: string[];
+  membershipFilterKey: string;
   /** The FilterBar's own state — never includes a locked param. */
   filters: ParameterValues;
   setFilters: ParameterValuesSetter;
@@ -65,10 +72,56 @@ export function useOperationCatalogFilterState({
   const urlStateDisabled = urlState === false;
   const urlStatePrefix = urlState ? urlState.prefix : undefined;
 
-  const [filters, setFilters] = useState<ParameterValues>(() => ({
-    ...initialValues,
-    ...(urlStateDisabled ? {} : readOperationFiltersFromUrl(urlStatePrefix)),
+  const membershipFilterParameterNames = useMemo(
+    () =>
+      listParameters
+        .filter(
+          (parameter) =>
+            !["limit", "offset", "cursor", "sort", "order"].includes(
+              parameter["x-clicky"]?.role ?? ""
+            )
+        )
+        .map((parameter) => parameter.name),
+    [listParameters]
+  );
+  const membershipKey = useCallback(
+    (values: ParameterValues) =>
+      JSON.stringify(
+        membershipFilterParameterNames.map((name) => [name, values[name] ?? ""])
+      ),
+    [membershipFilterParameterNames]
+  );
+  const [{ filters, selected }, setState] = useState<{
+    filters: ParameterValues;
+    selected?: { key: string; value: BulkSelection };
+  }>(() => ({
+    filters: {
+      ...initialValues,
+      ...(urlStateDisabled ? {} : readOperationFiltersFromUrl(urlStatePrefix)),
+    },
   }));
+  const membershipFilterKey = membershipKey(filters);
+  const selection =
+    selected?.key === membershipFilterKey ? selected.value : undefined;
+  const setSelection = (value: BulkSelection | undefined) => {
+    setState(({ filters }) =>
+      value
+        ? { filters, selected: { key: membershipFilterKey, value } }
+        : { filters }
+    );
+  };
+  const setFilters = useCallback<ParameterValuesSetter>(
+    (update) => {
+      setState((current) => {
+        const next =
+          typeof update === "function" ? update(current.filters) : update;
+        return current.selected?.key === membershipKey(next)
+          ? { filters: next, selected: current.selected }
+          : { filters: next };
+      });
+    },
+    [membershipKey]
+  );
 
   const effectiveFilters = useMemo(
     () => ({ ...filters, ...lockedValues }),
@@ -98,5 +151,14 @@ export function useOperationCatalogFilterState({
     );
   }, [filters, listParameters, lockedValues, urlStateDisabled, urlStatePrefix]);
 
-  return { filters, setFilters, effectiveFilters, requestParameters };
+  return {
+    filters,
+    setFilters,
+    effectiveFilters,
+    requestParameters,
+    selection,
+    setSelection,
+    membershipFilterKey,
+    membershipFilterParameterNames,
+  };
 }
