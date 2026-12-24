@@ -334,6 +334,45 @@ describe("Combobox inline label", () => {
   });
 });
 
+describe("Combobox highlight", () => {
+  it("does not come back once the list has shrunk past it, even after the list grows again", () => {
+    const list = (options: typeof OPTIONS) => <Combobox value="" onChange={vi.fn()} options={options} />;
+    const { rerender } = render(list(OPTIONS));
+    const input = screen.getByRole("combobox");
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(input.getAttribute("aria-activedescendant")).toMatch(/2$/);
+    rerender(list(OPTIONS.slice(0, 1)));
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    rerender(list(OPTIONS));
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+  });
+
+  it("is dropped when the typed text changes", () => {
+    render(<Combobox value="" onChange={vi.fn()} options={OPTIONS} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input).toHaveAttribute("aria-activedescendant");
+    fireEvent.change(input, { target: { value: "DB" } });
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+  });
+});
+
+describe("Combobox reporting typed text", () => {
+  it("follows a value the host changes while the menu is open, and only then", () => {
+    const box = (value: string) => <Combobox value={value} onChange={vi.fn()} onInputValueChange={vi.fn()} options={OPTIONS} />;
+    const { rerender } = render(box(""));
+    const input = screen.getByRole("combobox");
+    rerender(box("IVS"));
+    fireEvent.focus(input);
+    expect(input).toHaveValue("");
+    rerender(box("Archive"));
+    expect(input).toHaveValue("Archive");
+    expect(screen.getByRole("option")).toHaveTextContent("ArchiveDB");
+  });
+});
+
 describe("Combobox option icons", () => {
   it("renders an option's ReactNode icon before its label in the list", () => {
     const options = [

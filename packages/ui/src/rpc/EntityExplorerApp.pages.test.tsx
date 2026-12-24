@@ -14,14 +14,15 @@ const client: OperationsApiClient = {
   }),
   executeCommand: () => Promise.resolve({ success: true, exit_code: 0, contentType: "text/plain", stdout: "" }),
 };
-const pages = [{ key: "sources", label: "Sources", render: () => <p>the sources page</p> }];
 
-function Harness({ path }: { path: string }) {
+function Harness({ path, pageKey = "sources" }: { path: string; pageKey?: string }) {
+  const router = useMemoryRouter(path);
   return (
     <ThemeProvider defaultTheme="light">
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <RouterProvider adapter={useMemoryRouter(path)}>
-          <EntityExplorerApp client={client} pages={pages} />
+        <RouterProvider adapter={router}>
+          <output aria-label="path">{router.pathname}</output>
+          <EntityExplorerApp client={client} pages={[{ key: pageKey, label: "Sources", render: () => <p>the sources page</p> }]} />
         </RouterProvider>
       </QueryClientProvider>
     </ThemeProvider>
@@ -31,4 +32,22 @@ function Harness({ path }: { path: string }) {
 it.each(["/", "/sources", "/sources/db/traces", "/sources/100%"])("shows a host page at %s, whatever follows its key", async (path) => {
   render(<Harness path={path} />);
   expect(await screen.findByText("the sources page")).toBeInTheDocument();
+});
+
+it.each([
+  ["tracés", "/tr%C3%A9s", false],
+  ["tracés", "/trac%C3%A9s", true],
+  ["tracés", "/tracés/db", true],
+  ["100% of it", "/100%25%20of%20it/db", true],
+])("matches the page key %s against %s as the browser reports it", async (pageKey, path, shown) => {
+  render(<Harness path={path} pageKey={pageKey} />);
+  await screen.findByText("Widgets");
+  expect(screen.queryByText("the sources page") !== null).toBe(shown);
+});
+
+it("lands on and links to the encoded key of a page", async () => {
+  render(<Harness path="/" pageKey="tracés" />);
+  expect(await screen.findByText("the sources page")).toBeInTheDocument();
+  expect(screen.getByLabelText("path")).toHaveTextContent("/trac%C3%A9s");
+  expect(screen.getByRole("link", { name: "Sources" })).toHaveAttribute("href", "/trac%C3%A9s");
 });

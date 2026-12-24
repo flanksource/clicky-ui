@@ -14,6 +14,7 @@ type BulkSelection = { ids: string[]; rows: ClickyRow[]; scopeId?: string };
 export type OperationCatalogFilterState = {
   selection: BulkSelection | undefined;
   setSelection: (selection: BulkSelection | undefined) => void;
+  /** The parameters, declared or locked, that decide which rows the list holds. */
   membershipFilterParameterNames: string[];
   membershipFilterKey: string;
   /** The FilterBar's own state — never includes a locked param. */
@@ -72,9 +73,18 @@ export function useOperationCatalogFilterState({
   const urlStateDisabled = urlState === false;
   const urlStatePrefix = urlState ? urlState.prefix : undefined;
 
+  const requestParameters = useMemo(() => {
+    const declared = new Set(listParameters.map((parameter) => parameter.name));
+    return [
+      ...listParameters,
+      ...Object.keys(lockedValues)
+        .filter((name) => !declared.has(name))
+        .map((name): OpenAPIParameter => ({ name, in: "query" })),
+    ];
+  }, [listParameters, lockedValues]);
   const membershipFilterParameterNames = useMemo(
     () =>
-      listParameters
+      requestParameters
         .filter(
           (parameter) =>
             !["limit", "offset", "cursor", "sort", "order"].includes(
@@ -82,14 +92,7 @@ export function useOperationCatalogFilterState({
             )
         )
         .map((parameter) => parameter.name),
-    [listParameters]
-  );
-  const membershipKey = useCallback(
-    (values: ParameterValues) =>
-      JSON.stringify(
-        membershipFilterParameterNames.map((name) => [name, values[name] ?? ""])
-      ),
-    [membershipFilterParameterNames]
+    [requestParameters]
   );
   const [{ filters, selected }, setState] = useState<{
     filters: ParameterValues;
@@ -100,9 +103,20 @@ export function useOperationCatalogFilterState({
       ...(urlStateDisabled ? {} : readOperationFiltersFromUrl(urlStatePrefix)),
     },
   }));
-  const membershipFilterKey = membershipKey(filters);
+  const effectiveFilters = useMemo(
+    () => ({ ...filters, ...lockedValues }),
+    [filters, lockedValues]
+  );
+  const membershipFilterKey = JSON.stringify(
+    membershipFilterParameterNames.map((name) => [
+      name,
+      effectiveFilters[name] ?? "",
+    ])
+  );
   const selection =
     selected?.key === membershipFilterKey ? selected.value : undefined;
+  // Dropped rather than hidden, so returning to the same rows starts afresh.
+  if (selected && !selection) setState({ filters });
   const setSelection = (value: BulkSelection | undefined) => {
     setState(({ filters }) =>
       value
@@ -112,31 +126,13 @@ export function useOperationCatalogFilterState({
   };
   const setFilters = useCallback<ParameterValuesSetter>(
     (update) => {
-      setState((current) => {
-        const next =
-          typeof update === "function" ? update(current.filters) : update;
-        return current.selected?.key === membershipKey(next)
-          ? { filters: next, selected: current.selected }
-          : { filters: next };
-      });
+      setState((current) => ({
+        ...current,
+        filters: typeof update === "function" ? update(current.filters) : update,
+      }));
     },
-    [membershipKey]
+    []
   );
-
-  const effectiveFilters = useMemo(
-    () => ({ ...filters, ...lockedValues }),
-    [filters, lockedValues]
-  );
-
-  const requestParameters = useMemo(() => {
-    const declared = new Set(listParameters.map((parameter) => parameter.name));
-    return [
-      ...listParameters,
-      ...Object.keys(lockedValues)
-        .filter((name) => !declared.has(name))
-        .map((name): OpenAPIParameter => ({ name, in: "query" })),
-    ];
-  }, [listParameters, lockedValues]);
 
   useEffect(() => {
     if (urlStateDisabled) return;

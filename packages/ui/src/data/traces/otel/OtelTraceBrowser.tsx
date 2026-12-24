@@ -118,7 +118,7 @@ export function OtelTraceBrowser({ baseUrl, sources, defaults = NONE, pinned = N
       scope.every((part, index) => query?.queryKey[index + 1] === part) ? previous : undefined,
     queryFn: ({ signal }) => read<SearchResult>(`${baseUrl}?${searchParams(values)}`, signal),
   });
-  const lookup = useTraceLookup(baseUrl, values);
+  const lookup = useTraceLookup(baseUrl, values, pinned);
 
   useOpenSingle(search, urlKey(values), autoOpenSingle && !trace, only => navigate(hrefFor(state.values, { trace: only }), { replace: true }));
 

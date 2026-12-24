@@ -26,7 +26,7 @@ function spanFilters({ value, pinned, group, lookup, onChange }: {
   const onDemand = (filter: string): Partial<FilterBarMultiFilter> & { options: MultiSelectOption[] } => {
     const { options, loading, error, truncated } = lookup.offer(filter, group);
     return {
-      options, loading, truncated, allowCustomValue: true, ...(error ? { error } : {}),
+      options, loading, truncated, allowCustomValue: true, ...(error ? { error } : {}), ...(lookup.scope !== undefined ? { searchScope: lookup.scope } : {}),
       onOpen: () => lookup.open(filter, group), onSearch: query => lookup.search(filter, group, query),
     };
   };
