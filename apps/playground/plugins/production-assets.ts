@@ -22,6 +22,11 @@ function acceptsGzip(value = ""): boolean {
   });
 }
 
+/** JSON that cannot close the `<script>` it is written into. */
+function scriptJson(value: unknown): string {
+  return JSON.stringify(value).replaceAll("<", "\\u003c");
+}
+
 export async function productionAssets({
   root,
   outDir,
@@ -96,8 +101,7 @@ export async function productionAssets({
     }
     void pageFiles(root)
       .then((pages) => {
-        const manifest = JSON.stringify(pages).replaceAll("<", "\\u003c");
-        const live = `<script>globalThis.__PLAYGROUND_FILES__=${manifest};globalThis.__PLAYGROUND_REVISION__=${JSON.stringify(revision?.() ?? null)};globalThis.__PLAYGROUND_BROWSER_MODE__=${browser}</script>${browser ? "" : '<script type="module" src="/src/styles.css"></script>'}`;
+        const live = `<script>globalThis.__PLAYGROUND_FILES__=${scriptJson(pages)};globalThis.__PLAYGROUND_REVISION__=${scriptJson(revision?.() ?? null)};globalThis.__PLAYGROUND_BROWSER_MODE__=${browser}</script>${browser ? "" : '<script type="module" src="/src/styles.css"></script>'}`;
         response.setHeader("Content-Type", "text/html");
         response.setHeader("Cache-Control", "no-store");
         response.end(html.replace("<head>", "<head>" + live));

@@ -178,10 +178,10 @@ export async function matchingRepositories(ctx: RepositoryContext, repositories:
   const needle = ctx.options.query.trim().toLowerCase();
   const found = await Promise.all(
     repositories.flatMap((repository) =>
-      repository.folders.map(async (folder) =>
+      repository.folders.map((folder) =>
         nameMatches(repository, needle)
           ? directoryEntry(ctx, { repository, folder, path: folder.path })
-          : matchedTree(ctx, repository, folder, folder.path, await ctx.search({ repository, folder, path: folder.path, needle })),
+          : ctx.search({ repository, folder, path: folder.path, needle }).then((files) => matchedTree(ctx, repository, folder, folder.path, files)),
       ),
     ),
   );

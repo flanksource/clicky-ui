@@ -314,7 +314,6 @@ describe("playground prompt runs", () => {
         "Content type": "application/json",
       },
       details: [{ label: "Response", value: JSON.stringify({ error: refusal }) }],
-      stacktrace: expect.stringContaining(`Error: ${refusal}`),
     });
     expect(JSON.stringify(body)).not.toMatch(/Captain command|clicky prompt run|docs\/arch\.svg/);
   });

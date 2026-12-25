@@ -146,8 +146,8 @@ export class CommentsClient {
     }
   }
   /** Gavel serves a comment's attachment under the thread's scope. */
-  attachment(path: string): Promise<Response> {
-    return gavelFetch(this.endpoint, `/api/v1/comments${path}`, { headers: { "X-Gavel-Comment-Scope": this.scope } });
+  attachment(commentId: string, attachmentId: string): Promise<Response> {
+    return gavelFetch(this.endpoint, `/api/v1/comments/${encodeURIComponent(commentId)}/attachments/${encodeURIComponent(attachmentId)}`, { headers: { "X-Gavel-Comment-Scope": this.scope } });
   }
   async *threads(page?: string): AsyncGenerator<NativeComment> {
     for (let offset = 0; ; offset += 200) {

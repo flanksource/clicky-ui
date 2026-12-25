@@ -35,7 +35,11 @@ export function createVisualEditLineage(): VisualEditLineage {
 }
 
 
-class InvalidRequest extends Error {}
+class InvalidRequest extends HttpError {
+  constructor(message: string) {
+    super(message, 400);
+  }
+}
 
 function parseRequest(raw: unknown): VisualEditRequest {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new InvalidRequest("request body must be a JSON object");
@@ -123,8 +127,7 @@ export function applyVisualEdit(options: ApplyVisualEditOptions): VisualEditResu
   try {
     return apply(options);
   } catch (error) {
-    if (error instanceof InvalidRequest) return { statusCode: 400, body: { status: "invalid", error: error.message } };
-    if (error instanceof PageStoreError) return { statusCode: error.status, body: { status: "invalid", error: error.message } };
+    if (error instanceof HttpError) return { statusCode: error.status, body: { status: "invalid", error: error.message } };
     throw error;
   }
 }
@@ -260,13 +263,10 @@ export function registerVisualEditsMiddleware({ middlewares, logger, changed, ..
         if (result.written) changed(result.written);
         sendJson(res, result.statusCode, result.body);
       } catch (error) {
-        const message = describeError(error);
-        if (error instanceof InvalidRequest || error instanceof HttpError) {
-          return sendJson(res, error instanceof HttpError ? error.status : 400, { status: "invalid", error: message });
-        }
-        logger.error(`[playground-visual-edits] ${req.method} failed: ${message}`);
+        if (error instanceof HttpError) return sendJson(res, error.status, { status: "invalid", error: error.message });
+        logger.error(`[playground-visual-edits] ${req.method} failed: ${describeError(error)}`);
         if (res.headersSent) return next(error);
-        sendJson(res, 500, { status: "invalid", error: message });
+        sendJson(res, 500, { status: "invalid", error: "the visual edit failed unexpectedly; the playground server log has the cause" });
       }
     })();
   });

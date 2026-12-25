@@ -83,7 +83,10 @@ export type CommentRoute =
 export function matchRoute(
   method: string,
   pathname: string,
-): { route: CommentRoute; id: string } | undefined {
+):
+  | { route: Exclude<CommentRoute, "attachment">; id: string }
+  | { route: "attachment"; id: string; attachmentId: string }
+  | undefined {
   const segments = pathname
     .split("/")
     .filter((segment) => segment !== "")
@@ -95,7 +98,7 @@ export function matchRoute(
     return undefined;
   }
 
-  const [first, second] = segments as [string, string | undefined];
+  const [first, second, third] = segments as [string, string?, string?];
 
   if (segments.length === 1) {
     if (first === "activity")
@@ -115,8 +118,8 @@ export function matchRoute(
     if (second === "close") return { route: "close", id: first };
     if (second === "reopen") return { route: "reopen", id: first };
   }
-  if (segments.length === 3 && second === "attachments" && method === "GET")
-    return { route: "attachment", id: first };
+  if (segments.length === 3 && second === "attachments" && third && method === "GET")
+    return { route: "attachment", id: first, attachmentId: third };
   return undefined;
 }
 
@@ -281,15 +284,15 @@ async function handle(
       error: `${req.method} ${COMMENTS_ROUTE}${url.pathname} is not a comment endpoint`,
     });
   }
-  const { route, id } = matched;
+  const { id } = matched;
 
-  switch (route) {
+  switch (matched.route) {
     case "activity":
       return sendJson(res, 200, {
         pages: commentActivity(await listComments(dir)),
       });
     case "attachment": {
-      const response = await (await commentsClient(dir)).attachment(url.pathname);
+      const response = await (await commentsClient(dir)).attachment(id, matched.attachmentId);
       if (!response.ok)
         throw new LaunchHttpError(response.status, await response.text());
       res.statusCode = response.status;

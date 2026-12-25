@@ -59,7 +59,7 @@ export async function gavelRequest<T>(endpoint: GavelEndpoint, path: string, ini
   const context = async (): Promise<Array<[string, string]>> => [["Endpoint", new URL(path, await endpoint.url()).href], ["Method", init?.method ?? "GET"], ["Status", String(response.status)], ["Content type", response.headers.get("content-type") ?? "Missing"]];
   const fail = async (message: string, status: number, diagnostics?: ErrorDiagnostics): Promise<never> => {
     const error = new LaunchHttpError(status, message);
-    error.diagnostics = { ...diagnostics, message, context: [...(diagnostics?.context ?? []), ...await context()], details: [...(diagnostics?.details ?? []), { label: "Response", value: body }], stacktrace: diagnostics?.stacktrace ?? error.stack ?? message };
+    error.diagnostics = { ...diagnostics, message, context: [...(diagnostics?.context ?? []), ...await context()], details: [...(diagnostics?.details ?? []), { label: "Response", value: body }] };
     throw error;
   };
   if (!response.headers.get("content-type")?.includes("application/json"))
