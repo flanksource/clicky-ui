@@ -331,11 +331,12 @@ function assertLocators(input: unknown): void {
       );
     }
     const required = LOCATOR_FIELDS[kind as CommentLocator["kind"]];
-    const optional = OPTIONAL_LOCATOR_FIELDS[kind as CommentLocator["kind"]];
-    const unexpected = Object.keys(entry).find(
-      (key) =>
-        key !== "kind" && !required.includes(key) && !optional.includes(key),
-    );
+    const allowed = new Set([
+      "kind",
+      ...required,
+      ...OPTIONAL_LOCATOR_FIELDS[kind as CommentLocator["kind"]],
+    ]);
+    const unexpected = Object.keys(entry).find((key) => !allowed.has(key));
     if (unexpected) {
       throw badRequest(
         `comment element ${kind} locator has unexpected field ${JSON.stringify(unexpected)}`,
@@ -402,7 +403,8 @@ function assertExactKeys(
     throw badRequest(`${what} must be an object`);
   }
   const record = value as Record<string, unknown>;
-  const unexpected = Object.keys(record).find((key) => !keys.includes(key));
+  const allowed = new Set(keys);
+  const unexpected = Object.keys(record).find((key) => !allowed.has(key));
   if (unexpected !== undefined) {
     throw badRequest(`${what} has unexpected field ${JSON.stringify(unexpected)}`);
   }

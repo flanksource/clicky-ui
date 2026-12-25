@@ -102,7 +102,8 @@ export function assertOnlyFields(
   body: Record<string, unknown>,
   allowed: readonly string[],
 ): void {
-  const unexpected = Object.keys(body).find((key) => !allowed.includes(key));
+  const allowedFields = new Set(allowed);
+  const unexpected = Object.keys(body).find((key) => !allowedFields.has(key));
   if (unexpected) {
     throw badRequest(
       `request body has unexpected field ${JSON.stringify(unexpected)}`,

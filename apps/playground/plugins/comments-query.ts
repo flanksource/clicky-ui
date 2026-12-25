@@ -44,11 +44,12 @@ function selectThreads(
   list: StoredComment[],
   statuses: readonly string[],
 ): StoredComment[] {
+  const wanted = new Set(statuses);
   const kept = new Set(
     list
       .filter(
         (entry) =>
-          !entry.parentId && statuses.includes(entry.status ?? IMPLICIT_STATUS),
+          !entry.parentId && wanted.has(entry.status ?? IMPLICIT_STATUS),
       )
       .map((entry) => entry.id),
   );
