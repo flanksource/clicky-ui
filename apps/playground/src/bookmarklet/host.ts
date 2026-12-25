@@ -1,51 +1,33 @@
 import { startPageAgent, validateHostMessage } from "@flanksource/page-runtime/frame/agent";
 import type { AgentFrameMessage, AgentSelection } from "@flanksource/page-runtime/schema";
 import type { ContextMenuActionContext } from "@flanksource/clicky-ui/react-grab";
-import type { CommentScreenshotCapture } from "../../plugins/comments-model";
-import { SIDEBAR_PLUGIN_NAME, grabberPlugin, registerGrabberPlugin, sidebarButtonPlugin } from "../comments/react-grab-actions";
+import { grabberPlugin, registerGrabberPlugin, sidebarButtonPlugin, sidebarPluginName } from "../../../../packages/ui/src/comments/gavel/react-grab-actions";
 import { captureScreenshot, releaseScreenshotCapture, screenshotCaptureSupported } from "../comments/screenshot";
-import type { ScreenshotTarget } from "../comments/screenshot-viewport";
 import { bridgeMessage, envelope, externalTitle, panelMode, type HostMessage, type HostState } from "./model";
 import { hoverSize } from "./host-hover-resize";
 import { mountHost } from "./host-dom";
-import { withOverlaysHidden } from "./host-capture";
 import { commentPlugin } from "@flanksource/clicky-ui/react-grab/core";
 import { GAVEL_SVG, GAVEL_FILLED_SVG } from "./gavel-icon";
-import { gavelTodoActions, type GavelTodoOptions } from "./host-gavel";
 import { acquireGrab } from "./host-grab";
-import { closeTodoModal, openTodoModal } from "./host-todo-modal";
 import { sidebarWidth } from "./host-resize";
-import { bookmarkletFrame, type GavelPanelFrame } from "./origin";
-import { SITE_SETTINGS_KEY, withSiteSession } from "./site-settings";
+import { bookmarkletFrame } from "./origin";
+
+const PLUGIN_PREFIX = "playground";
 
 declare global {
   interface Window { __PLAYGROUND_GRABBER__?: { focus: () => void; close: () => void } }
 }
 
 /**
- * `playground` is any URL on the playground origin (the bookmarklet passes its
- * own script URL). The Chrome extension also passes its `relay` page, or, for
- * the gavel backend, its bundled `gavel` panel, an `onClose` callback so it
- * can forget the grabber once the user closes it, and a `capture` that takes
- * screenshots without the browser's share picker (the bookmarklet has none and
- * uses screen sharing).
+ * `playground` is any URL on the playground origin; the bookmarklet passes its own script URL.
  */
-type Capture = (target: Element | ScreenshotTarget) => Promise<CommentScreenshotCapture>;
-
-export type HostOptions = {
-  onClose?: () => void;
-  capture?: Capture;
-} & (
-  | { playground: string; relay?: string }
-  // Gavel todos always use the extension's own capture (never screen sharing) and upload (from the extension, not the page).
-  | { gavel: GavelPanelFrame; capture: Capture; upload: GavelTodoOptions["upload"] }
-);
+export type HostOptions = { playground: string };
 
 export function installBookmarklet(options: HostOptions) {
   if (window.__PLAYGROUND_GRABBER__) { window.__PLAYGROUND_GRABBER__.focus(); return; }
   if (!["http:", "https:", "file:"].includes(location.protocol)) throw new Error("The shared page agent requires an HTTP(S) or file document");
   const session = crypto.randomUUID();
-  const { src: frameSrc, origin } = bookmarkletFrame({ documentUrl: location.href, session, ...("gavel" in options ? { panel: options.gavel } : { playground: options.playground, ...(options.relay ? { relay: options.relay } : {}) }) });
+  const { src: frameSrc, origin } = bookmarkletFrame({ documentUrl: location.href, session, playground: options.playground });
   let ready = false;
   let closed = false;
   let screenshotRequested = false;
@@ -57,7 +39,6 @@ export function installBookmarklet(options: HostOptions) {
   let sidebarChanged = (_open: boolean) => {};
   const ui = mountHost({
     frameUrl: frameSrc,
-    focus: anchor => send({ type: "focus", anchor }),
     onWidth: width => send({ type: "sidebar-width", width }),
     onPresentation: mode => send({ type: "presentation", mode }),
     onPosition: position => send({ type: "fab-position", ...position }),
@@ -65,10 +46,6 @@ export function installBookmarklet(options: HostOptions) {
     onHoverSize: size => send({ type: "hover-size", ...size }),
   });
 
-  // A supplied capture runs with the grabber's own UI hidden; screen sharing (the bookmarklet's) shows the browser's picker instead.
-  const takeScreenshot = (target: Element | ScreenshotTarget) => options.capture
-    ? withOverlaysHidden({ overlays: [ui.root], work: () => options.capture!(target) })
-    : captureScreenshot(target);
   // The toolbar's Comment actions start the page agent's own selection, which arrives in receive() like a picked one.
   const commentFromToolbar = (context: ContextMenuActionContext, { screenshot }: { screenshot: boolean }) => {
     if (!context.enterPromptMode) throw new Error("React Grab offered no way to start a comment on the selected element");
@@ -84,7 +61,7 @@ export function installBookmarklet(options: HostOptions) {
     const screenshot = screenshotRequested;
     screenshotRequested = false;
     try {
-      const image = screenshot ? await takeScreenshot({ rect: { x: selection.rect.left, y: selection.rect.top, width: selection.rect.width, height: selection.rect.height }, isLive: () => !closed && version === revision && location.href === url }) : undefined;
+      const image = screenshot ? await captureScreenshot({ rect: { x: selection.rect.left, y: selection.rect.top, width: selection.rect.width, height: selection.rect.height }, isLive: () => !closed && version === revision && location.href === url }) : undefined;
       if (closed || version !== revision || location.href !== url) return;
       state = { url, title: externalTitle({ url, title: document.title }), selection: { anchor: selection.anchor, label: selection.label, element: { source: selection.element.source, componentName: selection.element.componentName, html: selection.element.html, locators: selection.element.locators, pageUrl: url, ...(image ? { screenshot: image } : {}) } } };
       send({ type: "state", state });
@@ -103,27 +80,27 @@ export function installBookmarklet(options: HostOptions) {
   let owned: ReturnType<typeof acquireGrab>;
   try { owned = acquireGrab(); } catch (cause) { ui.close(); throw cause; }
   let unregisterPlugin = () => {};
-  const releaseGrab = () => { owned.grab.unregisterPlugin(SIDEBAR_PLUGIN_NAME); unregisterPlugin(); closeTodoModal(); if (owned.created) owned.grab.dispose(); };
+  const releaseGrab = () => { owned.grab.unregisterPlugin(sidebarPluginName(PLUGIN_PREFIX)); unregisterPlugin(); if (owned.created) owned.grab.dispose(); };
   // The gavel icon on the toolbar opens and closes the sidebar like the FAB and the panel's minimize do; registering again refreshes its pressed state.
   const toggleSidebar = () => {
     if (ui.minimized()) ui.showRail();
     else { agent.receive({ type: "mode", mode: "off" }); ui.minimize(); }
   };
-  const registerSidebarButton = (open: boolean) => owned.grab.registerPlugin(sidebarButtonPlugin({ icon: open ? GAVEL_FILLED_SVG : GAVEL_SVG, open, toggle: toggleSidebar }));
+  const registerSidebarButton = (open: boolean) => owned.grab.registerPlugin(sidebarButtonPlugin({ idPrefix: PLUGIN_PREFIX, icon: open ? GAVEL_FILLED_SVG : GAVEL_SVG, open, toggle: toggleSidebar }));
   sidebarChanged = registerSidebarButton;
   const start = () => startPageAgent({ root: document.body, page: location.href, sourceContext: { mode: "external-document", url: location.href }, send: receive, error, picker: owned.grab });
   let agent: ReturnType<typeof startPageAgent>;
   try {
-    const gavel = "gavel" in options ? gavelTodoActions({ grab: owned.grab, server: options.gavel.server, todoRelay: options.gavel.todoRelay, capture: takeScreenshot, upload: options.upload, openModal: openTodoModal }) : undefined;
     unregisterPlugin = registerGrabberPlugin({
       grab: owned.grab,
       comment: commentPlugin,
       plugin: grabberPlugin({
+        idPrefix: PLUGIN_PREFIX,
         enabled: ({ element }) => !element.closest("[data-react-grab-ignore]"),
         onComment: commentFromToolbar,
-        captureSupported: options.capture ? () => true : screenshotCaptureSupported,
-        capture: takeScreenshot,
-        ...(gavel ? { gavel } : {}),
+        captureSupported: screenshotCaptureSupported,
+        capture: captureScreenshot,
+        notify: ({ message }) => ui.error(message),
       }),
     });
     registerSidebarButton(!ui.minimized());
@@ -160,14 +137,6 @@ export function installBookmarklet(options: HostOptions) {
           ui.draftSize(message["height"]); break;
         case "pick": screenshotRequested = message["screenshot"] === true; ui.frame.hidden = true; agent.receive({ type: "mode", mode: "comment" }); break;
         case "page": agent.receive({ type: "page" }); break;
-        case "settings": {
-          const agentSession = message["session"];
-          if (agentSession !== null && (typeof agentSession !== "string" || agentSession === "")) throw new Error("Invalid grabber agent session");
-          const stored = withSiteSession(localStorage.getItem(SITE_SETTINGS_KEY), agentSession);
-          if (stored === null) localStorage.removeItem(SITE_SETTINGS_KEY);
-          else localStorage.setItem(SITE_SETTINGS_KEY, stored);
-          break;
-        }
         case "pins": {
           const command = validateHostMessage(message);
           if (command.type !== "pins") throw new Error("Unexpected bookmarklet pins command");
@@ -184,7 +153,7 @@ export function installBookmarklet(options: HostOptions) {
     } catch (cause) { error(cause); }
   }
   window.addEventListener("message", onMessage);
-  const startup = setTimeout(() => { if (!ready) ui.error("gavel" in options ? "Gavel comments could not load. Check that the extension is enabled and this page permits extension frames." : "Playground comments could not load. Check that the playground is running and this page permits its scripts and frames."); }, 15000);
+  const startup = setTimeout(() => { if (!ready) ui.error("Playground comments could not load. Check that the playground is running and this page permits its scripts and frames."); }, 15000);
   const navigation = setInterval(() => {
     if (state.url === location.href) return;
     version++; agent.dispose();
@@ -193,7 +162,6 @@ export function installBookmarklet(options: HostOptions) {
   }, 250);
   function close() {
     closed = true; version++; clearTimeout(startup); clearInterval(navigation); window.removeEventListener("message", onMessage); releaseScreenshotCapture(); agent.dispose(); releaseGrab(); ui.close(); delete window.__PLAYGROUND_GRABBER__;
-    options.onClose?.();
   }
   window.__PLAYGROUND_GRABBER__ = { focus() { agent.receive({ type: "mode", mode: "off" }); ui.open(); ui.frame.focus(); }, close };
 }

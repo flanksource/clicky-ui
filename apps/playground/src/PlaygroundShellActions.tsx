@@ -64,6 +64,7 @@ function PlaygroundPageMoreActions(props: PlaygroundShellActionsProps) {
           disabledReason: props.filesystemActionsDisabledReason,
           onSelect: props.onPageAction,
           active: props.fileActions,
+          markdown: props.markdownPage,
         }),
         {
           label: props.pageMarkdownCopied ? "Copied page" : "Copy page",

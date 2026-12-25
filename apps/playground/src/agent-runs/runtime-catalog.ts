@@ -1,13 +1,13 @@
 import type { ChatModel } from "@flanksource/clicky-ui/chat";
 import type { RuntimeCatalogFamily } from "@flanksource/clicky-ui/ai";
-import { request } from "../comments/useComments";
+import { requestJson } from "../api";
+import { RUNTIME_PROFILES_MODELS_ROUTE, RUNTIME_PROFILES_RUNTIMES_ROUTE } from "../routes";
 
-const RUNTIME_PROFILES_ROUTE = "/__playground/runtime-profiles";
 
 export function fetchRuntimeCatalog(): Promise<RuntimeCatalogFamily[]> {
-  return request<RuntimeCatalogFamily[]>(`${RUNTIME_PROFILES_ROUTE}/runtimes`);
+  return requestJson<RuntimeCatalogFamily[]>(RUNTIME_PROFILES_RUNTIMES_ROUTE);
 }
 
 export function fetchModelCatalog(): Promise<ChatModel[]> {
-  return request<ChatModel[]>(`${RUNTIME_PROFILES_ROUTE}/models`);
+  return requestJson<ChatModel[]>(RUNTIME_PROFILES_MODELS_ROUTE);
 }

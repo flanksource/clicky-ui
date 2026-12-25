@@ -3,6 +3,7 @@ import {
   COMMENT_STATUSES,
   UNRESOLVED_STATUSES,
 } from "./comments-store";
+import { COMMENTS_ROUTE, EXTERNAL_PAGES_ROUTE } from "../src/routes";
 
 /**
  * Machine-readable descriptions of the comment endpoints, served from
@@ -50,7 +51,7 @@ export type CommentTool = {
   inputSchema: CommentToolInputSchema;
 };
 
-const BASE = "/__playground/comments";
+const BASE = COMMENTS_ROUTE;
 
 const STATUS_VALUES = [...COMMENT_STATUSES];
 
@@ -299,7 +300,7 @@ export const COMMENT_TOOLS: CommentTool[] = [
     description:
       "List bookmarklet comment sets. With url, return its remembered association and compatible sets for the same origin, path and URL fragment.",
     method: "GET",
-    path: "/__playground/external-pages",
+    path: EXTERNAL_PAGES_ROUTE,
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -319,7 +320,7 @@ export const COMMENT_TOOLS: CommentTool[] = [
     description:
       "Create a comment set for a URL, or associate a new query variant with mergeInto. Reuse an exact association when present; otherwise associate the first existing set with the same origin, path and fragment.",
     method: "POST",
-    path: "/__playground/external-pages",
+    path: EXTERNAL_PAGES_ROUTE,
     annotations: { idempotentHint: true },
     inputSchema: {
       type: "object",

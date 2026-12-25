@@ -1,8 +1,6 @@
 import type { MiddlewareApp, ErrorLogger } from "./middleware";
 import { readFileSync } from "node:fs";
-import type { IncomingMessage, ServerResponse } from "node:http";
 import { relative, sep } from "node:path";
-import type { Plugin } from "vite";
 
 import { isSvgEditableTag, validateSvgAttributes } from "../src/visual-edit/svg-schemas";
 import { editableOpenings, editableOpeningNodes, parseTsx } from "./editable-jsx";
@@ -23,7 +21,9 @@ import {
   type VisualEdited,
   type VisualRefused,
 } from "./visual-edit-source";
-import { VISUAL_EDITS_ROUTE, type VisualEdit, type VisualEditRequest, type VisualEditResponse } from "./visual-edits-contract";
+import type { VisualEdit, VisualEditRequest, VisualEditResponse } from "./visual-edits-contract";
+import { describeError, HttpError, readJsonBody, sendJson } from "./http";
+import { VISUAL_EDITS_ROUTE } from "../src/routes";
 
 /** Per file, the content hashes reached from earlier hashes through visual edits only. */
 export type { VisualEditLineage } from "./source-lineage";
@@ -35,7 +35,11 @@ export function createVisualEditLineage(): VisualEditLineage {
 }
 
 
-class InvalidRequest extends Error {}
+class InvalidRequest extends HttpError {
+  constructor(message: string) {
+    super(message, 400);
+  }
+}
 
 function parseRequest(raw: unknown): VisualEditRequest {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new InvalidRequest("request body must be a JSON object");
@@ -123,8 +127,7 @@ export function applyVisualEdit(options: ApplyVisualEditOptions): VisualEditResu
   try {
     return apply(options);
   } catch (error) {
-    if (error instanceof InvalidRequest) return { statusCode: 400, body: { status: "invalid", error: error.message } };
-    if (error instanceof PageStoreError) return { statusCode: error.statusCode, body: { status: "invalid", error: error.message } };
+    if (error instanceof HttpError) return { statusCode: error.status, body: { status: "invalid", error: error.message } };
     throw error;
   }
 }
@@ -204,7 +207,7 @@ function apply({ pagesDir, workspaceRoot, lineage, request }: ApplyVisualEditOpt
     hash = written.find(item => item.file === outcome.file)!.hash;
   } catch (error) {
     for (const item of written.reverse()) writePagesFile(pagesDir, item.file, contents.get(item.file)!, item.hash);
-    if (error instanceof PageStoreError && error.statusCode === 409) {
+    if (error instanceof PageStoreError && error.status === 409) {
       return { statusCode: 409, body: { status: "stale", error: error.message, file: outcome.file } };
     }
     throw error;
@@ -244,37 +247,9 @@ function refused(
   return refusal(file, line, column, reason, REFUSAL_ADVICE[reason](subject), outcome.attribute);
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  const raw = Buffer.concat(chunks).toString("utf8");
-  if (raw === "") throw new InvalidRequest(`${req.method} ${VISUAL_EDITS_ROUTE} expects a JSON body`);
-  try {
-    return JSON.parse(raw);
-  } catch (error) {
-    throw new InvalidRequest(`request body is not valid JSON (${(error as Error).message})`);
-  }
-}
-
-function sendJson(res: ServerResponse, status: number, payload: VisualEditResponse): void {
-  res.statusCode = status;
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
-  res.end(JSON.stringify(payload));
-}
-
-/** `POST /__playground/visual-edits`: the Design-mode write path. Dev-server only. */
-export function playgroundVisualEdits(options: { pagesDir: string; workspaceRoot: string }): Plugin {
-  return {
-    name: "playground-visual-edits",
-    apply: "serve",
-    configureServer(server) {
-      registerVisualEditsMiddleware({ ...options, middlewares: server.middlewares, logger: server.config.logger, changed: (file) => server.watcher.emit("change", file) });
-    },
-  };
-}
 
 
+/** `POST /__playground/visual-edits`: the Design-mode write path. */
 export function registerVisualEditsMiddleware({ middlewares, logger, changed, ...options }: { middlewares: MiddlewareApp; logger: ErrorLogger; pagesDir: string; workspaceRoot: string; changed: (file: string) => void }): void {
   const lineage = sharedLineage;
   middlewares.use(VISUAL_EDITS_ROUTE, (req, res, next) => {
@@ -284,15 +259,14 @@ export function registerVisualEditsMiddleware({ middlewares, logger, changed, ..
           res.setHeader("Allow", "POST");
           return sendJson(res, 405, { status: "invalid", error: `${req.method} is not supported; use POST` });
         }
-        const result = applyVisualEdit({ ...options, lineage, request: await readBody(req) });
+        const result = applyVisualEdit({ ...options, lineage, request: await readJsonBody(req) });
         if (result.written) changed(result.written);
         sendJson(res, result.statusCode, result.body);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (error instanceof InvalidRequest) return sendJson(res, 400, { status: "invalid", error: message });
-        logger.error(`[playground-visual-edits] ${req.method} failed: ${message}`);
+        if (error instanceof HttpError) return sendJson(res, error.status, { status: "invalid", error: error.message });
+        logger.error(`[playground-visual-edits] ${req.method} failed: ${describeError(error)}`);
         if (res.headersSent) return next(error);
-        sendJson(res, 500, { status: "invalid", error: message });
+        sendJson(res, 500, { status: "invalid", error: "the visual edit failed unexpectedly; the playground server log has the cause" });
       }
     })();
   });

@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { BackendConnection } from "../plugins/connections-server";
-import { request } from "./comments/useComments";
+import { requestJson } from "./api";
+import { queryClient, useQueryError } from "./query-client";
+import { CONNECTIONS_ROUTE } from "./routes";
 
 function validConnections(result: { connections: BackendConnection[] }): BackendConnection[] {
   const valid = Array.isArray(result.connections) && result.connections.length === 2 && ["Gavel", "Captain"].every(name => result.connections.some(connection =>
@@ -10,39 +13,16 @@ function validConnections(result: { connections: BackendConnection[] }): Backend
   return result.connections;
 }
 
+const connectionsQuery = {
+  queryKey: ["connections"] as const,
+  queryFn: async ({ signal }: { signal: AbortSignal }) =>
+    validConnections(await requestJson<{ connections: BackendConnection[] }>(CONNECTIONS_ROUTE, { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })),
+  refetchInterval: 10_000,
+};
+
 export function useBackendConnections() {
-  const [connections, setConnections] = useState<BackendConnection[] | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const refreshRef = useRef<() => void>(() => {});
-  const retry = useCallback(() => refreshRef.current(), []);
-  useEffect(() => {
-    const controller = new AbortController();
-    let pending = false;
-    const refresh = async () => {
-      if (pending || controller.signal.aborted) return;
-      pending = true;
-      setRefreshing(true);
-      try {
-        const result = validConnections(await request<{ connections: BackendConnection[] }>("/__playground/connections", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) }));
-        if (!controller.signal.aborted) {
-          setConnections(result);
-          setError(null);
-        }
-      } catch (cause) {
-        if (!controller.signal.aborted) setError(cause);
-      } finally {
-        pending = false;
-        if (!controller.signal.aborted) setRefreshing(false);
-      }
-    };
-    refreshRef.current = () => void refresh();
-    const visibleRefresh = () => { if (document.visibilityState !== "hidden") void refresh(); };
-    visibleRefresh();
-    const timer = window.setInterval(visibleRefresh, 10000);
-    window.addEventListener("focus", visibleRefresh);
-    document.addEventListener("visibilitychange", visibleRefresh);
-    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("focus", visibleRefresh); document.removeEventListener("visibilitychange", visibleRefresh); };
-  }, []);
-  return { connections, error, refreshing, retry };
+  const query = useQuery(connectionsQuery, queryClient);
+  const error = useQueryError(query, "connections");
+  const retry = useCallback(() => void queryClient.invalidateQueries({ queryKey: connectionsQuery.queryKey }), []);
+  return { connections: query.data ?? null, error, refreshing: query.isFetching, retry };
 }

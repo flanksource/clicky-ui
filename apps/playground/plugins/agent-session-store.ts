@@ -1,11 +1,6 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
 import { join } from "node:path";
+import { readJsonStore, writeJsonStore } from "./files";
+import { isRecord } from "./http";
 
 export const AGENT_SESSIONS_FILENAME = "agent-sessions.json";
 
@@ -99,32 +94,16 @@ export function agentSessionsPath(dir: string): string {
 }
 
 export function readAgentSessions(dir: string): AgentSessionsFile {
-  const file = agentSessionsPath(dir);
-  if (!existsSync(file)) {
-    return { settings: { ...DEFAULT_AGENT_SESSION_SETTINGS }, sessions: [] };
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(file, "utf8"));
-  } catch (error) {
-    throw new Error(
-      `${file} is not valid JSON — fix or delete it (${(error as Error).message})`,
-    );
-  }
-  return assertAgentSessionsFile(parsed, file);
+  return readJsonStore(agentSessionsPath(dir), {
+    empty: () => ({ settings: { ...DEFAULT_AGENT_SESSION_SETTINGS }, sessions: [] }),
+    parse: assertAgentSessionsFile,
+  });
 }
 
 export function writeAgentSessions(dir: string, data: AgentSessionsFile): void {
-  mkdirSync(dir, { recursive: true });
-  const file = agentSessionsPath(dir);
-  const tmp = `${file}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, "utf8");
-  renameSync(tmp, file);
+  writeJsonStore(agentSessionsPath(dir), data);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function isRuntime(value: unknown): value is AgentSessionRuntime {
   return (

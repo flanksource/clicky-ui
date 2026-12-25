@@ -3,8 +3,9 @@ import { isDeepStrictEqual } from "node:util";
 import type { GavelEndpoint } from "./gavel-launch-server";
 import { vocabularyReferences } from "../../../packages/ui/src/comments/comment-vocabulary";
 import { commentVocabularyItems } from "./vocabulary-registry";
-import { LaunchHttpError } from "./launch-client";
-import type { CommentAgent, CommentAgentSettings, DeliverBatchRequest, DeliverTarget, GavelAgentSession, SaveCommentAgentRequest, SettingsRef } from "../src/comments/gavel-delivery";
+import { validated } from "./http";
+import { gavelFetch, gavelRequest, LaunchHttpError } from "./launch-client";
+import type { CommentAgent, CommentAgentSettings, DeliverBatchRequest, DeliverTarget, GavelAgentSession, SaveCommentAgentRequest, SettingsRef } from "../../../packages/ui/src/comments-gavel-model";
 import type {
   CommentsFile,
   StoredAuthor,
@@ -76,18 +77,7 @@ export function projectScope(name: string): string {
 
 /** The registered gavel project whose directory most specifically holds `workspace`. */
 export async function gavelProject(endpoint: GavelEndpoint, workspace: string): Promise<string> {
-  const base = await endpoint.url();
-  const url = new URL("/api/projects", base);
-  let response: Response;
-  try {
-    response = await fetch(url);
-  } catch (cause) {
-    throw new LaunchHttpError(502, `Cannot reach Gavel projects at ${url.href}: ${String(cause)}`);
-  }
-  if (!response.ok) {
-    throw new LaunchHttpError(502, `Gavel projects at ${url.href} returned HTTP ${response.status}: ${await response.text()}`);
-  }
-  const projects = (await response.json()) as { name: string; dir?: string }[];
+  const projects = await gavelRequest<{ name: string; dir?: string }[]>(endpoint, "/api/projects");
   const root = resolve(workspace);
   const holding = projects
     .filter((p): p is { name: string; dir: string } => !!p.dir)
@@ -97,7 +87,7 @@ export async function gavelProject(endpoint: GavelEndpoint, workspace: string): 
   if (!holding[0]) {
     throw new LaunchHttpError(
       422,
-      `No gavel project at ${url.origin} holds the playground workspace ${root}; register it as a gavel project to keep comments`,
+      `No gavel project at ${new URL(await endpoint.url()).origin} holds the playground workspace ${root}; register it as a gavel project to keep comments`,
     );
   }
   return holding[0].name;
@@ -129,69 +119,35 @@ export class CommentsClient {
       ...(selector === undefined ? {} : { selector }),
     };
   }
-  async request<T>(
+  request<T>(
     path: string,
     init?: RequestInit,
     author = localUser,
   ): Promise<T> {
-    let base: string;
+    return gavelRequest<T>(this.endpoint, `/api/v1/comments${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        "X-Gavel-Comment-Scope": this.scope,
+        "X-Gavel-Comment-Actor": Buffer.from(
+          JSON.stringify(commentActor(author)),
+        ).toString("base64url"),
+        ...init?.headers,
+      },
+    });
+  }
+  /** The thread whose root is `id`, or undefined when no thread has that id. */
+  async thread(id: string): Promise<NativeComment | undefined> {
     try {
-      base = await this.endpoint.url();
+      return await this.request<NativeComment>(`/${encodeURIComponent(id)}`);
     } catch (cause) {
-      throw new LaunchHttpError(
-        502,
-        `Cannot start Gavel comments: ${String(cause)}`,
-      );
+      if (cause instanceof LaunchHttpError && cause.status === 404) return undefined;
+      throw cause;
     }
-    const url = new URL(`/api/v1/comments${path}`, base);
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        ...init,
-        headers: {
-          "Content-Type": "application/json",
-          "X-Gavel-Comment-Scope": this.scope,
-          "X-Gavel-Comment-Actor": Buffer.from(
-            JSON.stringify(commentActor(author)),
-          ).toString("base64url"),
-          ...init?.headers,
-        },
-      });
-    } catch (cause) {
-      throw new LaunchHttpError(
-        502,
-        `Cannot reach Gavel comments at ${base}: ${String(cause)}`,
-      );
-    }
-    const parse = (text: string): unknown => {
-      try {
-        return JSON.parse(text);
-      } catch {
-        throw new LaunchHttpError(
-          502,
-          `Gavel comments returned non-JSON (HTTP ${response.status}): ${text}`,
-        );
-      }
-    };
-    if (!response.ok) {
-      const body = parse(await response.text());
-      const error = new LaunchHttpError(
-        response.status,
-        typeof body === "object" && body && "error" in body
-          ? String(body.error)
-          : `Gavel comments returned HTTP ${response.status}`,
-      );
-      error.diagnostics = {
-        message: error.message,
-        context: [
-          ["Endpoint", url.href],
-          ["Status", String(response.status)],
-        ],
-        details: [{ label: "Response", value: JSON.stringify(body, null, 2) }],
-      };
-      throw error;
-    }
-    return parse(await response.text()) as T;
+  }
+  /** Gavel serves a comment's attachment under the thread's scope. */
+  attachment(commentId: string, attachmentId: string): Promise<Response> {
+    return gavelFetch(this.endpoint, `/api/v1/comments/${encodeURIComponent(commentId)}/attachments/${encodeURIComponent(attachmentId)}`, { headers: { "X-Gavel-Comment-Scope": this.scope } });
   }
   async *threads(page?: string): AsyncGenerator<NativeComment> {
     for (let offset = 0; ; offset += 200) {
@@ -235,7 +191,7 @@ export class CommentsClient {
   async add(
     page: string,
     comment: StoredComment,
-    selector?: CodeRangeSelector,
+    { selector, requestId = comment.id }: { selector?: CodeRangeSelector; requestId?: string } = {},
   ): Promise<StoredComment> {
     const screenshot = comment.element?.screenshot;
     const dataUrl =
@@ -254,13 +210,14 @@ export class CommentsClient {
           target: this.target(page, selector),
           bodyMarkdown: bodyFor(comment),
           workflowId: "human-review",
-          requestId: comment.id,
+          requestId,
           content: contentFor(page, comment),
         }),
       },
       comment.author ?? localUser,
     );
-    if (dataUrl) {
+    // A replayed create answers the stored root, which already has its capture.
+    if (dataUrl && !c.attachments?.some((entry) => entry.name === "screenshot.png")) {
       try {
         c = await this.request(
           `/${c.id}/attachments?${new URLSearchParams({ name: "screenshot.png", expectedVersion: String(c.version) })}`,
@@ -422,17 +379,22 @@ export class CommentsClient {
     });
   }
 }
+/** Gavel looks threads up by their root id only, so a reply's id is found by scanning the scope. */
+async function threadHoldingReply(client: CommentsClient, id: string) {
+  for await (const thread of client.threads())
+    if (thread.messages?.some((message) => message.id === id)) return thread;
+  return undefined;
+}
 async function findComment(client: CommentsClient, id: string) {
-  for await (const thread of client.threads()) {
-    const message = thread.messages?.find((item) => item.id === id);
-    if (thread.id !== id && !message) continue;
-    const page = thread.content?.playground?.page;
-    if (!page) throw new Error(`Comment ${thread.id} is missing its page`);
-    const comment = project(thread).find((item) => item.id === id);
-    if (!comment) throw new Error(`Comment ${id} could not be projected`);
-    return { page, comment, content: message ? message.content : thread.content };
-  }
-  throw new LaunchHttpError(404, `comment "${id}" not found`);
+  const thread = await client.thread(id) ?? await threadHoldingReply(client, id);
+  if (!thread) throw new LaunchHttpError(404, `comment "${id}" not found`);
+  const page = thread.content?.playground?.page;
+  if (!page) throw new Error(`Comment ${thread.id} is missing its page`);
+  const rows = project(thread);
+  const comment = rows.find((item) => item.id === id);
+  if (!comment) throw new Error(`Comment ${id} could not be projected`);
+  const message = thread.messages?.find((item) => item.id === id);
+  return { page, comment, content: message ? message.content : thread.content, thread: rows };
 }
 export async function readAll(dir: string) {
   return (await commentsClient(dir)).all();
@@ -466,10 +428,10 @@ export async function addReply(
   const root = comment.rootId ?? comment.id;
   reply = {
     ...reply,
-    vocabularyRefs: vocabularyReferences(
+    vocabularyRefs: validated(() => vocabularyReferences(
       reply.body,
       commentVocabularyItems(dir),
-    ),
+    )),
   };
   const c = await client.request<NativeComment>(
     `/${root}/reply`,
@@ -499,7 +461,8 @@ export async function patchComment(
   const { page, comment, content } = await findComment(client, id);
   const updated = { ...comment, ...patch } as StoredComment;
   if (patch.body !== undefined) {
-    const refs = vocabularyReferences(patch.body, commentVocabularyItems(dir));
+    const body = patch.body;
+    const refs = validated(() => vocabularyReferences(body, commentVocabularyItems(dir)));
     if (refs.length) updated.vocabularyRefs = refs;
     else delete updated.vocabularyRefs;
   }
@@ -576,8 +539,7 @@ export async function patchComment(
 }
 export async function removeComment(dir: string, id: string): Promise<number> {
   const client = await commentsClient(dir);
-  const { page, comment } = await findComment(client, id);
-  const list = await readPage(dir, page);
+  const { comment, thread } = await findComment(client, id);
   await client.batch([
     {
       id: comment.rootId ?? id,
@@ -586,7 +548,5 @@ export async function removeComment(dir: string, id: string): Promise<number> {
       ...(comment.parentId ? { messageId: id } : {}),
     },
   ]);
-  return comment.parentId
-    ? 1
-    : list.filter((c) => c.id === id || c.parentId === id).length;
+  return comment.parentId ? 1 : thread.length;
 }

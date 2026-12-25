@@ -5,9 +5,7 @@ import type {
 import type { LinterResult } from "../../../packages/ui/src/data/lint/types";
 import type { GavelEndpoint } from "./gavel-launch-server";
 import { normalizeErrorDiagnostics, type ErrorDiagnostics } from "../../../packages/ui/src/data/diagnostics/error-diagnostics";
-
-const describe = (cause: unknown) =>
-  cause instanceof Error ? cause.message : String(cause);
+import { describeError, HttpError } from "./http";
 
 export type LaunchSnapshot = {
   metadata: {
@@ -21,14 +19,62 @@ export type LaunchSnapshot = {
   error?: string;
 };
 
-export class LaunchHttpError extends Error {
+/** A Gavel request that failed, keeping Gavel's status; a Gavel crash (500) is an upstream failure, so it answers 502. */
+export class LaunchHttpError extends HttpError {
   diagnostics?: ErrorDiagnostics;
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
+  constructor(status: number, message: string) {
+    super(message, status);
   }
+  override get responseStatus(): number {
+    return this.status === 500 ? 502 : this.status;
+  }
+  override get diagnosticFields() {
+    if (!this.diagnostics) return {};
+    const { context, details, stacktrace, trace, time } = this.diagnostics;
+    return { context: Object.fromEntries(context), ...(details ? { details } : {}), ...(stacktrace ? { stacktrace } : {}), ...(trace ? { trace } : {}), ...(time ? { time } : {}) };
+  }
+}
+
+/** Gavel's raw answer; only a Gavel that cannot be reached is an error here. */
+export async function gavelFetch(endpoint: GavelEndpoint, path: string, init?: RequestInit): Promise<Response> {
+  let baseURL: string;
+  try {
+    baseURL = await endpoint.url();
+  } catch (cause) {
+    throw new LaunchHttpError(502, describeError(cause));
+  }
+  const url = new URL(path, baseURL);
+  if (url.origin !== new URL(baseURL).origin) throw new HttpError(`${JSON.stringify(path)} is not a path on Gavel at ${baseURL}`, 400);
+  try {
+    return await fetch(url, init);
+  } catch (cause) {
+    throw new LaunchHttpError(502, `Cannot reach Gavel at ${baseURL}: ${describeError(cause)}`);
+  }
+}
+
+/** The one JSON request to Gavel: a non-2xx or non-JSON answer throws a `LaunchHttpError` carrying what Gavel said. */
+export async function gavelRequest<T>(endpoint: GavelEndpoint, path: string, init?: RequestInit): Promise<T> {
+  const response = await gavelFetch(endpoint, path, init);
+  const body = await response.text();
+  const context = async (): Promise<Array<[string, string]>> => [["Endpoint", new URL(path, await endpoint.url()).href], ["Method", init?.method ?? "GET"], ["Status", String(response.status)], ["Content type", response.headers.get("content-type") ?? "Missing"]];
+  const fail = async (message: string, status: number, diagnostics?: ErrorDiagnostics): Promise<never> => {
+    const error = new LaunchHttpError(status, message);
+    error.diagnostics = { ...diagnostics, message, context: [...(diagnostics?.context ?? []), ...await context()], details: [...(diagnostics?.details ?? []), { label: "Response", value: body }] };
+    throw error;
+  };
+  if (!response.headers.get("content-type")?.includes("application/json"))
+    return fail(`Gavel returned a non-JSON response (HTTP ${response.status}) from ${path}`, 502);
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    return fail(`Gavel returned invalid JSON (HTTP ${response.status}) from ${path}`, 502);
+  }
+  if (!response.ok) {
+    const diagnostics = normalizeErrorDiagnostics(value, `Gavel returned ${response.status}`);
+    return fail(diagnostics?.message ?? `Gavel returned ${response.status}`, response.status, diagnostics ?? undefined);
+  }
+  return value as T;
 }
 
 export class LaunchClient {
@@ -36,40 +82,8 @@ export class LaunchClient {
     readonly endpoint: GavelEndpoint,
     readonly workspace: string,
   ) {}
-  private async json<T>(path: string, init?: RequestInit): Promise<T> {
-    let baseURL: string;
-    try {
-      baseURL = await this.endpoint.url();
-    } catch (cause) {
-      throw new LaunchHttpError(502, describe(cause));
-    }
-    let response: Response;
-    try {
-      response = await fetch(new URL(path, baseURL), init);
-    } catch (cause) {
-      throw new LaunchHttpError(
-        502,
-        `Cannot reach Gavel at ${baseURL}: ${describe(cause)}`,
-      );
-    }
-    const context: Array<[string, string]> = [["Endpoint", new URL(path, baseURL).href], ["Method", init?.method ?? "GET"], ["Status", String(response.status)], ["Content type", response.headers.get("content-type") ?? "Missing"]];
-    const fail = (body: string, message: string, status: number, diagnostics?: ErrorDiagnostics): never => {
-      const error = new LaunchHttpError(status, message);
-      error.diagnostics = { ...diagnostics, message, context: [...(diagnostics?.context ?? []), ...context], details: [...(diagnostics?.details ?? []), { label: "Response", value: body }], stacktrace: diagnostics?.stacktrace ?? error.stack ?? message };
-      throw error;
-    };
-    const parse = (body: string): unknown => {
-      if (!response.headers.get("content-type")?.includes("application/json"))
-        fail(body, `Gavel returned a non-JSON response (HTTP ${response.status}) from ${path}`, 502);
-      try { return JSON.parse(body); }
-      catch { return fail(body, `Gavel returned invalid JSON (HTTP ${response.status}) from ${path}`, 502); }
-    };
-    if (!response.ok) {
-      const body = await response.text();
-      const diagnostics = normalizeErrorDiagnostics(parse(body), `Gavel returned ${response.status}`);
-      fail(body, diagnostics?.message ?? `Gavel returned ${response.status}`, response.status, diagnostics ?? undefined);
-    }
-    return parse(await response.text()) as T;
+  private json<T>(path: string, init?: RequestInit): Promise<T> {
+    return gavelRequest<T>(this.endpoint, path, init);
   }
   prepare(workspace = this.workspace): Promise<{ preparationId: string; directory: string }> {
     return this.json("/api/launch/prepare", {

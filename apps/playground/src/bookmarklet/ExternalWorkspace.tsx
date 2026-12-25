@@ -142,9 +142,9 @@ export function ExternalWorkspace({
           <h1 className="text-lg font-semibold">
             {page?.title ?? "External page"}
           </h1>
-          {(error || catalog.error || feedback.copyError) && (
+          {((!review && error) || catalog.error || feedback.copyError) && (
             <p role="alert" className="text-destructive">
-              {error || catalog.error || feedback.copyError}
+              {(!review && error) || catalog.error || feedback.copyError}
             </p>
           )}
           {!page &&
@@ -202,7 +202,8 @@ export function ExternalWorkspace({
           className="max-h-[40dvh] min-h-0 shrink-0 overflow-y-auto border-t border-border p-3 lg:max-h-none lg:w-[420px] lg:border-l lg:border-t-0"
           aria-label="External page feedback"
         >
-          {review && (commentsLoading || error) ? <p role="status">{error ?? "Loading resolved feedback…"}</p> : review ? (
+          {review && error && <p role="alert" className="pb-3 text-sm text-destructive">{error}</p>}
+          {review && commentsLoading && comments.length === 0 ? <p role="status">Loading resolved feedback…</p> : review ? (
             <PlaygroundCommentReview
               allComments={comments}
               selectedId={selected?.id}

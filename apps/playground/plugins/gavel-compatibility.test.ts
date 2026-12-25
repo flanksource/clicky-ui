@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { checkGavelCompatibility, GavelCompatibilityError } from "./gavel-compatibility";
 import { LaunchClient } from "./launch-client";
 import { fixedGavel } from "./gavel-launch-server";
-import { errorEnvelope } from "./prompt-runs-errors";
+import { errorEnvelope } from "./http";
 
 afterEach(() => vi.unstubAllGlobals());
 const OPERATIONS = { "/api/launch/prepare": { post: {} }, "/api/launch/prompts": { get: {} }, "/api/launch/lint": { post: {} }, "/api/runs/{executionId}": { get: {} } };

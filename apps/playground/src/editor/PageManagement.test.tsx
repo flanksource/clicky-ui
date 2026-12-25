@@ -176,6 +176,33 @@ describe("page management", () => {
     );
   });
 
+  it("blocks moving and renaming a markdown page and says why", () => {
+    const blocked = { disabled: true, title: "Markdown pages cannot be moved or renamed here yet; rename the file on disk" };
+    expect(pageActionItems({ disabled: false, onSelect: vi.fn(), active: true, markdown: true })
+      .filter(({ label }) => ["Rename", "Move", "Delete"].includes(String(label)))
+      .map(({ label, disabled, title }) => ({ label, disabled, ...(title ? { title } : {}) }))).toEqual(
+      [{ label: "Rename", ...blocked }, { label: "Move", ...blocked }, { label: "Delete", disabled: false }],
+    );
+  });
+
+  it("names a markdown page's own file when asking to delete it", () => {
+    render(
+      <PageManagementDialogs
+        action="delete"
+        active={{ ...active, kind: "markdown", slug: "designs/notes", file: "designs/notes.md", loadSource: vi.fn() } as PageEntry}
+        folders={["designs"]}
+        commentCount={0}
+        onClose={vi.fn()}
+        onFolderCreated={vi.fn()}
+        onFolderDeleted={vi.fn()}
+        onNavigate={vi.fn()}
+        fallbackAfterDelete={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("src/pages/designs/notes.md")).toBeTruthy();
+  });
+
   it("starts page creation in the folder selected from the context menu", () => {
     render(
       <PageManagementDialogs

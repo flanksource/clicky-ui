@@ -1,4 +1,5 @@
-import { EXTERNAL_PAGES_ROUTE } from "./model";
+
+import { EXTERNAL_PAGES_ROUTE } from "../routes";
 
 export function ExternalPreview({
   page,

@@ -1,26 +1,23 @@
 import { useEffect, useState } from "react";
 import { useCommentRailWidth } from "@flanksource/clicky-ui/comments";
 import { sidebarWidth } from "./host-resize";
-import { bookmarkletPeerOrigin, matchesBookmarkletParent } from "./origin";
+import { matchesBookmarkletParent } from "./origin";
 import { parseAnchors, parseFabPosition, parseHostState, parsePresentation, validateParentOrigin } from "./bridge-parse";
 import { hoverSize, type HoverSize } from "./host-hover-resize";
 import { bridgeMessage, envelope, panelMode, type AnchorState, type HostState, type PanelMessage, type PanelMode, type Presentation } from "./model";
 
 /**
- * How a panel reaches its host. `parentOrigin` names the document whose state
- * is accepted; `relayOrigin` is set when the Chrome extension frames the
- * playground panel through its relay page, which then is the window the panel
- * talks to.
+ * How the panel reaches its host: `parentOrigin` names the document whose state is accepted.
  */
-export type HostConnection = { parentOrigin: string | null; session: string | null; relayOrigin: string | null };
+type HostConnection = { parentOrigin: string | null; session: string | null };
 
-/** The playground panel's connection, from the bookmarklet's or relay's frame URL. */
-export function playgroundConnection(search: string): HostConnection {
+/** The panel's connection, from the bookmarklet's frame URL. */
+function playgroundConnection(search: string): HostConnection {
   const params = new URLSearchParams(search);
-  return { parentOrigin: params.get("parentOrigin"), session: params.get("session"), relayOrigin: params.get("relayOrigin") };
+  return { parentOrigin: params.get("parentOrigin"), session: params.get("session") };
 }
 
-let connection = playgroundConnection(location.search);
+const connection = playgroundConnection(location.search);
 
 const MODE_KEY = "playground.bookmarklet.mode";
 const HOVER_KEY = "playground.bookmarklet.hover";
@@ -40,19 +37,13 @@ export function requestPanelMode(mode: PanelMode) {
   sendToHost({ type: "presentation-request", mode });
 }
 
-/** Panels with another frame URL contract (the extension's gavel panel) attach before they render. */
-export function connectHostBridge(next: HostConnection) {
-  connection = next;
-}
-
 export function sendToHost(message: PanelMessage) {
-  const { parentOrigin, session, relayOrigin } = connection;
+  const { parentOrigin, session } = connection;
   if (!parentOrigin || !session || window.parent === window)
     throw new Error("Bookmarklet bridge is not attached to a parent document");
-  const peer = bookmarkletPeerOrigin({ parentOrigin, relayOrigin });
   // File documents have opaque origins and require a wildcard target. Incoming
   // messages are still restricted to the parent window and this session.
-  window.parent.postMessage(envelope(session, message), peer === "null" ? "*" : peer);
+  window.parent.postMessage(envelope(session, message), parentOrigin === "null" ? "*" : parentOrigin);
 }
 
 export function useHostBridge() {
@@ -63,21 +54,19 @@ export function useHostBridge() {
   const [error, setError] = useState("");
   const [presentation, setPresentation] = useState<Presentation>("compact");
   useEffect(() => {
-    const { parentOrigin, session, relayOrigin } = connection;
+    const { parentOrigin, session } = connection;
     if (!parentOrigin || !session || window.parent === window) {
       setError("Open the grabber by activating its bookmarklet on a page.");
       return;
     }
-    let peer: string;
     try {
       validateParentOrigin(parentOrigin);
-      peer = bookmarkletPeerOrigin({ parentOrigin, relayOrigin });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
       return;
     }
     const receive = (event: MessageEvent) => {
-      if (!matchesBookmarkletParent({ expected: peer, received: event.origin }) || event.source !== window.parent)
+      if (!matchesBookmarkletParent({ expected: parentOrigin, received: event.origin }) || event.source !== window.parent)
         return;
       const message = bridgeMessage(event.data, session);
       if (!message) return;

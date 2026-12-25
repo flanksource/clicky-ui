@@ -184,7 +184,7 @@ export function writeCatalog(options: { root: string; result: Census; check: boo
   return current;
 }
 
-export function loadConfiguration(root: string): CensusOptions {
+export function loadConfiguration(root: string): Required<CensusOptions> {
   const env = loadEnv("development", root, "PLAYGROUND_");
   const list = (key: string): string[] => (env[key] ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
   const aliases = Object.fromEntries(list("PLAYGROUND_EXTERNAL_ALIASES").map((entry) => {

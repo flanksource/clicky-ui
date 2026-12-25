@@ -1,8 +1,7 @@
 import type { CommentElementCaptureContext } from "../../plugins/comments-model";
 import type { AgentPin } from "@flanksource/page-runtime/schema";
 
-export const EXTERNAL_PAGES_ROUTE = "/__playground/external-pages";
-export const BOOKMARKLET_ROUTE = "/__playground/bookmarklet.js";
+export { BOOKMARKLET_ROUTE } from "../routes";
 export const BRIDGE = "playground-bookmarklet-v1";
 
 export type ExternalPage = {
@@ -79,8 +78,6 @@ export type PanelMessage =
   | { type: "close" }
   | { type: "pick"; screenshot?: boolean }
   | { type: "page" }
-  /** The panel changed this site's agent session; the host persists it in the page's grabber settings. `null` clears it. */
-  | { type: "settings"; session: string | null }
   | {
       type: "scroll";
       anchor: string;

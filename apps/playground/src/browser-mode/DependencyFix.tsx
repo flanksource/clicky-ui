@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ActionError, Button, CodeDiff, Field, InputField, Modal, Properties, Select } from "@flanksource/clicky-ui";
-import { chooseVersion, resolvePage, resolveSpecifier } from "@flanksource/page-runtime/sw";
+import { chooseVersion, resolvePage, resolveSpecifier } from "@flanksource/page-runtime/project";
 import type { DependencyPolicy, RuntimeProfile } from "@flanksource/page-runtime/schema";
 import type { StoredLink } from "@flanksource/page-runtime/host/link";
 import { readPagesFile, writePagesFile } from "../editor/page-api";

@@ -3,6 +3,8 @@ import type { StaticIconComponent } from "@flanksource/clicky-ui";
 import type { ExtractedGuidance } from "../plugins/markdown-model";
 import { repositoryPage, repositoryFolderPage } from "./documents/catalog";
 import type { VocabularyCatalog, VocabularySnapshot } from "./vocabularies/types";
+import { vocabulariesQuery } from "./vocabularies/query";
+import { queryClient } from "./query-client";
 
 /** Optional per-page presentation metadata layered over filename-derived defaults. */
 export type PageMeta = {
@@ -138,7 +140,7 @@ export function buildRegistry(
     const clash = seen.get(entry.slug);
     if (clash) {
       throw new Error(
-        `src/pages has two pages for slug "${entry.slug}" (${pageFileOf(clash)} and ${pageFileOf(entry)}); rename or delete one`,
+        `src/pages has two pages for slug "${entry.slug}" (${pageFile(clash)} and ${pageFile(entry)}); rename or delete one`,
       );
     }
     seen.set(entry.slug, entry);
@@ -146,7 +148,8 @@ export function buildRegistry(
   return entries.sort(compareEntries);
 }
 
-function pageFileOf(entry: PageEntry): string {
+/** The page's source, relative to `src/pages` (a repository folder's path for a folder page). */
+export function pageFile(entry: PageEntry): string {
   if (entry.kind === "folder") return entry.path;
   return entry.kind === "markdown" ? entry.file : `${entry.slug}.tsx`;
 }
@@ -244,23 +247,18 @@ export function findPage(
 const removedSlugs = new Set<string>();
 const vocabularyPages = new Map<string, ComponentPageEntry>();
 
+async function loadedCatalog(slug: string) {
+  const snapshot = await queryClient.fetchQuery<VocabularySnapshot>(vocabulariesQuery);
+  const current = snapshot.catalogs.find(entry => entry.slug === slug);
+  if (!current) throw new Error(`Unknown vocabulary page ${slug}`);
+  return { snapshot, current };
+}
+
 function vocabularyPage(slug: string, catalog?: VocabularyCatalog): ComponentPageEntry {
   return { kind: "component", slug, title: humanizeSlug(slug), group: "Vocabularies", loadGuidance: async () => {
-    const response = await fetch("/__playground/vocabularies");
-    if (!response.ok) throw new Error(await response.text());
-    const snapshot = await response.json() as VocabularySnapshot;
-    const current = snapshot.catalogs.find(entry => entry.slug === slug);
-    if (!current) throw new Error(`Unknown vocabulary page ${slug}`);
+    const { snapshot, current } = await loadedCatalog(slug);
     return { blocks: [{ kind: "vocabulary", alias: current.alias, instructions: current.instructions, items: snapshot.items.filter(item => item.catalog === current.alias) }] };
-  }, load: async () => {
-    if (catalog) return import(/* @vite-ignore */ catalog.page);
-    const response = await fetch("/__playground/vocabularies");
-    if (!response.ok) throw new Error(await response.text());
-    const snapshot = await response.json() as VocabularySnapshot;
-    const current = snapshot.catalogs.find(entry => entry.slug === slug);
-    if (!current) throw new Error(`Unknown vocabulary page ${slug}`);
-    return import(/* @vite-ignore */ current.page);
-  } };
+  }, load: async () => import(/* @vite-ignore */ catalog?.page ?? (await loadedCatalog(slug)).current.page) };
 }
 
 export function setVocabularyPages(catalogs: VocabularyCatalog[]) {
@@ -299,6 +297,7 @@ export function pages(): PageEntry[] {
             slug,
             title: humanizeSlug(slug),
             group: groupFromSlug(slug),
+            ...(entry.kind === "markdown" ? { file: `${slug}${entry.file.slice(entry.file.lastIndexOf("."))}` } : {}),
           },
     ];
   }).sort(compareEntries);

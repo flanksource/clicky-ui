@@ -1,5 +1,5 @@
 import { isMap, isNode, isScalar, LineCounter, parseDocument } from "yaml";
-import { validateVersionRange } from "@flanksource/page-runtime/sw";
+import { validateVersionRange } from "@flanksource/page-runtime/project";
 
 type Source = { source: string; file: string };
 type Header = { start: number; end: number; yamlStart: number; yaml: string };

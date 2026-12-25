@@ -1,10 +1,12 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { validateDependencies } from "@flanksource/page-runtime/sw";
-import { readJsonBody, sendJson } from "./comments-server";
+import { writeFileAtomic } from "./files";
+import { badRequest, HttpError, jsonRoute, readJsonBody, sendJson, validated } from "./http";
 import { sourceHash } from "./source-hash";
-import type { MiddlewareApp } from "./middleware";
+import type { ErrorLogger, MiddlewareApp } from "./middleware";
 import { parseProfileLayer, type DependencyDocument } from "../src/browser-mode/dependency-defaults";
+import { RUNTIME_DEPENDENCIES_ROUTE } from "../src/routes";
 
 type Options = { root: string; workspaceRoot?: string };
 type Scope = DependencyDocument["scope"];
@@ -28,18 +30,19 @@ function packageNames(source: string): string[] {
 export function readDependencyDocument(options: Options & { scope: Scope }): DependencyDocument {
   const workspaceRoot = options.workspaceRoot ?? resolve(options.root, "../..");
   const file = options.scope === "workspace" ? resolve(workspaceRoot, "package.json") : resolve(workspaceRoot, ".playground/runtime-profile.json");
-  for (const path of [dirname(file), file]) if (existsSync(path) && lstatSync(path).isSymbolicLink()) throw new Error(`Dependency defaults cannot use a symbolic link: ${path}`);
+  for (const path of [dirname(file), file]) if (existsSync(path) && lstatSync(path).isSymbolicLink()) throw badRequest(`Dependency defaults cannot use a symbolic link: ${path}`);
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
   const layer = parseProfileLayer({ source, scope: options.scope });
   return { scope: options.scope, file, source, hash: sourceHash(source), ...layer, ...(options.scope === "workspace" ? { packageNames: packageNames(source) } : {}) };
 }
 export function writeDependencyDocument(options: Options & { scope: Scope; source: string; expectedHash: string }): DependencyDocument {
   const opened = readDependencyDocument(options);
-  if (opened.hash !== options.expectedHash) throw Object.assign(new Error(`${opened.file} changed since preview; preview again`), { statusCode: 409 });
-  parseProfileLayer({ source: options.source, scope: options.scope });
-  if (options.scope === "workspace") packageNames(options.source);
-  mkdirSync(dirname(opened.file), { recursive: true });
-  writeFileSync(opened.file, options.source, "utf8");
+  if (opened.hash !== options.expectedHash) throw new HttpError(`${opened.file} changed since preview; preview again`, 409);
+  validated(() => {
+    parseProfileLayer({ source: options.source, scope: options.scope });
+    if (options.scope === "workspace") packageNames(options.source);
+  });
+  writeFileAtomic(opened.file, options.source);
   return readDependencyDocument(options);
 }
 export function readDependencyDefaults(options: Options) {
@@ -47,16 +50,14 @@ export function readDependencyDefaults(options: Options) {
   return { profile: profile.dependencies, workspace: workspace.dependencies, policies: { ...(profile.policy ? { profile: profile.policy } : {}), ...(workspace.policy ? { workspace: workspace.policy } : {}) }, packageNames: workspace.packageNames ?? [] };
 }
 
-export function registerDependencyDefaults({ middlewares, ...options }: Options & { middlewares: MiddlewareApp }) {
-  middlewares.use("/__playground/runtime-dependencies", (request, response) => {
-    void (async () => {
-      const scope = new URL(request.url ?? "/", "http://playground").searchParams.get("scope");
-      if (scope !== "workspace" && scope !== "profile") { sendJson(response, 400, { error: "scope must be workspace or profile" }); return; }
-      if (request.method === "GET") { sendJson(response, 200, readDependencyDocument({ ...options, scope })); return; }
-      if (request.method !== "PUT") { sendJson(response, 405, { error: "GET or PUT required" }); return; }
-      const body = await readJsonBody(request) as { source?: unknown; expectedHash?: unknown };
-      if (typeof body.source !== "string" || typeof body.expectedHash !== "string") { sendJson(response, 400, { error: "source and expectedHash are required" }); return; }
-      sendJson(response, 200, writeDependencyDocument({ ...options, scope, source: body.source, expectedHash: body.expectedHash }));
-    })().catch(error => sendJson(response, (error as { statusCode?: number }).statusCode ?? 400, { error: String(error) }));
-  });
+export function registerDependencyDefaults({ middlewares, logger, ...options }: Options & { middlewares: MiddlewareApp; logger: ErrorLogger }) {
+  middlewares.use(RUNTIME_DEPENDENCIES_ROUTE, jsonRoute(logger, "playground-runtime-dependencies", async (request, response) => {
+    const scope = new URL(request.url ?? "/", "http://playground").searchParams.get("scope");
+    if (scope !== "workspace" && scope !== "profile") throw badRequest("scope must be workspace or profile");
+    if (request.method === "GET") return sendJson(response, 200, readDependencyDocument({ ...options, scope }));
+    if (request.method !== "PUT") throw new HttpError("GET or PUT required", 405);
+    const body = await readJsonBody(request);
+    if (typeof body["source"] !== "string" || typeof body["expectedHash"] !== "string") throw badRequest("source and expectedHash are required");
+    sendJson(response, 200, writeDependencyDocument({ ...options, scope, source: body["source"], expectedHash: body["expectedHash"] }));
+  }));
 }

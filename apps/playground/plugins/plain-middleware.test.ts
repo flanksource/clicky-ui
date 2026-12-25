@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { configureComments } from "./comments-client";
 import { registerCommentsMiddleware } from "./comments-server";
 import { createAgentRuns, registerAgentRunsMiddleware } from "./agent-runs-server";
 import { createPromptRuns, registerPromptRunsMiddleware } from "./prompt-runs-server";
@@ -106,6 +108,40 @@ it("mounts every API without a Vite server and preserves routing and validation"
   expect((await fetch(`${origin}/unclaimed`)).status).toBe(404);
 });
 
+it("requests an attachment from Gavel by its ids, whatever they contain", async () => {
+  const options = await fixture();
+  const requested: string[] = [];
+  const gavel = createServer((request, response) => { requested.push(request.url!); response.end("bytes"); });
+  await new Promise<void>((done) => gavel.listen(0, "127.0.0.1", done));
+  cleanups.push(() => new Promise<void>((done, reject) => gavel.close((error) => error ? reject(error) : done())));
+  const { port } = gavel.address() as AddressInfo;
+  configureComments({ dir: options.dir, workspace: options.dir, project: "test", endpoint: fixedGavel(`http://127.0.0.1:${port}`) });
+  registerCommentsMiddleware({ ...options });
+  const attachments = `${options.origin}/__playground/comments/thread/attachments`;
+
+  expect(await (await fetch(`${attachments}/shot-1`)).text()).toBe("bytes");
+  expect(await (await fetch(`${attachments}/..%2F..%2Fprojects%3Fa`)).text()).toBe("bytes");
+
+  expect(requested).toEqual(["shot-1", "..%2F..%2Fprojects%3Fa"].map((id) => `/api/v1/comments/thread/attachments/${id}`));
+});
+
+it("logs an unexpected visual edit failure and answers 500 without its details", async () => {
+  const options = await fixture();
+  mkdirSync(join(options.pagesDir, "broken.tsx"));
+  registerVisualEditsMiddleware({ ...options, workspaceRoot: options.dir, changed: vi.fn() });
+
+  const response = await fetch(`${options.origin}/__playground/visual-edits`, {
+    method: "POST",
+    body: JSON.stringify({ page: "broken", source: "broken.tsx:1:1#0@0123456789ab", edit: { kind: "delete" } }),
+  });
+
+  expect({ status: response.status, body: await response.json() }).toEqual({
+    status: 500,
+    body: { status: "invalid", error: "the visual edit failed unexpectedly; the playground server log has the cause" },
+  });
+  expect(options.logger.error).toHaveBeenCalledWith(expect.stringContaining(`cannot read ${join(options.pagesDir, "broken.tsx")}`));
+});
+
 it("reads vocabulary metadata through plain middleware and declares runtime source URLs", async () => {
   const options = await fixture();
   const vocabularies = join(options.dir, "vocabs");
@@ -114,7 +150,8 @@ it("reads vocabulary metadata through plain middleware and declares runtime sour
   const item = { type: "shape", id: "circle", label: "Circle", description: "Round node", references: ["shapes.md"] };
   const declare = (items: string) => writeFileSync(join(vocabulary, "index.tsx"), `throw new Error('page executed'); export const vocabulary = {alias:'shapes', instructions:'Read shapes as geometry.', items:${items}}; export default () => <div />;`);
   declare(JSON.stringify([item]));
-  cleanups.push(registerVocabulariesMiddleware({ ...options, roots: [vocabularies], sourceRoots: [{ directory: options.dir, url: "/runtime/sources/" }] }));
+  const loader = registerVocabulariesMiddleware({ ...options, roots: [vocabularies], sourceRoots: [{ directory: options.dir, url: "/runtime/sources/" }] });
+  cleanups.push(loader.close);
   const response = await fetch(`${options.origin}/__playground/vocabularies`);
   const snapshot = await response.json();
   expect({ status: response.status, items: snapshot.items, catalogs: snapshot.catalogs }).toEqual({
@@ -125,6 +162,9 @@ it("reads vocabulary metadata through plain middleware and declares runtime sour
   expect((await fetch(`${options.origin}/__playground/vocabularies`, { method: "POST" })).status).toBe(405);
   expect((await fetch(`${options.origin}/unclaimed`)).status).toBe(404);
   declare("fetch('/untrusted')");
-  const invalid = await fetch(`${options.origin}/__playground/comments/schema`);
+  loader.changed(join(vocabulary, "index.tsx"));
+  // Comment routes are not held up by a bad page; discovery reports it.
+  expect((await fetch(`${options.origin}/__playground/comments/schema`)).status).toBe(404);
+  const invalid = await fetch(`${options.origin}/__playground/vocabularies`);
   expect({ status: invalid.status, error: (await invalid.json()).error }).toEqual({ status: 500, error: expect.stringContaining("metadata") });
 });

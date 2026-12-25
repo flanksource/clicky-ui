@@ -1,18 +1,5 @@
 import { useMemo, useState } from "react";
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  DefaultTooltipContent,
-  type DefaultTooltipContentProps,
-  Line,
-  LineChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Loading } from "../components/loading";
 import { cn } from "../lib/utils";
 import { resolveCssColor } from "../lib/color";
 import { formatUnit } from "../lib/format";
@@ -20,9 +7,10 @@ import { Modal } from "../overlay/Modal";
 import { ProgressBar, type ProgressSegment } from "./ProgressBar";
 import { UiFullscreen } from "../icons";
 import { Icon, type StaticIconComponent } from "./Icon";
-import { assignAxes, latestReading } from "./TimeseriesPanel.axes";
-import { formatReading, NO_DATA_LABEL } from "./TimeseriesPanel.readout";
-import { splitGapRuns } from "./TimeseriesPanel.segments";
+import { latestReading } from "./TimeseriesPanel.axes";
+import type { TimeseriesChartProps } from "./TimeseriesPanel.chart";
+import { formatReading, NO_DATA_LABEL, referenceColor } from "./TimeseriesPanel.readout";
+import { lazyModule, useLazyModule } from "./lazy-module";
 import {
   expandServedSeries,
   mergeSeries,
@@ -52,11 +40,8 @@ export type {
   TimeseriesServerSeries,
 } from "./TimeseriesPanel.model";
 
-function formatClock(at: string): string {
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
+// recharts is megabytes of code that only a drawn chart needs.
+const chartModule = lazyModule("the chart library", () => import("./TimeseriesPanel.chart"));
 
 export function TimeseriesPanel(props: TimeseriesPanelProps) {
   const {
@@ -173,6 +158,16 @@ export function TimeseriesPanel(props: TimeseriesPanelProps) {
   );
 }
 
+type ChartVariant = TimeseriesChartProps["variant"];
+
+/** The chart, once recharts has arrived; until then a loader filling the height already reserved. */
+function Chart(props: TimeseriesChartProps) {
+  const { module: chart, error } = useLazyModule(chartModule);
+  if (error) return <PanelMessage>{error.message}</PanelMessage>;
+  if (!chart) return <Loading variant="centered" className="min-h-0" />;
+  return <chart.TimeseriesChart {...props} />;
+}
+
 /**
  * Header readout for a single-series panel: the latest value, formatted with the
  * series' unit. Multi-series panels render the per-series values in {@link ChartLegend}
@@ -184,12 +179,6 @@ function LatestReadout({ series, rows }: { series: ResolvedSeries[]; rows: Merge
   const v = latestReading(rows, only.key);
   if (v === undefined) return null;
   return <span className="tabular-nums">{formatReading(v, only.unit)}</span>;
-}
-
-const REFERENCE_LINE_COLOR = "var(--muted-foreground, #64748b)";
-
-function referenceColor(ref: TimeseriesReferenceLine): string {
-  return resolveCssColor(ref.color ?? REFERENCE_LINE_COLOR);
 }
 
 /**
@@ -301,152 +290,6 @@ function BreakdownView({
       ) : null}
     </div>
   );
-}
-
-type ChartVariant = "area" | "line" | "stacked";
-
-function Chart({
-  rows,
-  series,
-  variant,
-  unit,
-  showZeroLine,
-  referenceLines,
-}: {
-  rows: MergedRow[];
-  series: ResolvedSeries[];
-  variant: ChartVariant;
-  unit: string | undefined;
-  showZeroLine: boolean;
-  referenceLines: TimeseriesReferenceLine[];
-}) {
-  const stacked = variant === "stacked";
-  // A series with an explicit gap is drawn as one line per run (see splitGapRuns); the rest as one.
-  const { rows: plotRows, plots } = useMemo(() => splitGapRuns(series, rows), [series, rows]);
-  // recharts needs a CSS color value; a series may carry a Tailwind class.
-  const strokeOf = (s: ResolvedSeries) => resolveCssColor(s.color);
-  // Distinct units map to a left and (when present) right axis; each series draws
-  // against the axis for its unit so mixed-unit panels keep independent scales.
-  const { axes: yAxes, axisOfKey } = useMemo(() => assignAxes(series), [series]);
-  const axisOf = (key: string): "left" | "right" => axisOfKey.get(key) ?? "left";
-  // A reference line draws against the axis formatting its unit, else the left.
-  const axisOfUnit = (u: string | undefined): "left" | "right" =>
-    yAxes.find((ax) => ax.unit === u)?.id ?? "left";
-  const axes = (
-    <>
-      <CartesianGrid strokeOpacity={0.12} vertical={false} />
-      <XAxis
-        dataKey="at"
-        tickFormatter={formatClock}
-        tick={{ fontSize: 10 }}
-        stroke="currentColor"
-        strokeOpacity={0.35}
-        minTickGap={32}
-      />
-      {yAxes.map((ax) => (
-        <YAxis
-          key={ax.id}
-          yAxisId={ax.id}
-          orientation={ax.orientation}
-          tick={{ fontSize: 10 }}
-          stroke="currentColor"
-          strokeOpacity={0.35}
-          width={40}
-          tickFormatter={(v: number) => formatUnit(Math.abs(v), ax.unit)}
-        />
-      ))}
-      {/* filterNull off keeps the tooltip alive at a gap, where every run of a gapped series has no
-          value; SeriesTooltip then reads the row itself, so a gap says "no data". */}
-      <Tooltip
-        filterNull={false}
-        content={<SeriesTooltip rows={rows} series={series} unit={unit} />}
-        labelFormatter={(label) => formatClock(String(label))}
-        contentStyle={{ fontSize: 12 }}
-      />
-      {showZeroLine ? (
-        <ReferenceLine yAxisId="left" y={0} stroke="currentColor" strokeOpacity={0.35} />
-      ) : null}
-      {referenceLines.map((ref, i) => (
-        <ReferenceLine
-          key={`ref-${i}`}
-          yAxisId={axisOfUnit(ref.unit ?? unit)}
-          y={ref.value}
-          stroke={referenceColor(ref)}
-          strokeDasharray="4 4"
-          ifOverflow="extendDomain"
-        />
-      ))}
-    </>
-  );
-
-  return (
-    <ResponsiveContainer width="100%" height="100%">
-      {variant === "line" ? (
-        <LineChart data={plotRows} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-          {axes}
-          {plots.map(({ dataKey, series: s, isolatedSample }) => (
-            <Line
-              key={dataKey}
-              yAxisId={axisOf(s.key)}
-              type="monotone"
-              dataKey={dataKey}
-              name={s.key}
-              stroke={strokeOf(s)}
-              strokeWidth={2}
-              dot={isolatedSample ? isolatedDot(strokeOf(s)) : false}
-              connectNulls
-              isAnimationActive={false}
-            />
-          ))}
-        </LineChart>
-      ) : (
-        <AreaChart data={plotRows} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-          {axes}
-          {plots.map(({ dataKey, series: s, isolatedSample }) => (
-            <Area
-              key={dataKey}
-              yAxisId={axisOf(s.key)}
-              type="monotone"
-              dataKey={dataKey}
-              name={s.key}
-              stroke={strokeOf(s)}
-              fill={strokeOf(s)}
-              {...(stacked ? { stackId: `stack-${axisOf(s.key)}` } : {})}
-              fillOpacity={stacked ? 0.7 : 0.12}
-              strokeWidth={stacked ? 0 : 2}
-              dot={isolatedSample ? isolatedDot(strokeOf(s)) : false}
-              connectNulls
-              isAnimationActive={false}
-            />
-          ))}
-        </AreaChart>
-      )}
-    </ResponsiveContainer>
-  );
-}
-
-/** A lone sample between two gaps has no line to carry it, so it is drawn as a dot. */
-const isolatedDot = (color: string) => ({ r: 2.5, fill: color, stroke: color });
-
-type SeriesTooltipProps = {
-  rows: MergedRow[];
-  series: ResolvedSeries[];
-  unit: string | undefined;
-} & Pick<DefaultTooltipContentProps, "label" | "labelFormatter" | "contentStyle">;
-
-/**
- * Tooltip body read from the merged row at the hovered time, not from recharts' payload: a gapped
- * series is drawn as several runs, none of which has a value at the gap, yet the gap must say
- * "no data". Series that simply have no row at this time (undefined) are left out, as before.
- */
-function SeriesTooltip({ rows, series, unit, ...rest }: SeriesTooltipProps) {
-  const row = rows.find((candidate) => candidate.at === rest.label);
-  const payload = series.flatMap((s) => {
-    const value = row?.[s.key];
-    if (value === undefined || typeof value === "string") return [];
-    return [{ name: s.label, value: formatReading(value, s.unit ?? unit), color: resolveCssColor(s.color), dataKey: s.key, graphicalItemId: s.key }];
-  });
-  return <DefaultTooltipContent {...rest} payload={payload} />;
 }
 
 function PanelMessage({ children }: { children: React.ReactNode }) {

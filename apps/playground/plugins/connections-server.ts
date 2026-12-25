@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import type { MiddlewareApp } from "./middleware";
 import type { GavelEndpoint } from "./gavel-launch-server";
-import { sendJson } from "./comments-server";
+import { describeError, sendJson } from "./http";
+import { CONNECTIONS_ROUTE } from "../src/routes";
 import { checkGavelCompatibility, GavelCompatibilityError } from "./gavel-compatibility";
 
 /** A backend the playground reaches but never runs; Gavel and Captain are started where the developer runs them. */
@@ -23,7 +24,7 @@ async function probe(name: BackendConnection["name"], url: string, path: string)
     }
     return { name, url, status: "connected" };
   } catch (cause) {
-    return { name, url, status: cause instanceof GavelCompatibilityError ? "incompatible" : "disconnected", error: cause instanceof Error ? cause.message : String(cause) };
+    return { name, url, status: cause instanceof GavelCompatibilityError ? "incompatible" : "disconnected", error: describeError(cause) };
   }
 }
 
@@ -40,8 +41,8 @@ export function registerConnectionsMiddleware({ middlewares, gavel, captainURL }
     if (request.method !== "GET") return sendJson(response, 405, { error: "Connection status requires GET" });
     sendJson(response, 200, { connections: await connections(gavel, captainURL) });
   };
-  middlewares.use("/__playground/connections", (request, response) => {
-    handle(request, response).catch(cause => sendJson(response, 500, { error: cause instanceof Error ? cause.message : String(cause) }));
+  middlewares.use(CONNECTIONS_ROUTE, (request, response) => {
+    handle(request, response).catch(cause => sendJson(response, 500, { error: describeError(cause) }));
   });
 }
 

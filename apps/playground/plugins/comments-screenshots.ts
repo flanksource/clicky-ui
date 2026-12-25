@@ -1,3 +1,4 @@
+import { badRequest } from "./http";
 import {
   COMMENT_SCREENSHOT_UNAVAILABLE_REASONS,
   type CommentScreenshot,
@@ -15,7 +16,7 @@ function assertUnavailableReason(
     typeof input !== "string" ||
     !COMMENT_SCREENSHOT_UNAVAILABLE_REASONS.includes(input as never)
   ) {
-    throw new Error(
+    throw badRequest(
       `screenshot unavailable reason must be one of ${COMMENT_SCREENSHOT_UNAVAILABLE_REASONS.join(", ")}`,
     );
   }
@@ -26,14 +27,14 @@ export function assertScreenshotCapture(
   input: unknown,
 ): CommentScreenshotCapture {
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    throw new Error("comment screenshot capture must be an object");
+    throw badRequest("comment screenshot capture must be an object");
   }
   const candidate = input as Record<string, unknown>;
   if (candidate["status"] === "unavailable") {
     if (
       Object.keys(candidate).some((key) => !["status", "reason"].includes(key))
     ) {
-      throw new Error("unavailable comment screenshot has unexpected fields");
+      throw badRequest("unavailable comment screenshot has unexpected fields");
     }
     return {
       status: "unavailable",
@@ -44,14 +45,14 @@ export function assertScreenshotCapture(
     candidate["status"] !== "captured" ||
     typeof candidate["dataUrl"] !== "string"
   ) {
-    throw new Error(
+    throw badRequest(
       'comment screenshot capture must be "captured" with dataUrl or "unavailable" with reason',
     );
   }
   if (
     Object.keys(candidate).some((key) => !["status", "dataUrl"].includes(key))
   ) {
-    throw new Error("captured comment screenshot has unexpected fields");
+    throw badRequest("captured comment screenshot has unexpected fields");
   }
   return { status: "captured", dataUrl: candidate["dataUrl"] };
 }
@@ -61,16 +62,16 @@ export function persistScreenshot(
 ): CommentScreenshot {
   if (input.status === "unavailable") return input;
   if (!input.dataUrl.startsWith(PNG_PREFIX)) {
-    throw new Error("comment screenshot must be a base64 PNG data URL");
+    throw badRequest("comment screenshot must be a base64 PNG data URL");
   }
   const png = Buffer.from(input.dataUrl.slice(PNG_PREFIX.length), "base64");
   if (png.byteLength === 0 || png.byteLength > MAX_SCREENSHOT_BYTES) {
-    throw new Error(
+    throw badRequest(
       `comment screenshot must be between 1 byte and ${MAX_SCREENSHOT_BYTES} bytes`,
     );
   }
   if (!png.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
-    throw new Error("comment screenshot data does not contain a PNG image");
+    throw badRequest("comment screenshot data does not contain a PNG image");
   }
 
   return { status: "captured", filename: "screenshot.png", url: input.dataUrl };
@@ -78,14 +79,14 @@ export function persistScreenshot(
 
 export function assertStoredScreenshot(input: unknown): CommentScreenshot {
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    throw new Error("comment screenshot must be an object");
+    throw badRequest("comment screenshot must be an object");
   }
   const candidate = input as Record<string, unknown>;
   if (candidate["status"] === "unavailable") {
     if (
       Object.keys(candidate).some((key) => !["status", "reason"].includes(key))
     ) {
-      throw new Error("unavailable comment screenshot has unexpected fields");
+      throw badRequest("unavailable comment screenshot has unexpected fields");
     }
     return {
       status: "unavailable",
@@ -98,14 +99,14 @@ export function assertStoredScreenshot(input: unknown): CommentScreenshot {
     typeof candidate["url"] !== "string" ||
     candidate["url"] === ""
   ) {
-    throw new Error("captured comment screenshot requires filename and url");
+    throw badRequest("captured comment screenshot requires filename and url");
   }
   if (
     Object.keys(candidate).some(
       (key) => !["status", "filename", "url"].includes(key),
     )
   ) {
-    throw new Error("captured comment screenshot has unexpected fields");
+    throw badRequest("captured comment screenshot has unexpected fields");
   }
   return input as CommentScreenshot;
 }

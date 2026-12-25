@@ -1,30 +1,17 @@
-import { existsSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { vocabularyOptions } from "../production-config";
 import { vocabularyPages } from "../vocabulary-directories";
 import { readStaticExports } from "../static-metadata";
 import { readExternalPages } from "../external-pages-store";
-import { PAGE_EXTENSIONS, listFolders } from "../pages-store";
+import { describeError } from "../http";
+import { listFolders, listPages } from "../pages-store";
 import type { ActivityIndex } from "./activity";
 import { emptyActivity, humanizeSlug, type ExternalRecord, type PageRecord } from "./tree";
 
 /** The page `meta` fields the sidebar uses; `icon` is the icon component's display name. */
 export type PageMetaData = { title?: string; description?: string; icon?: string; navOrder?: number; groupOrder?: number };
 export type PageMetaLoader = (file: string) => Promise<unknown>;
-
-/** The file behind `slug`; two files for one slug is the registry's duplicate-slug error. */
-export function pageFile(pagesDir: string, slug: string): string {
-  const files = PAGE_EXTENSIONS.map((extension) => join(pagesDir, `${slug}${extension}`)).filter((file) => existsSync(file));
-  if (files.length !== 1) {
-    throw new Error(
-      files.length
-        ? `src/pages has two pages for slug "${slug}" (${files.join(" and ")}); rename or delete one`
-        : `src/pages has no file for page slug "${slug}"`,
-    );
-  }
-  return files[0]!;
-}
 
 function optional<T>(file: string, meta: Record<string, unknown>, key: string, type: "string" | "number"): T | undefined {
   const value = meta[key];
@@ -85,21 +72,35 @@ export function pagesSource({ pagesDir, loadMeta }: { pagesDir: string; loadMeta
     return meta;
   };
   return {
-    records: ({ updates, activity }) =>
-      Promise.all(
+    records: ({ updates, activity }) => {
+      const pages = new Map(listPages(pagesDir).map((page) => [page.slug, page]));
+      return Promise.all(
         Object.entries(updates).map(async ([slug, mtime]): Promise<PageRecord> => {
-          const meta = await metaFor(pageFile(pagesDir, slug), mtime);
+          const page = pages.get(slug);
+          if (!page) throw new Error(`src/pages has no file for page slug "${slug}"`);
+          // A broken page says why in the sidebar; the others still load.
+          let { error } = page;
+          let meta: PageMetaData = {};
+          if (!error) {
+            try {
+              meta = await metaFor(page.files[0]!, mtime);
+            } catch (cause) {
+              error = describeError(cause);
+            }
+          }
+          const description = error ?? meta.description;
           return {
             slug,
-            title: meta.title ?? humanizeSlug(slug),
-            ...(meta.description !== undefined ? { description: meta.description } : {}),
+            title: error ? `${humanizeSlug(slug)} (error)` : meta.title ?? humanizeSlug(slug),
+            ...(description !== undefined ? { description } : {}),
             ...(meta.icon !== undefined ? { icon: meta.icon } : {}),
             ...(meta.navOrder !== undefined ? { navOrder: meta.navOrder } : {}),
             ...(meta.groupOrder !== undefined ? { groupOrder: meta.groupOrder } : {}),
             activity: activity.get(slug) ?? emptyActivity(),
           };
         }),
-      ),
+      );
+    },
     folders: () => listFolders(pagesDir),
     clearMeta: () => cache.clear(),
   };

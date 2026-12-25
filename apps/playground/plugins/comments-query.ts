@@ -1,3 +1,4 @@
+import { badRequest } from "./http";
 import {
   UNRESOLVED_STATUSES,
   assertPage,
@@ -29,7 +30,7 @@ export function parseCommentFilter(params: URLSearchParams): CommentFilter {
   const unresolved = params.get("unresolved");
   if (unresolved !== null) {
     if (unresolved !== "true" && unresolved !== "false") {
-      throw new Error(
+      throw badRequest(
         `"unresolved" must be "true" or "false", got ${JSON.stringify(unresolved)}`,
       );
     }
@@ -43,11 +44,12 @@ function selectThreads(
   list: StoredComment[],
   statuses: readonly string[],
 ): StoredComment[] {
+  const wanted = new Set(statuses);
   const kept = new Set(
     list
       .filter(
         (entry) =>
-          !entry.parentId && statuses.includes(entry.status ?? IMPLICIT_STATUS),
+          !entry.parentId && wanted.has(entry.status ?? IMPLICIT_STATUS),
       )
       .map((entry) => entry.id),
   );

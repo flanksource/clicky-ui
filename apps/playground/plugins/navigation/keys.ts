@@ -1,6 +1,10 @@
+import { HttpError } from "../http";
+
 /** A request the endpoint refuses: bad vocabulary, unknown node key, bad `active` slug. */
-export class NavigationRequestError extends Error {
-  readonly status = 400;
+export class NavigationRequestError extends HttpError {
+  constructor(message: string) {
+    super(message, 400);
+  }
 }
 
 const encodePart = (part: string) => part.replaceAll("%", "%25").replaceAll(":", "%3A");

@@ -1,24 +1,17 @@
-import { readdirSync, statSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { statSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import type { Plugin } from "vite";
-import type { MiddlewareApp } from "./middleware";
+import type { ErrorLogger, MiddlewareApp } from "./middleware";
+import { HttpError, jsonRoute, sendJson } from "./http";
+import { listPages } from "./pages-store";
+import { PAGE_ACTIVITY_ROUTE } from "../src/routes";
 
 const ID = "virtual:playground-page-activity";
 const RESOLVED = `\0${ID}`;
 
+/** When each page last changed, by slug. */
 export function pageUpdates(pagesDir: string): Record<string, string> {
-  const updates: Record<string, string> = {};
-  function walk(directory: string, prefix: string) {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (entry.name.startsWith("_") || entry.name.startsWith(".")) continue;
-      if (entry.isSymbolicLink()) throw new Error(`Page activity cannot traverse symbolic link ${join(directory, entry.name)}`);
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) walk(path, `${prefix}${entry.name}/`);
-      else if (entry.isFile() && /\.(tsx|md|mdx)$/.test(entry.name) && !/\.(test|stories)\.(tsx|md|mdx)$/.test(entry.name)) updates[`${prefix}${entry.name.replace(/\.(tsx|md|mdx)$/, "")}`] = statSync(path).mtime.toISOString();
-    }
-  }
-  walk(pagesDir, "");
-  return updates;
+  return Object.fromEntries(listPages(pagesDir).map(({ slug, files }) => [slug, statSync(files[0]!).mtime.toISOString()]));
 }
 
 export function playgroundPageActivity(pagesDir: string): Plugin {
@@ -27,7 +20,6 @@ export function playgroundPageActivity(pagesDir: string): Plugin {
     resolveId: (id) => id === ID ? RESOLVED : undefined,
     load: (id) => id === RESOLVED ? `export default ${JSON.stringify(pageUpdates(pagesDir))}` : undefined,
     configureServer(server) {
-      registerPageActivityMiddleware({ middlewares: server.middlewares, pagesDir });
       server.watcher.on("all", (_event, file) => {
         if (!resolve(file).startsWith(resolve(pagesDir) + sep)) return;
         const module = server.moduleGraph.getModuleById(RESOLVED);
@@ -37,23 +29,12 @@ export function playgroundPageActivity(pagesDir: string): Plugin {
   };
 }
 
-export function registerPageActivityMiddleware({ middlewares, pagesDir }: { middlewares: MiddlewareApp; pagesDir: string }): void {
-  middlewares.use("/__playground/page-activity", (req, res) => {
+export function registerPageActivityMiddleware({ middlewares, logger, pagesDir }: { middlewares: MiddlewareApp; logger: ErrorLogger; pagesDir: string }): void {
+  middlewares.use(PAGE_ACTIVITY_ROUTE, jsonRoute(logger, "playground-page-activity", (req, res) => {
     if (req.method !== "GET") {
-      res.statusCode = 405;
       res.setHeader("Allow", "GET");
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ error: "Page activity only supports GET" }));
-      return;
+      throw new HttpError("Page activity only supports GET", 405);
     }
-    try {
-      res.setHeader("Content-Type", "application/json");
-      res.setHeader("Cache-Control", "no-store");
-      res.end(JSON.stringify({ updated: pageUpdates(pagesDir) }));
-    } catch (cause) {
-      res.statusCode = 500;
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ error: cause instanceof Error ? cause.message : String(cause) }));
-    }
-  });
+    sendJson(res, 200, { updated: pageUpdates(pagesDir) });
+  }));
 }

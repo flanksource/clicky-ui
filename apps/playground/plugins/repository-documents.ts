@@ -1,11 +1,4 @@
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
 import {
   documentPath,
@@ -13,13 +6,18 @@ import {
   type DocumentRepository,
   type RepositoryFolder,
 } from "../src/documents/types";
+import { readJsonStore, writeJsonStore } from "./files";
+import { badRequest, HttpError, validated } from "./http";
 
 export class RepositoryDocuments {
   constructor(readonly directory: string) {}
+  private get file(): string {
+    return join(this.directory, "repositories.json");
+  }
   all(): DocumentRepository[] {
-    const path = join(this.directory, "repositories.json");
-    if (!existsSync(path)) return [];
-    const data: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return readJsonStore(this.file, { empty: () => [], parse: (value) => this.parse(value) });
+  }
+  private parse(data: unknown): DocumentRepository[] {
     if (!Array.isArray(data)) throw new Error("Invalid repository catalog");
     const ids = new Set<string>();
     for (const repo of data) {
@@ -36,14 +34,14 @@ export class RepositoryDocuments {
       )
         throw new Error("Invalid repository catalog entry");
       for (const folder of repo.folders)
-        this.validateFolder(folder as RepositoryFolder);
+        if (!validFolder(folder as RepositoryFolder)) throw new Error("Invalid folder settings");
       ids.add(repo.id);
     }
     return data as DocumentRepository[];
   }
   add(input: { root: string; name: string }): DocumentRepository {
     if (!isAbsolute(input.root) || !input.name)
-      throw new Error("Repository root and name are required");
+      throw badRequest("Repository root and name are required");
     const all = this.all();
     const existing = all.find((repo) => repo.root === input.root);
     if (existing) return existing;
@@ -52,55 +50,43 @@ export class RepositoryDocuments {
       id: randomUUID(),
       folders: [{ path: ".", overrides: [] }],
     };
-    this.write([...all, repo]);
+    writeJsonStore(this.file, [...all, repo]);
     return repo;
   }
   folder(id: string, folder: RepositoryFolder): void {
-    this.validateFolder(folder);
+    if (!validFolder(folder)) throw badRequest("Invalid folder settings");
     const all = this.all();
     const repo = all.find((entry) => entry.id === id);
-    if (!repo) throw new Error("Repository not registered");
+    if (!repo) throw new HttpError("Repository not registered", 404);
     repo.folders = [
       ...repo.folders.filter((entry) => entry.path !== folder.path),
       folder,
     ];
-    this.write(all);
+    writeJsonStore(this.file, all);
   }
   document(id: string) {
-    const { repositoryId, path } = id.startsWith("folder:")
+    const { repositoryId, path } = validated(() => id.startsWith("folder:")
       ? folderPath(id)
-      : documentPath(id);
+      : documentPath(id));
     const repository = this.all().find((entry) => entry.id === repositoryId);
-    if (!repository) throw new Error("Repository not registered");
+    if (!repository) throw new HttpError("Repository not registered", 404);
     return {
       repository,
       path,
       absolutePath: posix.join(repository.root, path),
     };
   }
-  private validateFolder(folder: RepositoryFolder): void {
-    if (
-      !folder ||
-      typeof folder.path !== "string" ||
-      (folder.path !== "." &&
-        (folder.path.startsWith("/") ||
-          folder.path
-            .split("/")
-            .some((part) => !part || [".", "..", ".git"].includes(part)))) ||
-      folder.path.includes("\\") ||
-      !Array.isArray(folder.overrides) ||
-      folder.overrides.some(
-        (rule) =>
-          typeof rule !== "string" ||
-          ["\0", "\r", "\n"].some((character) => rule.includes(character)),
-      )
-    )
-      throw new Error("Invalid folder settings");
-  }
-  private write(all: DocumentRepository[]): void {
-    mkdirSync(this.directory, { recursive: true });
-    const path = join(this.directory, "repositories.json");
-    writeFileSync(`${path}.tmp`, `${JSON.stringify(all, null, 2)}\n`, "utf8");
-    renameSync(`${path}.tmp`, path);
-  }
+}
+
+function validFolder(folder: RepositoryFolder): boolean {
+  return Boolean(folder) &&
+    typeof folder.path === "string" &&
+    (folder.path === "." ||
+      (!folder.path.startsWith("/") &&
+        !folder.path.split("/").some((part) => !part || [".", "..", ".git"].includes(part)))) &&
+    !folder.path.includes("\\") &&
+    Array.isArray(folder.overrides) &&
+    folder.overrides.every(
+      (rule) => typeof rule === "string" && !["\0", "\r", "\n"].some((character) => rule.includes(character)),
+    );
 }

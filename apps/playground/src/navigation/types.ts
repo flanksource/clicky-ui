@@ -32,6 +32,8 @@ export type NavigationQuery = {
   age: NavigationAge;
   q: string;
   active?: string;
+  /** Limits the answer to one half of the sources, so that the slower one does not hold up the other. */
+  scope?: "pages" | "documents";
 };
 
 /**
@@ -97,10 +99,11 @@ export type NavigationResponse = {
   olderCount?: number;
 };
 
-export const NAVIGATION_ROUTE = "/__playground/navigation";
+export { NAVIGATION_ROUTE } from "../routes";
 
 export function navigationSearch(query: NavigationQuery): string {
   const params = new URLSearchParams({ node: query.node, sort: query.sort, filters: query.filters.join(","), age: query.age, q: query.q });
   if (query.active) params.set("active", query.active);
+  if (query.scope) params.set("scope", query.scope);
   return params.toString();
 }

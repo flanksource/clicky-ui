@@ -1,3 +1,4 @@
+import { badRequest } from "./http";
 import { randomUUID } from "node:crypto";
 import type { StoredAuthor, StoredComment } from "./comments-store";
 
@@ -7,7 +8,7 @@ export function requireText(
 ): string {
   const value = body[key];
   if (typeof value !== "string" || value.trim() === "") {
-    throw new Error(`"${key}" is required and must be a non-empty string`);
+    throw badRequest(`"${key}" is required and must be a non-empty string`);
   }
   return value;
 }
@@ -25,20 +26,20 @@ function parseAuthor(
   field: "author" | "assignee",
 ): StoredAuthor {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(
+    throw badRequest(
       `"${field}" is required, e.g. {"name":"Claude","kind":"agent"}`,
     );
   }
   const candidate = value as Record<string, unknown>;
   const name = candidate["name"];
   if (typeof name !== "string" || name.trim() === "") {
-    throw new Error(
+    throw badRequest(
       `"${field}.name" is required and must be a non-empty string`,
     );
   }
   const kind = candidate["kind"];
   if (kind !== undefined && kind !== "user" && kind !== "agent") {
-    throw new Error(`"${field}.kind" must be "user" or "agent"`);
+    throw badRequest(`"${field}.kind" must be "user" or "agent"`);
   }
   const via = optionalAuthorText(candidate, "via", field);
   const sessionId = optionalAuthorText(candidate, "sessionId", field);
@@ -47,7 +48,7 @@ function parseAuthor(
     cost !== undefined &&
     (typeof cost !== "number" || !Number.isFinite(cost) || cost < 0)
   ) {
-    throw new Error(`"${field}.cost" must be a non-negative number of USD`);
+    throw badRequest(`"${field}.cost" must be a non-negative number of USD`);
   }
   return {
     name,
@@ -66,7 +67,7 @@ function optionalAuthorText(
   const value = author[key];
   if (value === undefined) return undefined;
   if (typeof value !== "string" || value.trim() === "") {
-    throw new Error(
+    throw badRequest(
       `"${field}.${key}" must be a non-empty string when present`,
     );
   }
@@ -78,7 +79,7 @@ export function requireAssignee(
   body: Record<string, unknown>,
 ): StoredAuthor | null {
   if (!("assignee" in body)) {
-    throw new Error(
+    throw badRequest(
       '"assignee" is required: an object like {"name":"Claude","kind":"agent"}, or null to unassign',
     );
   }
@@ -93,7 +94,7 @@ export function optionalText(
 ): string | undefined {
   const value = body[key];
   if (value === undefined || value === null) return undefined;
-  if (typeof value !== "string") throw new Error(`"${key}" must be a string`);
+  if (typeof value !== "string") throw badRequest(`"${key}" must be a string`);
   return value;
 }
 
@@ -101,9 +102,10 @@ export function assertOnlyFields(
   body: Record<string, unknown>,
   allowed: readonly string[],
 ): void {
-  const unexpected = Object.keys(body).find((key) => !allowed.includes(key));
+  const allowedFields = new Set(allowed);
+  const unexpected = Object.keys(body).find((key) => !allowedFields.has(key));
   if (unexpected) {
-    throw new Error(
+    throw badRequest(
       `request body has unexpected field ${JSON.stringify(unexpected)}`,
     );
   }

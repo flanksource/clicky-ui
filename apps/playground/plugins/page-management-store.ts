@@ -5,7 +5,6 @@ import {
   renameSync,
   rmSync,
   unlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -20,13 +19,14 @@ import { rewritePageTitle } from "./page-source";
 import {
   PageStoreError,
   folderPath,
-  listFolderPages,
+  listPages,
   pageExtension,
   pagePath,
   readSource,
   sourceExists,
   writeSource,
 } from "./pages-store";
+import { writeFileAtomic } from "./files";
 
 export type MovePageOptions = {
   sourceRoot: string;
@@ -125,16 +125,6 @@ async function rollbackMove(options: {
   for (const edit of referenceEdits) writeReference(edit.file, edit.source);
 }
 
-function writeTextFile(file: string, source: string): void {
-  const tmp = `${file}.${randomUUID()}.move.tmp`;
-  try {
-    writeFileSync(tmp, source, "utf8");
-    renameSync(tmp, file);
-  } finally {
-    if (existsSync(tmp)) unlinkSync(tmp);
-  }
-}
-
 async function prepareMove(options: MovePageOptions): Promise<PreparedMove> {
   const { sourceRoot, pagesDir, commentsDir, slug, nextSlug, title } = options;
   const source = readSource(pagesDir, slug);
@@ -206,7 +196,7 @@ export async function movePage(
   if (slug !== nextSlug && sourceExists(pagesDir, nextSlug)) {
     throw new PageStoreError(`page "${nextSlug}" already exists`, 409);
   }
-  const writeReference = options.writeReference ?? writeTextFile;
+  const writeReference = options.writeReference ?? writeFileAtomic;
   const prepared = await prepareMove(options);
 
   if (readSource(pagesDir, slug) !== prepared.source) {
@@ -310,7 +300,7 @@ export async function deleteFolder(
     throw new PageStoreError(`folder "${folder}" does not exist`, 404);
   }
 
-  const deletedPages = listFolderPages(pagesDir, folder);
+  const deletedPages = listPages(pagesDir, { folder }).map(({ slug }) => slug);
   const comments = await readAll(commentsDir);
   const nextComments = { ...comments };
   let deletedComments = 0;

@@ -2,11 +2,8 @@ import type { MiddlewareApp } from "./middleware";
 import { execFile } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
-import type { Plugin } from "vite";
-
-import { sendJson } from "./comments-server";
-
-export const BLAME_ROUTE = "/__playground/blame";
+import { badRequest, sendJson } from "./http";
+import { BLAME_ROUTE } from "../src/routes";
 
 /** Mirrors `BlameRange` from `@flanksource/clicky-ui/file-findings`. */
 export type BlameRange = {
@@ -68,14 +65,12 @@ export function parseBlamePorcelain(output: string): { source: string; ranges: B
 
 /** A repository-relative path that stays inside the checkout; throws for anything else. */
 export function assertRepoPath(path: string | null): string {
-  if (!path) throw new BlameRequestError("blame needs ?path=<file relative to the repository root>");
+  if (!path) throw badRequest("blame needs ?path=<file relative to the repository root>");
   if (isAbsolute(path) || path.split(/[\\/]/).includes("..")) {
-    throw new BlameRequestError(`blame path ${JSON.stringify(path)} must be relative to the repository root, without ".."`);
+    throw badRequest(`blame path ${JSON.stringify(path)} must be relative to the repository root, without ".."`);
   }
   return path;
 }
-
-export class BlameRequestError extends Error {}
 
 export async function blameFile(cwd: string, path: string): Promise<FileBlame> {
   const { stdout } = await run("git", ["-C", cwd, "blame", "--porcelain", "--", path], { maxBuffer: MAX_BUFFER });
@@ -106,14 +101,3 @@ export function registerBlameMiddleware({ middlewares, cwd }: { middlewares: Mid
   });
 }
 
-export function playgroundBlame({ cwd }: { cwd: string }): Plugin {
-  return {
-    name: "playground-blame",
-    configureServer(server) {
-      registerBlameMiddleware({ middlewares: server.middlewares, cwd });
-    },
-    configurePreviewServer(server) {
-      registerBlameMiddleware({ middlewares: server.middlewares, cwd });
-    },
-  };
-}

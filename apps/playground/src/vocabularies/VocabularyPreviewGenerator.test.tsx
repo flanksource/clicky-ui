@@ -9,6 +9,8 @@ import { BrowserSessionContext, createBrowserSession } from "../browser-mode/ses
 import { loadBrowserProject, prepareBrowserProject } from "../browser-mode/load-project";
 import type { EffectiveProfile } from "../browser-mode/runtime-profile";
 import { VocabularyPreviewGenerator } from "./VocabularyPreviewGenerator";
+// Loaded here so the generator's lazy import of it resolves within a test's wait.
+import "./BrowserPreviewGenerator";
 import type { PreviewJob } from "./previews";
 import { VocabularyGenerationHost, VocabularyProvider } from "./config";
 import { useVocabulary } from "./context";

@@ -12,7 +12,7 @@ async function fixture() {
   mkdirSync(".tmp", { recursive: true });
   const root = mkdtempSync(resolve(".tmp/dependency-defaults-")); cleanup.push(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(resolve(root, "package.json"), '{"name":"example","dependencies":{"keep":"^1"}}\n');
-  const app = productionMiddleware(); registerDependencyDefaults({ ...app, root, workspaceRoot: root });
+  const app = productionMiddleware(); registerDependencyDefaults({ ...app, logger: { error: () => undefined }, root, workspaceRoot: root });
   await new Promise<void>(done => app.server.listen(0, "127.0.0.1", done));
   cleanup.push(() => new Promise<void>((done, reject) => app.server.close(error => error ? reject(error) : done())));
   const address = app.server.address(); if (!address || typeof address === "string") throw new Error("Missing test server address");

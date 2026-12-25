@@ -1,14 +1,12 @@
 import { isAbsolute, resolve } from "node:path";
-import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs";
-import { build, type InlineConfig, type Plugin } from "vite";
+import { existsSync, watch, type FSWatcher } from "node:fs";
+import { build, type InlineConfig, type Plugin, type ViteDevServer } from "vite";
 import { registerBookmarkletMiddleware } from "./bookmarklet-middleware";
-export { registerBookmarkletMiddleware } from "./bookmarklet-middleware";
-import {
-  BOOKMARKLET_ROUTE,
-} from "../src/bookmarklet/model";
+import { describeError } from "./http";
+import { BOOKMARKLET_ROUTE } from "../src/routes";
 
-/** The grabber host as one classic script defining `PlaygroundGrabber`; shared by the bookmarklet and the Chrome extension. */
-export function grabberHostBuild(root: string) {
+/** The grabber host as one classic script defining `PlaygroundGrabber`. */
+function grabberHostBuild(root: string) {
   return {
     configFile: false,
     root,
@@ -27,16 +25,13 @@ export function grabberHostBuild(root: string) {
   } satisfies InlineConfig;
 }
 
-export function playgroundBookmarklet(options: {
-  root: string;
-  dir: string;
-  compiled?: boolean;
-}): Plugin {
+/** The bundled grabber host, rebuilt for a dev server when a file it came from changes. */
+export function bookmarkletBundle(root: string) {
   let script = "";
   let bundleError: string | undefined;
   let dependencies = new Set<string>();
   const bundle = async () => {
-    const config = grabberHostBuild(options.root);
+    const config = grabberHostBuild(root);
     await build({
       ...config,
       build: { ...config.build, write: false },
@@ -58,53 +53,51 @@ export function playgroundBookmarklet(options: {
     });
   };
 
+  async function serve(server: ViteDevServer): Promise<void> {
+    await bundle();
+    let rebuild = Promise.resolve();
+    const watchers = new Map<string, FSWatcher>();
+    const observe = () => {
+      for (const path of dependencies) {
+        if (!isAbsolute(path) || !existsSync(path) || watchers.has(path)) continue;
+        const watcher = watch(path, { persistent: false }, () => changed(path));
+        watcher.on("error", cause => { script = ""; bundleError = cause.message; });
+        watchers.set(path, watcher);
+      }
+    };
+    const changed = (path: string) => {
+      if (!dependencies.has(path)) return;
+      rebuild = rebuild.then(bundle).then(observe).catch((cause: unknown) => {
+        script = "";
+        bundleError = describeError(cause);
+      });
+    };
+    observe();
+    server.httpServer?.once("close", () => { for (const watcher of watchers.values()) watcher.close(); });
+  }
+
+  return {
+    serve,
+    script: () => script,
+    bundleError: () => bundleError,
+    /** The script for a `vite build` output. */
+    async asset() {
+      await bundle();
+      return { type: "asset" as const, fileName: BOOKMARKLET_ROUTE.slice(1), source: script };
+    },
+  };
+}
+
+export function playgroundBookmarklet(options: { root: string; dir: string }): Plugin {
+  const bundle = bookmarkletBundle(options.root);
   return {
     name: "playground-bookmarklet",
     async configureServer(server) {
-      if (options.compiled) {
-        script = readFileSync(resolve(options.root, "dist", BOOKMARKLET_ROUTE.slice(1)), "utf8");
-      } else {
-        await bundle();
-        let rebuild = Promise.resolve();
-        const watchers = new Map<string, FSWatcher>();
-        const observe = () => {
-          for (const path of dependencies) {
-            if (!isAbsolute(path) || !existsSync(path) || watchers.has(path)) continue;
-            const watcher = watch(path, { persistent: false }, () => changed(path));
-            watcher.on("error", cause => { script = ""; bundleError = cause.message; });
-            watchers.set(path, watcher);
-          }
-        };
-        const changed = (path: string) => {
-          if (!dependencies.has(path)) return;
-          rebuild = rebuild.then(bundle).then(observe).catch((cause: unknown) => {
-            script = "";
-            bundleError = cause instanceof Error ? cause.message : String(cause);
-          });
-        };
-        observe();
-        server.httpServer?.once("close", () => { for (const watcher of watchers.values()) watcher.close(); });
-      }
-      registerBookmarkletMiddleware({ middlewares: server.middlewares, dir: options.dir, script: () => script, bundleError: () => bundleError });
-    },
-    configurePreviewServer(server) {
-      script = readFileSync(
-        resolve(
-          options.root,
-          server.config.build.outDir,
-          BOOKMARKLET_ROUTE.slice(1),
-        ),
-        "utf8",
-      );
-      registerBookmarkletMiddleware({ middlewares: server.middlewares, dir: options.dir, script: () => script, bundleError: () => bundleError });
+      await bundle.serve(server);
+      registerBookmarkletMiddleware({ middlewares: server.middlewares, logger: server.config.logger, dir: options.dir, script: bundle.script, bundleError: bundle.bundleError });
     },
     async generateBundle() {
-      await bundle();
-      this.emitFile({
-        type: "asset",
-        fileName: BOOKMARKLET_ROUTE.slice(1),
-        source: script,
-      });
+      this.emitFile(await bundle.asset());
     },
   };
 }

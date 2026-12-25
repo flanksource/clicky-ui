@@ -1,5 +1,7 @@
 import {
   useCallback,
+  lazy,
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -31,14 +33,13 @@ import {
   resolveAnchor,
   type Box,
 } from "../comments/dom-anchor";
-import { writeClipboard } from "../comments/clipboard";
+import { writeClipboard } from "../../../../packages/ui/src/comments/gavel/clipboard";
 import { LIVE_SERVER } from "../live-server";
 import { usePageReload } from "../page-reload";
 import { EditingScope, setRemoved } from "@flanksource/page-runtime/editing";
 import { beginEditWrite } from "../visual-edit/edit-state";
 import { useBrowserSession } from "../browser-mode/session";
-import { FrameReviewProvider } from "../browser-mode/FrameReviewProvider";
-import { request } from "../comments/useComments";
+import { requestJson } from "../api";
 import {
   copyElement,
   downloadElement,
@@ -46,10 +47,12 @@ import {
   reviewContent,
   type ExportFormat,
 } from "./export";
+import { SOURCES_ROUTE } from "../routes";
 
 const EXPORT_FORMATS: ExportFormat[] = ["svg", "png", "html"];
 
-const SOURCES_ROUTE = "/__playground/sources";
+// Browser mode only, and it carries the page runtime host.
+const FrameReviewProvider = lazy(async () => ({ default: (await import("../browser-mode/FrameReviewProvider")).FrameReviewProvider }));
 const REVIEW_ID = /^[A-Za-z][A-Za-z0-9:_-]*$/;
 
 type Reviewable = { id: string; element: HTMLElement; box: Box };
@@ -77,7 +80,7 @@ function latestDecision(
 }
 
 async function sourceRequest(slug: string): Promise<string> {
-  const payload = await request<{ source: string }>(
+  const payload = await requestJson<{ source: string }>(
     `${SOURCES_ROUTE}?slug=${encodeURIComponent(slug)}`,
   );
   if (typeof payload.source !== "string") throw new Error("Could not read page source");
@@ -88,7 +91,7 @@ async function mutateSource(
   method: "POST" | "DELETE",
   body: Record<string, unknown>,
 ): Promise<void> {
-  await request(`${SOURCES_ROUTE}/reviewables`, {
+  await requestJson(`${SOURCES_ROUTE}/reviewables`, {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -97,7 +100,9 @@ async function mutateSource(
 
 export function ReviewProvider(props: Parameters<typeof LocalReviewProvider>[0]) {
   const browser = useBrowserSession();
-  return browser ? <FrameReviewProvider {...props} session={browser} /> : <LocalReviewProvider {...props} />;
+  if (!browser) return <LocalReviewProvider {...props} />;
+  // The page mounts only once the module is here: mounting it first would load its frame twice.
+  return <Suspense fallback={<p role="status">Loading review…</p>}><FrameReviewProvider {...props} session={browser} /></Suspense>;
 }
 
 function LocalReviewProvider({

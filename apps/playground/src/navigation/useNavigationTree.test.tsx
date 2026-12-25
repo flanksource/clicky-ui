@@ -258,6 +258,27 @@ describe("useNavigationTree", () => {
     });
   });
 
+  const workspaceFiles = (events: Array<{ path: string; op: string }>) =>
+    act(() => { window.dispatchEvent(new CustomEvent("playground:workspace-files", { detail: { repositoryId: REPO, events } })); });
+
+  it("reloads only the loaded repository folders holding changed files, and re-reads the root on a rescan", async () => {
+    const loaded = [repoFolder("docs", { open: true, children: [] }), repoFolder("src", { open: true, children: [] })];
+    stubNavigation(() => ({ children: loaded }));
+    const { result } = mount();
+    await waitFor(() => expect(result.current.section.groups).toHaveLength(2));
+    const versions = () => result.current.section.groups!.map((group) => group.version);
+    const [docs, src] = versions();
+
+    workspaceFiles([{ path: "docs/a.md", op: "changed" }]);
+    expect(versions().map((version, index) => version !== [docs, src][index])).toEqual([true, false]);
+    expect(requests).toHaveLength(1);
+
+    const edited = versions();
+    workspaceFiles([{ path: "", op: "rescan" }]);
+    expect(versions().map((version, index) => version !== edited[index])).toEqual([true, true]);
+    await waitFor(() => expect(requests.map((params) => params.get("node"))).toEqual(["", ""]));
+  });
+
   it("lets only page rows start or receive a drag, handing the page move its own slug and folder vocabulary", async () => {
     stubNavigation(() => ({ children: [] }));
     const { result } = mount();

@@ -1,20 +1,24 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { readBrowserProject } from "./production-project";
+import { playgroundRoot } from "./testing/playground-root";
 import { readPagesFile, writePagesFile } from "./pages-store";
 import { updatePageDependency } from "../src/browser-mode/dependencies";
 
 const roots: string[] = [];
+function fixtureRoot(prefix: string): string {
+  const { base, root } = playgroundRoot(prefix);
+  roots.push(base);
+  return root;
+}
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 
 it("rechecks source and header changes without refreshing the saved census and rejects stale writeback", async () => {
-  await mkdir(".tmp", { recursive: true });
-  const root = await mkdtemp(resolve(".tmp/runtime-dependencies-")); roots.push(root);
+  const root = fixtureRoot("runtime-dependencies-");
   const pages = resolve(root, "src/pages");
-  await mkdir(pages, { recursive: true }); await mkdir(resolve(root, "docs"));
-  await writeFile(resolve(root, "docs/browser-mode-compatibility.json"), JSON.stringify({ version: 1, configuration: { aliases: {}, libraryImports: [] }, pages: [] }));
+  await mkdir(pages, { recursive: true });
   const original = 'import { parse } from "yaml"; export default () => <p>{parse("name: Ada").name}</p>;';
   await writeFile(resolve(pages, "report.tsx"), original);
   await writeFile(resolve(pages, "other.tsx"), original);
@@ -31,10 +35,8 @@ it("rechecks source and header changes without refreshing the saved census and r
 });
 
 it("accepts local package names for a page check without writing them into a header", async () => {
-  await mkdir(".tmp", { recursive: true });
-  const root = await mkdtemp(resolve(".tmp/runtime-local-")); roots.push(root);
-  await mkdir(resolve(root, "src/pages"), { recursive: true }); await mkdir(resolve(root, "docs"));
-  await writeFile(resolve(root, "docs/browser-mode-compatibility.json"), JSON.stringify({ version: 1, configuration: { aliases: {} }, pages: [] }));
+  const root = fixtureRoot("runtime-local-");
+  await mkdir(resolve(root, "src/pages"), { recursive: true });
   await writeFile(resolve(root, "src/pages/report.tsx"), 'import {Card} from "@acme/local/card"; export default Card;');
   const project = await readBrowserProject({ root, slug: "report", packages: ["@acme/local"], sourceRoots: [{ directory: resolve(root, "src/pages"), url: "/source/" }] });
   expect(project).toMatchObject({ compatible: true, manifest: { dependencies: {} } });

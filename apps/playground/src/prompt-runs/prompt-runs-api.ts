@@ -7,9 +7,11 @@ import type {
 import type { CommentElementCaptureContext } from "../../plugins/comments-model";
 import type { PromptRun } from "../../plugins/prompt-runs-server";
 import type { WorkspaceFile } from "../../plugins/workspace-files-server";
-import { PLAYGROUND_COMMENT_AUTHOR, request } from "../comments/useComments";
+import { requestJson } from "../api";
+import { PLAYGROUND_COMMENT_AUTHOR } from "../comments/useComments";
 import { directoryEntries, documentJson } from "../documents/api";
 import type { DocumentRepository } from "../documents/types";
+import { DOCUMENTS_ROUTE, PROMPTS_ROUTE, PROMPT_RUNS_ROUTE, WORKSPACE_FILES_ROUTE } from "../routes";
 
 export type {
   CaptainPromptDetail,
@@ -18,10 +20,7 @@ export type {
   WorkspaceFile,
 };
 
-export const WORKSPACE_FILES_ROUTE = "/__playground/workspace-files";
 
-const PROMPTS_ROUTE = "/__playground/prompts";
-const PROMPT_RUNS_ROUTE = "/__playground/prompt-runs";
 
 export type PromptDetailResponse = {
   directory?: string;
@@ -33,27 +32,27 @@ export type PromptDetailResponse = {
 };
 
 export async function fetchPrompts(page?: string): Promise<CaptainPromptSummary[]> {
-  const { prompts } = await request<{ prompts: CaptainPromptSummary[] }>(
+  const { prompts } = await requestJson<{ prompts: CaptainPromptSummary[] }>(
     `${PROMPTS_ROUTE}${page ? `?${new URLSearchParams({ page })}` : ""}`,
   );
   return prompts;
 }
 
 export function fetchPrompt(id: string, page?: string): Promise<PromptDetailResponse> {
-  return request<PromptDetailResponse>(
+  return requestJson<PromptDetailResponse>(
     `${PROMPTS_ROUTE}/${encodeURIComponent(id)}${page ? `?${new URLSearchParams({ page })}` : ""}`,
   );
 }
 
 export async function fetchPromptRuns(): Promise<PromptRun[]> {
-  const { runs } = await request<{ runs: PromptRun[] }>(PROMPT_RUNS_ROUTE);
+  const { runs } = await requestJson<{ runs: PromptRun[] }>(PROMPT_RUNS_ROUTE);
   return runs;
 }
 
 /** The checkout's files for the file / git picker, changed files first. */
 export async function fetchWorkspaceFiles(page?: string, directory?: string): Promise<WorkspaceFile[]> {
   if (page?.startsWith("document:")) {
-    const target = await documentJson<{ repository: DocumentRepository; path: string }>(`/__playground/documents/target?${new URLSearchParams({ id: page })}`);
+    const target = await documentJson<{ repository: DocumentRepository; path: string }>(`${DOCUMENTS_ROUTE}/target?${new URLSearchParams({ id: page })}`);
     const path = target.path.split("/").slice(0, -1).join("/") || ".";
     const children = await directoryEntries({ root: target.repository.root, path, overrides: [], includeIgnored: true });
     return children.filter((entry) => !entry.directory).map((entry) => {
@@ -62,7 +61,7 @@ export async function fetchWorkspaceFiles(page?: string, directory?: string): Pr
       return { path: directory ? absolute.slice(directory.length + 1) : entry.name };
     });
   }
-  const { files } = await request<{ files: WorkspaceFile[] }>(
+  const { files } = await requestJson<{ files: WorkspaceFile[] }>(
     WORKSPACE_FILES_ROUTE,
   );
   return files;
@@ -80,7 +79,7 @@ export async function startPromptRun(input: {
   anchor: string;
   element: CommentElementCaptureContext;
 }): Promise<PromptRun> {
-  const { run } = await request<{ run: PromptRun }>(PROMPT_RUNS_ROUTE, {
+  const { run } = await requestJson<{ run: PromptRun }>(PROMPT_RUNS_ROUTE, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...input, author: PLAYGROUND_COMMENT_AUTHOR }),

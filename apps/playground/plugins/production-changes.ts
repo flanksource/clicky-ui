@@ -2,6 +2,7 @@ import { watch } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import type { Middleware } from "./middleware";
+import { CHANGES_ROUTE } from "../src/routes";
 import type { PackageCatalog } from "@flanksource/page-runtime/publication";
 
 export function productionChanges(options: { roots: string[]; changed: (file: string) => void; packages: { current(): PackageCatalog; subscribe(listener: (catalog: PackageCatalog) => void): () => void } }) {
@@ -20,7 +21,7 @@ export function productionChanges(options: { roots: string[]; changed: (file: st
   };
   const watchers = options.roots.map(root => watch(root, { recursive: true }, (_event, file) => { if (file) changed(`${root}/${file}`); }));
   const middleware: Middleware = (request, response, next) => {
-    if (request.url !== "/__playground/changes") { next(); return; }
+    if (request.url !== CHANGES_ROUTE) { next(); return; }
     response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
     clients.add(response); send(response); sendPackages(response, options.packages.current());
     response.once("close", () => clients.delete(response));

@@ -1,21 +1,7 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  randomBytes,
-  randomUUID,
-} from "node:crypto";
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, join } from "node:path";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+import { readJsonStore, writeFileAtomic, writeJsonStore } from "./files";
 
 import type { PromptRun } from "./prompt-runs-server";
 import type { StoredAuthor } from "./comments-store";
@@ -29,6 +15,8 @@ export type PromptAssociation = PromptRun & {
   files?: string[];
 };
 
+const PRIVATE = { mode: 0o600 };
+
 export class PromptAssociations {
   private readonly file: string;
   private readonly inputs: string;
@@ -39,17 +27,19 @@ export class PromptAssociations {
     this.inputs = join(dir, "prompt-inputs");
     mkdirSync(this.inputs, { recursive: true, mode: 0o700 });
     const keyPath = join(this.inputs, ".key");
-    if (!existsSync(keyPath)) this.atomic(keyPath, randomBytes(32));
+    if (!existsSync(keyPath)) writeFileAtomic(keyPath, randomBytes(32), PRIVATE);
     this.key = readFileSync(keyPath);
     if (this.key.length !== 32)
       throw new Error("invalid protected prompt-input key");
   }
   all(): PromptAssociation[] {
-    if (!existsSync(this.file)) return [];
-    const value: unknown = JSON.parse(readFileSync(this.file, "utf8"));
-    if (!Array.isArray(value))
-      throw new Error("prompt association store must contain an array");
-    return value as PromptAssociation[];
+    return readJsonStore(this.file, {
+      empty: () => [],
+      parse: (value, file) => {
+        if (!Array.isArray(value)) throw new Error(`${file}: prompt association store must contain an array`);
+        return value as PromptAssociation[];
+      },
+    });
   }
   save(association: PromptAssociation): void {
     const records = this.all();
@@ -58,7 +48,7 @@ export class PromptAssociations {
     );
     if (index < 0) records.unshift(association);
     else records[index] = association;
-    this.atomic(this.file, JSON.stringify(records, null, 2));
+    writeJsonStore(this.file, records, PRIVATE);
   }
   protect(id: string, input: unknown): void {
     const nonce = randomBytes(12);
@@ -67,9 +57,10 @@ export class PromptAssociations {
       cipher.update(JSON.stringify(input), "utf8"),
       cipher.final(),
     ]);
-    this.atomic(
+    writeFileAtomic(
       this.inputPath(id),
       Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]),
+      PRIVATE,
     );
   }
   input<T>(id: string): T {
@@ -95,16 +86,5 @@ export class PromptAssociations {
     if (!/^[a-f0-9-]{36}$/.test(id))
       throw new Error("invalid prompt association identity");
     return join(this.inputs, `${id}.bin`);
-  }
-  private atomic(path: string, value: string | Buffer): void {
-    const temporary = `${path}.${randomUUID()}.tmp`;
-    writeFileSync(temporary, value, { mode: 0o600, flag: "wx", flush: true });
-    renameSync(temporary, path);
-    const directory = openSync(dirname(path), "r");
-    try {
-      fsyncSync(directory);
-    } finally {
-      closeSync(directory);
-    }
   }
 }

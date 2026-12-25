@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import gavelFill from "@iconify-icons/ph/gavel-fill";
 import gavelLight from "@iconify-icons/ph/gavel-light";
-import { EXTENSION_ICON_SIZES, GAVEL_FILLED_SVG, GAVEL_SVG, extensionIconSvg } from "./gavel-icon";
+import { GAVEL_FILLED_SVG, GAVEL_SVG } from "./gavel-icon";
 
 const parse = (markup: string) => new DOMParser().parseFromString(markup, "image/svg+xml");
 
@@ -17,21 +17,5 @@ describe("gavel icon markup", () => {
 
   it("differs between the outline and the filled gavel", () => {
     expect(GAVEL_SVG).not.toBe(GAVEL_FILLED_SVG);
-  });
-});
-
-describe("extensionIconSvg", () => {
-  const document = parse(extensionIconSvg());
-
-  it("is a valid square SVG with the gavel in white on a blue rounded square", () => {
-    const svg = document.documentElement;
-    expect([document.querySelector("parsererror"), svg.getAttribute("viewBox")]).toEqual([null, "0 0 128 128"]);
-    expect(svg.querySelector("rect")?.getAttribute("fill")).toBe("#2563eb");
-    expect(extensionIconSvg()).not.toContain("currentColor");
-    expect(svg.querySelector("g path")?.getAttribute("fill")).toBe("#fff");
-  });
-
-  it("covers the sizes Chrome asks the manifest for", () => {
-    expect(EXTENSION_ICON_SIZES).toEqual([16, 32, 48, 128]);
   });
 });

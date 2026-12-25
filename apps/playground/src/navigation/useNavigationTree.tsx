@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { AppShellNavDrag, AppShellNavSection } from "@flanksource/clicky-ui";
 import type { SidebarState } from "../sidebar-state";
+import { asError } from "../api";
 import { fetchNavigation } from "./api";
 import { pageOnlyDrag } from "./drag";
 import { collectOpenKeys, fillInlineChildren, mapEntries, type MappingContext, type NavChildren } from "./mapping";
 import { entryMenus, type NavigationMenuDeps } from "./menus";
-import { HARD_REFRESH_EVENTS, SOFT_REFRESH_EVENTS } from "./refresh";
+import { HARD_REFRESH_EVENTS, SOFT_REFRESH_EVENTS, WORKSPACE_FILES_EVENT } from "./refresh";
 import type { NavigationEntry, NavigationQuery } from "./types";
+import { useDebouncedRequest } from "./useDebouncedRequest";
+import { staleFolderKeys, type WorkspaceFilesDetail } from "./workspace-files";
 
 /** Typing waits this long before asking the server; the box and the visible tree react immediately. */
 const SEARCH_DEBOUNCE_MS = 200;
@@ -25,15 +28,6 @@ export type NavigationTree = {
   loading: boolean;
 };
 
-function useDebounced<T>(value: T, delay: number): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(value), delay);
-    return () => window.clearTimeout(timer);
-  }, [value, delay]);
-  return settled;
-}
-
 function useEventCounter(events: readonly string[]): number {
   const [count, increment] = useReducer((value: number) => value + 1, 0);
   useEffect(() => {
@@ -43,8 +37,6 @@ function useEventCounter(events: readonly string[]): number {
   }, [events]);
   return count;
 }
-
-const asError = (cause: unknown): Error => (cause instanceof Error ? cause : new Error(String(cause)));
 
 /**
  * The unified sidebar tree: one `AppShellNavSection` over `GET /__playground/navigation`.
@@ -70,9 +62,15 @@ export function useNavigationTree({
   drag: AppShellNavDrag;
   menu: NavigationMenuDeps;
 }): NavigationTree {
-  const q = useDebounced(sidebar.query, SEARCH_DEBOUNCE_MS);
   const hard = useEventCounter(HARD_REFRESH_EVENTS);
   const soft = useEventCounter(SOFT_REFRESH_EVENTS);
+  const [rescans, rescanned] = useReducer((value: number) => value + 1, 0);
+  const q = useDebouncedRequest({
+    query: sidebar.query,
+    delay: SEARCH_DEBOUNCE_MS,
+    rerunKey: JSON.stringify([sidebar.sort, sidebar.filters, sidebar.age, hard, activeSlug, soft, rescans]),
+    run: (_query, signal) => loadRoot(signal),
+  });
   const generation = JSON.stringify([sidebar.sort, sidebar.filters, sidebar.age, q, hard]);
 
   const current = useMemo<NodeStore>(() => ({ generation, nodes: new Map() }), [generation]);
@@ -93,12 +91,11 @@ export function useNavigationTree({
   });
   const mapping = useRef<MappingContext | null>(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
+  const loadRoot = (signal: AbortSignal) => {
     const request = ++rootRequests.current;
     const requested = store.current;
     const { activeSlug: active, params: queried } = latest.current;
-    fetchNavigation({ node: "", ...queried, ...(active ? { active } : {}) }, controller.signal).then(
+    fetchNavigation({ node: "", ...queried, ...(active ? { active } : {}) }, signal).then(
       (response) => {
         if (request !== rootRequests.current || store.current !== requested) return;
         fillInlineChildren(requested.nodes, response.children);
@@ -106,12 +103,27 @@ export function useNavigationTree({
         setError(null);
       },
       (cause: unknown) => {
-        if (controller.signal.aborted || request !== rootRequests.current) return;
+        if (signal.aborted || request !== rootRequests.current) return;
         setError(asError(cause));
       },
     );
-    return () => controller.abort();
-  }, [generation, activeSlug, soft]);
+  };
+
+  // Folder revisions outlive a change of query: a stale one only costs an extra read.
+  const fileRevisions = useRef(new Map<string, number>());
+  const [filesVersion, filesChanged] = useReducer((value: number) => value + 1, 0);
+  useEffect(() => {
+    const update = (event: Event) => {
+      const { repositoryId, events } = (event as CustomEvent<WorkspaceFilesDetail>).detail;
+      const stale = staleFolderKeys(store.current.nodes.keys(), repositoryId, events);
+      for (const key of stale) fileRevisions.current.set(key, (fileRevisions.current.get(key) ?? 0) + 1);
+      if (stale.length) filesChanged();
+      // Anything may have changed, including which folders the root lists.
+      if (events.some(({ op }) => op === "rescan")) rescanned();
+    };
+    window.addEventListener(WORKSPACE_FILES_EVENT, update);
+    return () => window.removeEventListener(WORKSPACE_FILES_EVENT, update);
+  }, []);
 
   const loadChildren = useCallback(
     (entry: NavigationEntry) => async (): Promise<NavChildren> => {
@@ -140,11 +152,12 @@ export function useNavigationTree({
       pageHref,
       generation,
       openKeys: root?.openKeys ?? new Set<string>(),
+      revisionOf: (key) => fileRevisions.current.get(key) ?? 0,
       childrenOf: (key) => current.nodes.get(key),
       loadChildren,
       menus: (entry) => entryMenus(entry, menu),
     }),
-    [activeSlug, sidebar.query, pageHref, generation, root, current, loadChildren, menu],
+    [activeSlug, sidebar.query, pageHref, generation, root, current, loadChildren, menu, filesVersion],
   );
   useLayoutEffect(() => {
     mapping.current = ctx;

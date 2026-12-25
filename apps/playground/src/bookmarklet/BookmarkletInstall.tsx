@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, Modal } from "@flanksource/clicky-ui";
-import { BOOKMARKLET_ROUTE } from "./model";
-import { writeClipboard } from "../comments/clipboard";
+import { writeClipboard } from "../../../../packages/ui/src/comments/gavel/clipboard";
+import { BOOKMARKLET_ROUTE } from "../routes";
 
 export function BookmarkletInstall({ onClose }: { onClose: () => void }) {
   const [copied, setCopied] = useState(false);

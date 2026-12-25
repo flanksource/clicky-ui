@@ -7,7 +7,6 @@ export type VocabularyState = {
   vocabulary: CommentVocabulary | undefined;
   snapshot: VocabularySnapshot | null;
   error: unknown;
-  refreshing: boolean;
   retry: () => void;
   failures: PreviewIssue[];
   previews: VocabularyPreviews;

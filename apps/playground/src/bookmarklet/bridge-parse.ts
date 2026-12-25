@@ -1,8 +1,7 @@
 import { externalUrl, type AnchorState, type HostState, type Presentation, type Selection } from "./model";
 
 /*
- * Validation of the messages a grabber host sends its panel. Both panels (the
- * playground's and the extension's bundled gavel panel) read them through here.
+ * Validation of the messages the grabber host sends its panel.
  */
 
 export function validateParentOrigin(parentOrigin: string) {

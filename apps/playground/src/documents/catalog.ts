@@ -1,29 +1,20 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { FolderPageEntry, MarkdownPageEntry } from "../registry";
-import { repositories, documentError, documentJson, workspaceURL } from "./api";
+import { queryClient, useQueryError } from "../query-client";
+import { repositories, documentJson, workspaceURL } from "./api";
 import { documentPath, folderPath, type DocumentRepository } from "./types";
 
-let catalog: DocumentRepository[] = [];
-let catalogError: Error | null = null;
-let version = 0;
-const listeners = new Set<() => void>();
 const entries = new Map<string, MarkdownPageEntry>();
-function emit() {
-  version++;
-  for (const listener of listeners) listener();
-}
+const NO_REPOSITORIES: DocumentRepository[] = [];
+const repositoriesQuery = { queryKey: ["repositories"] as const, queryFn: repositories, refetchOnWindowFocus: false };
+
+/** Re-reads the list, ignoring a read sent before whatever changed it. A failure is kept on the query. */
 export async function refreshRepositories() {
-  try {
-    catalog = await repositories();
-    catalogError = null;
-    emit();
-  } catch (cause) {
-    catalogError = documentError(cause);
-    emit();
-  }
+  await queryClient.cancelQueries({ queryKey: repositoriesQuery.queryKey });
+  await queryClient.prefetchQuery({ ...repositoriesQuery, staleTime: 0 });
 }
 export function repositoryById(id: string) {
-  return catalog.find((repo) => repo.id === id);
+  return queryClient.getQueryData<DocumentRepository[]>(repositoriesQuery.queryKey)?.find((repo) => repo.id === id);
 }
 export function repositoryFor(id: string) {
   return repositoryById(documentPath(id).repositoryId);
@@ -73,21 +64,11 @@ export function repositoryFolderPage(id: string): FolderPageEntry {
   };
 }
 export function useRepositoryCatalog() {
-  useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    () => version,
-  );
-  useEffect(() => {
-    void refreshRepositories();
-  }, []);
+  const query = useQuery(repositoriesQuery, queryClient);
+  const error = useQueryError(query, "repositories");
   return {
-    repositories: catalog,
-    error: catalogError,
+    repositories: query.data ?? NO_REPOSITORIES,
+    error,
     refresh: refreshRepositories,
   };
 }

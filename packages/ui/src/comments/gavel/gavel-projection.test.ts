@@ -84,6 +84,33 @@ it.each([
   expect(root?.assignee).toEqual(expected);
 });
 
+it("links the Gavel assignee and its replies to the recorded session", () => {
+  const assignee = { kind: "agent", id: "gavel:actor-1", label: "Gavel agent" };
+  const playgroundAuthor = { name: "Gavel agent", kind: "agent" as const };
+  const [root, reply, olderReply, otherReply, stored] = project({
+    ...native,
+    assignee,
+    content: { ...native.content, agentRun: { sessionId: "session-9", requestedAt: "2026-11-01T10:05:00Z", state: "sent" } },
+    messages: [
+      { id: "reply", bodyMarkdown: "Done", author: assignee, createdAt: "2026-11-01T10:06:00Z" },
+      { id: "old", bodyMarkdown: "Earlier reply", author: assignee, createdAt: "2026-11-01T10:04:00Z" },
+      { id: "other", bodyMarkdown: "Other reply", author: { ...assignee, id: "gavel:actor-2" }, createdAt: "2026-11-01T10:06:00Z" },
+      { id: "stored", bodyMarkdown: "Stored author", author: assignee, createdAt: "2026-11-01T10:07:00Z", content: { playground: { page: "https://example.com/", author: playgroundAuthor } } },
+    ],
+  }, { attachmentUrl });
+  expect([root?.assignee?.sessionId, reply?.author?.sessionId, olderReply?.author?.sessionId, otherReply?.author?.sessionId, stored?.author])
+    .toEqual(["session-9", "session-9", undefined, undefined, { ...playgroundAuthor, sessionId: "session-9" }]);
+});
+
+it("leaves an assignee that is not the hand-off's agent without a session", () => {
+  const [root] = project({
+    ...native,
+    assignee: { kind: "agent", id: "claude:other-session" },
+    content: { ...native.content, agentRun: { sessionId: "session-9", requestedAt: "2026-11-01T10:05:00Z", state: "sent" } },
+  }, { attachmentUrl });
+  expect(root?.assignee?.sessionId).toBeUndefined();
+});
+
 it("carries a reply's proposed patch, converting who decided it into an author", () => {
   const proposal = { ref: "refs/gavel/proposals/c-1/m-2", base: "abc123", commit: "def456", files: [{ path: "src/app.ts", additions: 3, deletions: 1 }], state: "proposed" as const };
   const decided = { ...proposal, state: "rejected" as const, decidedBy: { kind: "user", id: "u-1", label: "Ada" }, decidedAt: "2026-11-01T10:09:00Z", feedback: "Too broad" };

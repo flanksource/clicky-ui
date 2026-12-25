@@ -31,6 +31,8 @@ export const editState = {
     update({ draft: null, leaving: null }); leaving.run();
   },
 };
+/** Surfaces the failure of a write that did not hold navigation, such as posting a comment. */
+export function reportEditError(error: unknown) { update({ error, saved: false }); }
 export function beginEditWrite() {
   update({ writes: state.writes + 1, error: null, saved: false });
   return (error?: unknown) => {

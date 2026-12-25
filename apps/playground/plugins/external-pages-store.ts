@@ -1,18 +1,16 @@
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
 import { join } from "node:path";
 import { externalUrl, type ExternalPage } from "../src/bookmarklet/model";
+import { readJsonStore, writeJsonStore } from "./files";
+import { badRequest, HttpError, validated } from "./http";
+
+const storePath = (dir: string) => join(dir, "external-pages.json");
 
 export function readExternalPages(dir: string): ExternalPage[] {
-  const path = join(dir, "external-pages.json");
-  if (!existsSync(path)) return [];
-  const data: unknown = JSON.parse(readFileSync(path, "utf8"));
+  return readJsonStore(storePath(dir), { empty: () => [], parse: parseExternalPages });
+}
+
+function parseExternalPages(data: unknown, path: string): ExternalPage[] {
   if (!Array.isArray(data)) throw new Error(`${path}: expected an array`);
   const ids = new Set<string>();
   const urls = new Set<string>();
@@ -55,16 +53,17 @@ export function associateExternalPage(
       (key) => !["url", "title", "mergeInto"].includes(key),
     )
   ) {
-    throw new Error("Unexpected external-page field");
+    throw badRequest("Unexpected external-page field");
   }
   if (
     typeof input["url"] !== "string" ||
     typeof input["title"] !== "string" ||
     !input["title"].trim()
   ) {
-    throw new Error("External page url and title are required");
+    throw badRequest("External page url and title are required");
   }
-  const target = externalUrl(input["url"]);
+  const url = input["url"];
+  const target = validated(() => externalUrl(url));
   const pages = readExternalPages(dir);
   const existing = pages.find((page) => page.urls.includes(target.url));
   if (existing) {
@@ -72,7 +71,7 @@ export function associateExternalPage(
       input["mergeInto"] !== undefined &&
       input["mergeInto"] !== existing.id
     ) {
-      throw new Error("This URL already belongs to another comment set");
+      throw new HttpError("This URL already belongs to another comment set", 409);
     }
     return existing;
   }
@@ -80,7 +79,7 @@ export function associateExternalPage(
   if (input["mergeInto"] !== undefined) {
     const found = pages.find((entry) => entry.id === input["mergeInto"]);
     if (!found || found.base !== target.base)
-      throw new Error(
+      throw badRequest(
         "Merge requires an existing set for the same origin, path and fragment",
       );
     page = found;
@@ -94,9 +93,6 @@ export function associateExternalPage(
     };
     pages.push(page);
   }
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, "external-pages.json");
-  writeFileSync(`${path}.tmp`, `${JSON.stringify(pages, null, 2)}\n`, "utf8");
-  renameSync(`${path}.tmp`, path);
+  writeJsonStore(storePath(dir), pages);
   return page;
 }

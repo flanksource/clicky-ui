@@ -1,6 +1,7 @@
 import type { PageBridge } from "@flanksource/page-runtime/host";
 import type { ReviewActionRequest } from "@flanksource/page-runtime/host";
 import { exportElement, type ExportFormat } from "../review/export";
+import { EXPORTS_ROUTE } from "../routes";
 
 export async function reviewBlob(options: { bridge: PageBridge; request: ReviewActionRequest; format: ExportFormat; title: string }): Promise<Blob> {
   if (!options.request.content) throw new Error("Frame returned no review export content");
@@ -33,7 +34,7 @@ export async function reviewBlob(options: { bridge: PageBridge; request: ReviewA
 }
 
 export async function publishReviewBlob(options: { blob: Blob; format: ExportFormat; title: string }): Promise<string> {
-  const response = await fetch(`/__playground/exports/${options.title}.${options.format}`, { method: "PUT", headers: { "Content-Type": options.blob.type }, body: options.blob });
+  const response = await fetch(`${EXPORTS_ROUTE}/${options.title}.${options.format}`, { method: "PUT", headers: { "Content-Type": options.blob.type }, body: options.blob });
   const result = await response.json() as { url?: string; error?: string };
   if (!response.ok || typeof result.url !== "string") throw new Error(result.error ?? `Export publication failed: HTTP ${response.status}`);
   return new URL(result.url, location.href).href;

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Modal } from "@flanksource/clicky-ui";
-import { writeClipboard } from "./comments/clipboard";
+import { writeClipboard } from "../../../packages/ui/src/comments/gavel/clipboard";
 import { playgroundInstructions } from "./agent-instructions";
 
 export function PlaygroundAgentInstructions({

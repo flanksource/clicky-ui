@@ -4,9 +4,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { dirname, resolve } from "node:path";
 import { vocabularyPageFile } from "./vocabulary-registry";
 import { sessionScopeDirectory } from "./session-scope";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createServer, type ViteDevServer } from "vite";
 import { playgroundVocabularies } from "./vocabularies-server";
+import type { VocabularySnapshot } from "./vocabulary-directories";
 import { playgroundComments } from "./comments-server";
 import { readPage } from "./testing/comments-store";
 
@@ -62,6 +63,17 @@ afterEach(async () => {
   if (directory) rmSync(directory, { recursive: true, force: true });
 });
 
+/** The watcher reports a write a moment later, so read until the change shows. */
+function rediscovered(check: (snapshot: VocabularySnapshot) => void): Promise<VocabularySnapshot> {
+  return vi.waitFor(async () => {
+    const response = await fetch(`${origin}/__playground/vocabularies`);
+    expect(response.status).toBe(200);
+    const snapshot = (await response.json()) as VocabularySnapshot;
+    check(snapshot);
+    return snapshot;
+  }, { timeout: 5000 });
+}
+
 it("loads a directory into the picker API and resolves the same server-owned definitions on writes", async () => {
   const response = await fetch(`${origin}/__playground/vocabularies`);
   const snapshot = await response.json();
@@ -107,9 +119,11 @@ it.each([
   },
 ])("rejects $name", async ({ entries, error }) => {
   catalog(entries);
-  const response = await fetch(`${origin}/__playground/vocabularies`);
-  expect(response.status).toBe(500);
-  expect((await response.json()).error).toContain(error);
+  await vi.waitFor(async () => {
+    const response = await fetch(`${origin}/__playground/vocabularies`);
+    expect(response.status).toBe(500);
+    expect((await response.json()).error).toContain(error);
+  });
 });
 
 it("discovers new folders and refreshes metadata and preview revisions without restarting", async () => {
@@ -122,21 +136,12 @@ it("discovers new folders and refreshes metadata and preview revisions without r
     resolve(directory, "vocabs/colors/index.tsx"),
     `export const vocabulary = {alias:'colors',instructions:'Read colors',items:${JSON.stringify([{ ...item, type: "color", id: "color/accent" }])}}; export default () => null;`,
   );
-  const next = await (
-    await fetch(`${origin}/__playground/vocabularies`)
-  ).json();
-  expect(next.revision).not.toBe(first.revision);
-  expect(next.items.map((entry: typeof item) => entry.description)).toContain(
-    "Updated decision guidance",
-  );
-  expect(next.catalogs.map((entry: { alias: string }) => entry.alias)).toEqual([
-    "colors",
-    "shapes",
-  ]);
-  expect(
-    next.catalogs.find((entry: { alias: string }) => entry.alias === "shapes")
-      .page,
-  ).not.toBe(first.catalogs[0].page);
+  await rediscovered(next => {
+    expect(next.revision).not.toBe(first.revision);
+    expect(next.items.map(entry => entry.description)).toContain("Updated decision guidance");
+    expect(next.catalogs.map(entry => entry.alias)).toEqual(["colors", "shapes"]);
+    expect(next.catalogs.find(entry => entry.alias === "shapes")!.page).not.toBe(first.catalogs[0].page);
+  });
 });
 
 it("refreshes preview helpers and removes deleted catalogs without restarting", async () => {
@@ -147,11 +152,8 @@ it("refreshes preview helpers and removes deleted catalogs without restarting", 
     resolve(directory, "vocabs/shapes/specimen.ts"),
     "export const label = 'Revised decision preview';",
   );
-  const next = await (
-    await fetch(`${origin}/__playground/vocabularies`)
-  ).json();
-  expect(next.revision).not.toBe(first.revision);
-  const preview = await (await fetch(origin + next.catalogs[0].page)).text();
+  const next = await rediscovered(snapshot => expect(snapshot.revision).not.toBe(first.revision));
+  const preview = await (await fetch(origin + next.catalogs[0]!.page)).text();
   const helper = preview.match(/"([^"\n]*specimen\.ts\?vocabVersion=[^"\n]*)"/);
   expect(helper).not.toBeNull();
   expect(await (await fetch(origin + helper![1])).text()).toContain(
@@ -162,12 +164,9 @@ it("refreshes preview helpers and removes deleted catalogs without restarting", 
     resolve(directory, "vocabs/colors/index.tsx"),
     `export const vocabulary = {alias:'colors', instructions:'Read colors', items:${JSON.stringify([item])}}; export default () => null;`,
   );
-  await fetch(`${origin}/__playground/vocabularies`);
+  await rediscovered(snapshot => expect(snapshot.catalogs).toHaveLength(2));
   rmSync(resolve(directory, "vocabs/shapes"), { recursive: true });
-  const removed = await (
-    await fetch(`${origin}/__playground/vocabularies`)
-  ).json();
-  expect(removed.items).toEqual([{ ...item, catalog: "colors" }]);
+  await rediscovered(snapshot => expect(snapshot.items).toEqual([{ ...item, catalog: "colors" }]));
 });
 
 it("preserves raw asset imports and refreshes previews when their content changes", async () => {
@@ -179,11 +178,9 @@ it("preserves raw asset imports and refreshes previews when their content change
     resolve(directory, "vocabs/shapes/index.tsx"),
     `import label from './label.txt?raw'; export const vocabulary = {alias:'shapes',instructions:'Read shapes',items:${JSON.stringify([item])}}; export default () => <span>{label}</span>;`,
   );
-  const first = await (
-    await fetch(`${origin}/__playground/vocabularies`)
-  ).json();
+  const first = await rediscovered(next => expect(next.catalogs[0]!.instructions).toBe("Read shapes"));
   const preview = await (
-    await fetch(origin + first.catalogs[0].page)
+    await fetch(origin + first.catalogs[0]!.page)
   ).text();
   const asset = preview.match(/"([^"\n]*label\.txt\?[^"\n]*)"/);
   expect(asset).not.toBeNull();
@@ -195,10 +192,7 @@ it("preserves raw asset imports and refreshes previews when their content change
     resolve(directory, "vocabs/shapes/label.txt"),
     "Updated guidance",
   );
-  const next = await (
-    await fetch(`${origin}/__playground/vocabularies`)
-  ).json();
-  expect(next.revision).not.toBe(first.revision);
+  await rediscovered(next => expect(next.revision).not.toBe(first.revision));
 });
 
 it("resolves a vocabulary page slug to its file in the vocabulary root for session scoping", async () => {
@@ -214,30 +208,36 @@ it("serves versioned JSON imports as JavaScript modules", async () => {
     resolve(directory, "vocabs/shapes/index.tsx"),
     `import sizes from './sizes.json'; export const vocabulary = {alias:'shapes',instructions:'Read shapes',items:${JSON.stringify([item])}}; export default () => <span>{sizes.a4[0]}</span>;`,
   );
-  const snapshot = await (await fetch(`${origin}/__playground/vocabularies`)).json();
-  const preview = await (await fetch(origin + snapshot.catalogs[0].page)).text();
-  const json = preview.match(/"([^"\n]*sizes\.json\?[^"\n]*)"/);
-  expect(json?.[1]).toContain("vocabVersion=");
-  expect(await (await fetch(origin + json![1])).text()).toMatch(/export default/);
+  const json = await vi.waitFor(async () => {
+    const snapshot = await (await fetch(`${origin}/__playground/vocabularies`)).json();
+    const preview = await (await fetch(origin + snapshot.catalogs[0].page)).text();
+    const match = preview.match(/"([^"\n]*sizes\.json\?[^"\n]*)"/);
+    expect(match?.[1]).toContain("vocabVersion=");
+    return match![1]!;
+  });
+  expect(await (await fetch(origin + json)).text()).toMatch(/export default/);
 });
 
-it("rejects malformed definitions and blocks comment writes instead of using a stale catalog", async () => {
+it("reports a malformed definition and keeps taking comments against the last good catalog", async () => {
   await fetch(`${origin}/__playground/vocabularies`);
   catalog([{ ...item, description: "" }]);
-  const response = await fetch(`${origin}/__playground/vocabularies`);
-  expect(response.status).toBe(500);
-  expect((await response.json()).error).toContain("description");
+  await vi.waitFor(async () => {
+    const response = await fetch(`${origin}/__playground/vocabularies`);
+    expect(response.status).toBe(500);
+    expect((await response.json()).error).toContain("description");
+  });
   const posted = await fetch(`${origin}/__playground/comments`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       page: "welcome",
-      body: "No stale writes",
+      body: "[Decision](/?vocabulary=shapes%3Ashape%2Fdecision)",
       author: { name: "Reviewer", kind: "user" },
+      element: { source: "welcome.tsx", html: "<p>Welcome</p>" },
     }),
   });
-  expect(posted.status).toBe(500);
-  expect(await readPage(directory, "welcome")).toEqual([]);
+  expect(posted.status).toBe(201);
+  expect((await readPage(directory, "welcome"))[0]?.vocabularyRefs).toEqual([item]);
   catalog();
   const recovered = await (
     await fetch(`${origin}/__playground/vocabularies`)

@@ -5,7 +5,7 @@ import { sourceRoots, sourceUrl, type SourceRoot } from "./source-roots";
 import type { Census } from "../scripts/browser-mode-census-catalog";
 import type { BrowserProject } from "../src/browser-mode/project";
 import { sourceLink, sourceLocation, prepareSourceAliases } from "./production-links";
-import { inspectPage } from "../scripts/browser-mode-census";
+import { inspectPage, loadConfiguration } from "../scripts/browser-mode-census";
 import { readPageDependencies } from "../src/browser-mode/dependencies";
 import { resolveBrowserPage } from "./production-registry";
 import { sourceHash } from "./source-hash";
@@ -26,16 +26,17 @@ export function projectPath(options: { file: string; root: string; sourceRoots: 
 
 export async function readBrowserProject(options: { root: string; slug: string; sourceRoots: readonly SourceRoot[]; packages?: string[] }): Promise<BrowserProject> {
   options = { ...options, root: await realpath(options.root), sourceRoots: sourceRoots(options.sourceRoots) };
-  const [census, entry] = await Promise.all([readCompatibility(options.root), resolveBrowserPage(options)]);
+  const configuration = loadConfiguration(options.root);
+  const entry = await resolveBrowserPage(options);
   const source = await readFile(entry, "utf8");
   const entryFile = options.slug.startsWith("vocabularies/") ? `${options.slug}.tsx` : relative(resolve(options.root, "src/pages"), entry);
   const defaults = readDependencyDefaults(options);
-  const base = { entryFile, sourceHash: sourceHash(source), manifest: { dependencies: {} as Record<string, string> }, pageDependencies: {} as Record<string, string>, defaults, requiredPackages: [] as string[], configuration: { aliases: census.configuration.aliases, libraryImports: census.configuration.libraryImports ?? [], sourceRoots: [...options.sourceRoots] } };
+  const base = { entryFile, sourceHash: sourceHash(source), manifest: { dependencies: {} as Record<string, string> }, pageDependencies: {} as Record<string, string>, defaults, requiredPackages: [] as string[], configuration: { aliases: configuration.aliases, libraryImports: configuration.libraryImports, sourceRoots: [...options.sourceRoots] } };
   let page;
   try {
     base.pageDependencies = readPageDependencies({ source, file: base.entryFile });
     base.manifest.dependencies = { ...defaults.profile, ...defaults.workspace, ...base.pageDependencies };
-    page = await inspectPage({ root: options.root, file: entry, externalRoots: options.sourceRoots.map(root => root.directory), aliases: census.configuration.aliases, libraryImports: census.configuration.libraryImports ?? [], packages: [...Object.keys(base.manifest.dependencies), ...(options.packages ?? [])] });
+    page = await inspectPage({ root: options.root, file: entry, externalRoots: options.sourceRoots.map(root => root.directory), aliases: configuration.aliases, libraryImports: configuration.libraryImports, packages: [...Object.keys(base.manifest.dependencies), ...(options.packages ?? [])] });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return { ...base, compatible: false, issues: [{ blocking: true, class: "invalid-source", reason, fix: "Correct the page dependency header.", file: base.entryFile, line: Number(/:(\d+):/.exec(reason)?.[1] ?? 1) }] };
@@ -68,7 +69,7 @@ export async function readBrowserProject(options: { root: string; slug: string; 
   });
   const aliases: Record<string, string> = {};
   await forEachSourceInOrder({
-    sources: Object.entries(census.configuration.aliases),
+    sources: Object.entries(configuration.aliases),
     read: async ([name, path]) => ({ name, file: await realpath(resolve(options.root, path)) }),
     apply: ({ name, file }) => {
       if (!files.some(path => path === file || path.startsWith(file + "/"))) return;

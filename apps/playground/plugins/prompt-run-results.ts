@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { LinterResult } from "../../../packages/ui/src/data/lint/types";
 import { createRootComment, type CommentCreatedEvent } from "./comments-server";
@@ -12,6 +13,11 @@ function reviewFile(root: string, file: string, workDir = root): string {
   if (!path || path === ".." || path.startsWith("../") || !/\.(md|mdx|markdown)$/i.test(path))
     throw new LaunchHttpError(422, `Lint finding is outside the Markdown review: ${file}`);
   return path;
+}
+
+/** The same result of the same run is one root, even when two reconciles store it at once. */
+function resultRequestId(runId: string, page: string, anchor: string): string {
+  return `playground-prompt:${createHash("sha256").update(JSON.stringify([runId, page, anchor])).digest("hex")}`;
 }
 
 export async function persistPromptResult({
@@ -79,6 +85,7 @@ export async function persistPromptResult({
         ...fields,
         page,
         anchor: entry.anchor,
+        requestId: resultRequestId(entry.runId, page, entry.anchor),
         author: {
           name: entry.promptName,
           kind: "agent",

@@ -1,7 +1,8 @@
 import { commentsToMarkdown, groupByPage } from "./markdown";
 import type { DashboardState } from "./dashboard-state";
-import { COMMENTS_ROUTE, type PageComment } from "./useComments";
+import type { PageComment } from "./useComments";
 import { pageSourcePath } from "../documents/review-target";
+import { COMMENTS_ROUTE } from "../routes";
 
 export function dashboardCopy({
   comments,
@@ -79,8 +80,8 @@ export function dashboardCopy({
     "## Implement and resolve",
     "",
     "Process only matching open or in_progress roots that nobody else holds: skip a root whose assignee is not you. Read the full thread and captured context, acknowledge it, reproduce the requested behavior, implement the scoped fix, and verify it in the live browser and appropriate checks. Fetch and recheck the filtered set before editing and again before replying/resolving so human status changes and exclusions are respected. Track handled IDs and updatedAt values to avoid duplicate work; new IDs or changed feedback need another review.",
-    `Before starting work on a root, POST /__playground/comments/{id}/acknowledge with JSON {"author":${JSON.stringify(author)}}. That claims the thread (status in_progress, you as assignee) so a human can see it is being handled. A 409 means a human or another agent already holds it, or it is no longer active: skip it and report.`,
-    `After successful verification, POST /__playground/comments/{id}/replies with JSON {"body":"Describe the fix and verification evidence","author":${JSON.stringify(author)}}. Only after the reply succeeds, POST /__playground/comments/{id}/resolve with {}. Use the dashboard origin for all requests and HTTP clients that fail on error status codes.`,
+    `Before starting work on a root, POST ${COMMENTS_ROUTE}/{id}/acknowledge with JSON {"author":${JSON.stringify(author)}}. That claims the thread (status in_progress, you as assignee) so a human can see it is being handled. A 409 means a human or another agent already holds it, or it is no longer active: skip it and report.`,
+    `After successful verification, POST ${COMMENTS_ROUTE}/{id}/replies with JSON {"body":"Describe the fix and verification evidence","author":${JSON.stringify(author)}}. Only after the reply succeeds, POST ${COMMENTS_ROUTE}/{id}/resolve with {}. Use the dashboard origin for all requests and HTTP clients that fail on error status codes.`,
     "Never close, reopen, assign, delete, or impersonate a human. Leave blocked or unverified work unresolved and report the blocker. Continue polling for new matching comments after resolving the current batch.",
     "",
     "## Current feedback snapshot",

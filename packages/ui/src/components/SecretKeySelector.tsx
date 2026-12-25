@@ -7,7 +7,7 @@ import {
   Helm,
   K8SServiceaccount,
   Vault,
-} from "@flanksource/icons/mi";
+} from "../data/flanksource-icons";
 import { type StaticIconComponent } from "../data/Icon";
 import { cn } from "../lib/utils";
 import { UiEdit } from "../icons";

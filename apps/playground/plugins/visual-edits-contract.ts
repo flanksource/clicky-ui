@@ -1,5 +1,5 @@
 /** Wire types of `POST /__playground/visual-edits`, shared by the server and the browser client. Dependency-free. */
-export const VISUAL_EDITS_ROUTE = "/__playground/visual-edits";
+export { VISUAL_EDITS_ROUTE } from "../src/routes";
 
 export type VisualEditStyleProp = "variant" | "role";
 

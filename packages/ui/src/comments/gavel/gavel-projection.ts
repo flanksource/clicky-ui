@@ -123,12 +123,22 @@ function authorFor(actor: Actor): StoredAuthor {
     kind: actor.kind === "agent" ? "agent" : "user",
   };
 }
-/** A reply's author, naming the hand-off's session when an agent wrote it since the hand-off was requested. */
-function replyAuthorFor(message: NativeMessage, run: NativeAgentRun | undefined): StoredAuthor {
-  const author = authorFor(message.author);
+/** The assignee, naming the hand-off's session when it is the agent that session was started for. */
+function assigneeFor(actor: Actor, run: NativeAgentRun | undefined): StoredAuthor {
   const sessionId = run?.sessionId;
-  const fromRun = sessionId && message.author.kind === "agent" && Date.parse(message.createdAt) >= Date.parse(run.requestedAt);
-  return fromRun ? { ...author, sessionId } : author;
+  const linked = sessionId && actor.kind === "agent" && (actor.id.startsWith("gavel:") || actor.id.endsWith(`:${sessionId}`));
+  return linked ? { ...authorFor(actor), sessionId } : authorFor(actor);
+}
+/**
+ * A reply's author. It names the hand-off's session when an agent wrote it since
+ * the hand-off was requested, unless the thread is assigned to another agent.
+ * `stored` is the author the comment kept, which wins over gavel's actor.
+ */
+function replyAuthorFor(thread: NativeComment, message: NativeMessage, stored?: StoredAuthor | null): StoredAuthor {
+  const run = thread.content?.agentRun;
+  const anotherAgent = thread.assignee?.kind === "agent" && thread.assignee.id !== message.author.id;
+  const fromRun = run?.sessionId && !anotherAgent && message.author.kind === "agent" && Date.parse(message.createdAt) >= Date.parse(run.requestedAt);
+  return { ...(fromRun ? { sessionId: run.sessionId! } : {}), ...(stored ?? authorFor(message.author)) };
 }
 /** A proposal as the thread shows it: who decided it becomes an author. */
 export function proposalFor(proposal: NativeProposal): StoredProposal {
@@ -225,7 +235,7 @@ export function projectNative(c: NativeComment): StoredComment[] {
     status: c.status,
     createdAt: isoOf(c.createdAt),
     ...(c.updatedAt !== c.createdAt ? { updatedAt: isoOf(c.updatedAt) } : {}),
-    ...(c.assignee ? { assignee: authorFor(c.assignee) } : {}),
+    ...(c.assignee ? { assignee: assigneeFor(c.assignee, c.content?.agentRun) } : {}),
     ...(c.outcome ? { closedAt: isoOf(c.outcome.at), closedBy: authorFor(c.outcome.actor) } : {}),
     ...(anchor ? { anchor } : {}),
     ...(quote ? { quote } : {}),
@@ -240,7 +250,7 @@ export function projectNative(c: NativeComment): StoredComment[] {
         parentId: c.id,
         version: c.version,
         body: m.bodyMarkdown,
-        author: replyAuthorFor(m, c.content?.agentRun),
+        author: replyAuthorFor(c, m),
         createdAt: isoOf(m.createdAt),
         anchor: root.anchor ?? null,
         ...(m.content?.proposal ? { proposal: proposalFor(m.content.proposal) } : {}),
@@ -270,7 +280,7 @@ export function project(
     version: c.version,
     body: fields.body === "" ? "" : c.bodyMarkdown,
     author: fields.author ?? authorFor(c.author),
-    ...(c.assignee ? { assignee: authorFor(c.assignee) } : {}),
+    ...(c.assignee ? { assignee: assigneeFor(c.assignee, c.content?.agentRun) } : {}),
     status: c.status,
     createdAt: new Date(c.createdAt).toISOString(),
     ...(c.updatedAt !== c.createdAt
@@ -294,7 +304,7 @@ export function project(
       rootId: c.id,
       version: c.version,
       body: m.bodyMarkdown,
-      author: m.content?.playground?.author ?? replyAuthorFor(m, c.content?.agentRun),
+      author: replyAuthorFor(c, m, m.content?.playground?.author),
       createdAt: new Date(m.createdAt).toISOString(),
       parentId: c.id,
       anchor: root.anchor ?? null,

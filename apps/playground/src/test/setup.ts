@@ -2,6 +2,11 @@
 // anchors and @medv/finder use to quote ids and attribute values. This is
 // Mathias Bynens' spec-conformant polyfill, installed only when missing.
 import "css.escape";
+import { afterEach } from "vitest";
+import { queryClient } from "../query-client";
+
+// The app shares one query client; a test must not read what the last one cached.
+afterEach(() => queryClient.clear());
 
 // jsdom implements no media queries, and clicky-ui's Modal asks for two on
 // open (the mobile sheet breakpoint and reduced motion). Without this stub any

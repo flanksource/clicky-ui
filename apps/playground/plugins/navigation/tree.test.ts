@@ -4,7 +4,8 @@ import type { DirectoryEntry, DocumentRepository } from "../../src/documents/typ
 import { navigationTarget } from "../../src/documents/repository-navigation";
 import type { NavigationActivity, NavigationEntry } from "../../src/navigation/types";
 import { repositoryActivity, type ActivityIndex } from "./activity";
-import { listDirectory, repositoryRoots, searchRepositories, type DirectoryListing, type RepositoryContext } from "./repository";
+import type { DocumentSearch } from "./document-search";
+import { listDirectory, matchingRepositories, repositoryRoots, type DirectoryListing, type RepositoryContext } from "./repository";
 import {
   RECENT_WINDOW,
   countOlder,
@@ -231,12 +232,15 @@ describe("repository documents", () => {
     if (!entries) throw new Error(`unexpected listing ${path}`);
     return entries;
   };
+  // What Gavel `workspace/files` answers: every visible Markdown file under `path`.
+  const search: DocumentSearch = async ({ path, needle }) =>
+    Object.values(listings).flat().filter((entry) => !entry.directory && entry.visible && entry.path.endsWith(".md") && entry.path.startsWith(`${path}/`) && entry.path.toLowerCase().includes(needle));
   const id = (path: string) => `document:${repository.id}/${path}`;
   const folder = repository.folders[0]!;
 
   function context(index: [string, Partial<NavigationActivity>][], options: Partial<ViewOptions> = {}): RepositoryContext {
     const map: ActivityIndex = new Map(index.map(([key, value]) => [key, activity(value)]));
-    return { list, options: view(options), activity: map, records: repositoryActivity(map), target: navigationTarget(options.active) };
+    return { list, search, options: view(options), activity: map, records: repositoryActivity(map), target: navigationTarget(options.active) };
   }
   const labels = (entries: NavigationEntry[]) => entries.map((entry) => entry.label);
 
@@ -297,7 +301,7 @@ describe("repository documents", () => {
   });
 
   it("finds a document in a nested directory with every ancestor open and children inlined", async () => {
-    const found = await searchRepositories(context([], { query: "setup" }), [repository]);
+    const found = await matchingRepositories(context([], { query: "setup" }), [repository]);
     const [root] = shapeOpen(found.map((item) => item.entry));
     expect(root).toMatchObject({ label: "docs", open: true });
     expect(root?.children?.map((entry) => [entry.label, entry.open])).toEqual([["deep", true]]);
@@ -305,14 +309,19 @@ describe("repository documents", () => {
   });
 
   it("returns nothing for a repository without a match and a closed folder for a repository-name match", async () => {
-    expect(await searchRepositories(context([], { query: "zzz" }), [repository])).toEqual([]);
-    const [byName] = await searchRepositories(context([], { query: "notes" }), [repository]);
+    expect(await matchingRepositories(context([], { query: "zzz" }), [repository])).toEqual([]);
+    const [byName] = await matchingRepositories(context([], { query: "notes" }), [repository]);
     expect(byName?.entry).toMatchObject({ label: "docs", hasChildren: true });
     expect(byName?.entry.children).toBeUndefined();
   });
 
+  it("rejects a search result from outside the searched folder", async () => {
+    const stray: RepositoryContext = { ...context([], { query: "a" }), search: async () => [file("other/a.md")] };
+    await expect(matchingRepositories(stray, [repository])).rejects.toThrow("Gavel listed other/a.md outside /repo/docs");
+  });
+
   it("applies filters to search hits", async () => {
-    const hits = await searchRepositories(context(busy, { query: ".md", filters: ["open"] }), [repository]);
+    const hits = await matchingRepositories(context(busy, { query: ".md", filters: ["open"] }), [repository]);
     const [root] = shapeOpen(hits.map((item) => item.entry));
     expect(root?.children?.map((entry) => entry.label)).toEqual(["b.md"]);
   });

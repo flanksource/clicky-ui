@@ -1,5 +1,6 @@
-import { validateDependencies } from "@flanksource/page-runtime/sw";
+import { validateDependencies } from "@flanksource/page-runtime/project";
 import type { DependencyPolicy } from "@flanksource/page-runtime/schema";
+import { RUNTIME_DEPENDENCIES_ROUTE } from "../routes";
 
 /** Profile layers may set the dependency policy; the other scopes only add or pin dependencies. */
 export type ProfileScope = "browser-default" | "profile" | "workspace";
@@ -110,7 +111,7 @@ export function revokeApproval(options: { name: string; scope: "workspace" | "pa
 }
 
 export async function dependencyDocument(scope: "workspace" | "profile", update?: { source: string; expectedHash: string }): Promise<DependencyDocument> {
-  const response = await fetch(`/__playground/runtime-dependencies?scope=${scope}`, update ? { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(update) } : { cache: "no-store" });
+  const response = await fetch(`${RUNTIME_DEPENDENCIES_ROUTE}?scope=${scope}`, update ? { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(update) } : { cache: "no-store" });
   const payload = await response.json() as DependencyDocument & { error?: string };
   if (!response.ok) throw new Error(payload.error ?? `Dependency defaults: HTTP ${response.status}`);
   return payload;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { writeClipboard } from "../comments/clipboard";
+import { writeClipboard } from "../../../../packages/ui/src/comments/gavel/clipboard";
 import type { PageEntry } from "../registry";
 import { guidanceToMarkdown } from "./guidance";
 

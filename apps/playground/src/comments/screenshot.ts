@@ -2,7 +2,7 @@ import type {
   CommentScreenshotCapture,
   CommentScreenshotUnavailableReason,
 } from "../../plugins/comments-model";
-import { viewportCrop, type HostViewportRect, type ScreenshotTarget } from "./screenshot-viewport";
+import { viewportCrop, type HostViewportRect, type ScreenshotTarget } from "../../../../packages/ui/src/comments/gavel/screenshot-viewport";
 
 type CapturedTabTrack = MediaStreamTrack & {
   getCaptureHandle?: () => { handle: string } | null;
@@ -22,7 +22,7 @@ let captureHandle: string | undefined;
 let captureVersion = 0;
 const CAPTURE_TIMEOUT_MS = 10_000;
 
-export type { HostViewportRect, ScreenshotTarget } from "./screenshot-viewport";
+export type { HostViewportRect, ScreenshotTarget } from "../../../../packages/ui/src/comments/gavel/screenshot-viewport";
 
 function stopStream(stream: MediaStream): void {
   stream.getTracks().forEach((track) => track.stop());

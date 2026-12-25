@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { readStaticExports } from "./static-metadata";
-import { pageUpdates } from "./page-activity";
-import { pageFile, pageMetaData } from "./navigation/sources";
+import { listPages } from "./pages-store";
+import { pageMetaData } from "./navigation/sources";
 
 const directories: string[] = [];
 afterEach(() => { for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -44,8 +44,9 @@ it("reads the actual vocabulary declarations and every page's metadata without V
     const { vocabulary } = readStaticExports({ file: resolve("src/vocabularies", name, "index.tsx"), roots, names: ["vocabulary"] }) as { vocabulary: { alias: string; items: unknown[] } };
     expect({ directory: name, alias: vocabulary.alias, populated: vocabulary.items.length > 0 }).toEqual({ directory: name, alias: name, populated: true });
   }
-  for (const slug of Object.keys(pageUpdates(resolve("src/pages")))) {
-    const file = pageFile(resolve("src/pages"), slug);
+  for (const { slug, files, error } of listPages(resolve("src/pages"))) {
+    expect(error).toBeUndefined();
+    const file = files[0]!;
     if (!file.endsWith(".tsx")) continue;
     const values = readStaticExports({ file, roots, names: ["meta"] });
     expect(() => pageMetaData(file, values["meta"]), slug).not.toThrow();

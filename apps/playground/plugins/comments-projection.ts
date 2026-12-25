@@ -1,5 +1,5 @@
-import type { StoredComment } from "./comments-store";
-import { project as projectNative, type NativeComment } from "../src/comments/gavel-projection";
+import { COMMENTS_ROUTE } from "../src/routes";
+import { project as projectNative, type NativeComment, type StoredComment } from "../../../packages/ui/src/comments-gavel-model";
 
 export {
   bodyFor,
@@ -11,9 +11,9 @@ export {
   type Content,
   type NativeComment,
   type Target,
-} from "../src/comments/gavel-projection";
+} from "../../../packages/ui/src/comments-gavel-model";
 
 /** The playground proxies gavel's attachments under its own comments route. */
 export function project(c: NativeComment): StoredComment[] {
-  return projectNative(c, { attachmentUrl: (commentId, attachmentId) => `/__playground/comments/${commentId}/attachments/${attachmentId}` });
+  return projectNative(c, { attachmentUrl: (commentId, attachmentId) => `${COMMENTS_ROUTE}/${commentId}/attachments/${attachmentId}` });
 }

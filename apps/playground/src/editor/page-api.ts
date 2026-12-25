@@ -1,6 +1,7 @@
+import type { ErrorDiagnostics } from "@flanksource/clicky-ui";
+import { ApiError, jsonBody, readJson, send } from "../api";
 import { requestActivityRefresh, requestNavigationRefresh } from "../navigation/refresh";
-
-export const SOURCES_ROUTE = "/__playground/sources";
+import { SOURCES_ROUTE } from "../routes";
 
 /**
  * Carries the status so callers can tell "gone" from "broken". Files under
@@ -8,12 +9,9 @@ export const SOURCES_ROUTE = "/__playground/sources";
  * so a 404 usually means the nav is holding a row the glob has not caught up
  * on yet — recoverable, not a failure to report and leave on screen.
  */
-export class PageApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
+export class PageApiError extends ApiError {
+  constructor(message: string, status: number, diagnostics?: ErrorDiagnostics) {
+    super(status, { context: [], ...diagnostics, message });
     this.name = "PageApiError";
   }
 
@@ -22,29 +20,23 @@ export class PageApiError extends Error {
   }
 }
 
+const NEEDS_LIVE_SERVER = () =>
+  "Page filesystem actions require a live playground server. Start `pnpm run playground:prod` or `pnpm run dev:playground`.";
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
-  if (!(response.headers.get("content-type") ?? "").includes("application/json")) {
-    throw new Error(
-      "Page filesystem actions require a live playground server. Start `pnpm run playground:prod` or `pnpm run dev:playground`.",
-    );
+  const response = await send(url, init);
+  // Only the page API's own refusal is a PageApiError: a server without the route also answers 404, in HTML.
+  const refused = !response.ok && (response.headers.get("content-type") ?? "").includes("application/json");
+  try {
+    return await readJson<T>(response, { url, method: init?.method ?? "GET", nonJson: NEEDS_LIVE_SERVER });
+  } catch (cause) {
+    if (refused && cause instanceof ApiError) throw new PageApiError(cause.message, cause.status, cause.diagnostics);
+    throw cause;
   }
-  const payload = (await response.json()) as T & { error?: string };
-  if (!response.ok) {
-    throw new PageApiError(
-      payload.error ?? `${init?.method ?? "GET"} ${url} failed (${response.status})`,
-      response.status,
-    );
-  }
-  return payload;
 }
 
 function jsonRequest<T>(url: string, method: string, body: unknown): Promise<T> {
-  return request<T>(url, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  return request<T>(url, jsonBody(method, body));
 }
 
 export function fetchFolders(): Promise<string[]> {

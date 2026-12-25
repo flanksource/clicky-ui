@@ -108,6 +108,35 @@ describe("playground comment lifecycle API", () => {
     expect(await readAll(dir)).toEqual({});
   });
 
+  describe("comment list revision", () => {
+    const list = (headers: Record<string, string> = {}) =>
+      fetch(`${baseUrl}/__playground/comments?page=sample`, { headers });
+    const post = (body: string) =>
+      fetch(`${baseUrl}/__playground/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ page: "sample", body, author: human, element: { source: "sample.tsx", html: "<p></p>" } }),
+      });
+
+    it("answers 304 with no body while the list is unchanged, and a new ETag once it changes", async () => {
+      expect((await post("First")).status).toBe(201);
+      const first = await list();
+      const etag = first.headers.get("etag")!;
+      expect(etag).toMatch(/^"[\w-]{43}"$/);
+
+      for (const header of [etag, `W/${etag}`, `"other", ${etag}`]) {
+        const unchanged = await list({ "If-None-Match": header });
+        expect([unchanged.status, await unchanged.text(), unchanged.headers.get("etag")]).toEqual([304, "", etag]);
+      }
+
+      expect((await post("Second")).status).toBe(201);
+      const changed = await list({ "If-None-Match": etag });
+      expect(changed.status).toBe(200);
+      expect(changed.headers.get("etag")).not.toBe(etag);
+      expect(((await changed.json()) as { comments: unknown[] }).comments).toHaveLength(2);
+    });
+  });
+
   describe("style edit requests", () => {
     const hash = "0123456789ab";
     const styleEdit = {

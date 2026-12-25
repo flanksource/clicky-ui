@@ -21,14 +21,7 @@ describe("repository document identity", () => {
     });
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(
-            JSON.stringify({ error: "Repository is outside enabled roots" }),
-            { status: 422 },
-          ),
-        ),
+      vi.fn().mockResolvedValue(Response.json({ error: "Repository is outside enabled roots" }, { status: 422 })),
     );
     await expect(
       authorizeDocumentDirectory({

@@ -5,13 +5,13 @@ import {
   addRepository,
   directoryEntries,
   documentJson,
-  documentError,
-  GAVEL_ROUTE,
   saveFolder,
 } from "./api";
+import { asError } from "../api";
 import { refreshRepositories } from "./catalog";
 import type { DirectoryEntry, DocumentRepository } from "./types";
-const accessClient = workspaceAccessClient("/__playground/gavel/api/workspace/access");
+import { GAVEL_ROUTE } from "../routes";
+const accessClient = workspaceAccessClient(`${GAVEL_ROUTE}/api/workspace/access`);
 
 export function RepositoryPicker({ onClose }: { onClose: () => void }) {
   const [access, setAccess] = useState(false);
@@ -40,7 +40,7 @@ export function RepositoryPicker({ onClose }: { onClose: () => void }) {
       if (children.status === "fulfilled") setEntries(children.value);
       else {
         setEntries([]);
-        setError(documentError(children.reason));
+        setError(asError(children.reason));
       }
       setSelectable(repository.status === "fulfilled");
       setLoading(false);
@@ -65,7 +65,7 @@ export function RepositoryPicker({ onClose }: { onClose: () => void }) {
                 onClose();
               })
               .catch((cause: unknown) => {
-                setError(documentError(cause));
+                setError(asError(cause));
                 setLoading(false);
               });
           }}
@@ -165,7 +165,7 @@ export function RepositoryFolderSettings({
                 overrideDirectory: path,
               })
                 .then((entries) => setPreview({ rules, entries }))
-                .catch((cause: unknown) => setError(documentError(cause)))
+                .catch((cause: unknown) => setError(asError(cause)))
                 .finally(() => setBusy(false));
             }}
           >
@@ -183,7 +183,7 @@ export function RepositoryFolderSettings({
                   );
                   onClose();
                 })
-                .catch((cause: unknown) => setError(documentError(cause)))
+                .catch((cause: unknown) => setError(asError(cause)))
                 .finally(() => setBusy(false));
             }}
           >

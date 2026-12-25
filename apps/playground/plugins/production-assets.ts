@@ -4,9 +4,10 @@ import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import type { Middleware } from "./middleware";
 import { pageFiles } from "./production-registry";
+import { DIST_ROUTE } from "../src/routes";
 
 const compress = promisify(gzip);
-export const PRODUCTION_ASSET_BASE = "/__playground/dist/";
+export const PRODUCTION_ASSET_BASE = DIST_ROUTE;
 
 function acceptsGzip(value = ""): boolean {
   return value.split(",").some((coding) => {
@@ -19,6 +20,11 @@ function acceptsGzip(value = ""): boolean {
       )
     );
   });
+}
+
+/** JSON that cannot close the `<script>` it is written into. */
+function scriptJson(value: unknown): string {
+  return JSON.stringify(value).replaceAll("<", "\\u003c");
 }
 
 export async function productionAssets({
@@ -95,8 +101,7 @@ export async function productionAssets({
     }
     void pageFiles(root)
       .then((pages) => {
-        const manifest = JSON.stringify(pages).replaceAll("<", "\\u003c");
-        const live = `<script>globalThis.__PLAYGROUND_FILES__=${manifest};globalThis.__PLAYGROUND_REVISION__=${JSON.stringify(revision?.() ?? null)};globalThis.__PLAYGROUND_BROWSER_MODE__=${browser}</script>${browser ? "" : '<script type="module" src="/src/styles.css"></script>'}`;
+        const live = `<script>globalThis.__PLAYGROUND_FILES__=${scriptJson(pages)};globalThis.__PLAYGROUND_REVISION__=${scriptJson(revision?.() ?? null)};globalThis.__PLAYGROUND_BROWSER_MODE__=${browser}</script>${browser ? "" : '<script type="module" src="/src/styles.css"></script>'}`;
         response.setHeader("Content-Type", "text/html");
         response.setHeader("Cache-Control", "no-store");
         response.end(html.replace("<head>", "<head>" + live));

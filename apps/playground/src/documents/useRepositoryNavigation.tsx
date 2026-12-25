@@ -3,6 +3,7 @@ import { WorkspaceAccessDialog, workspaceAccessClient } from "@flanksource/click
 import { Button, ActionError, DOCUMENT_ANCHOR } from "@flanksource/clicky-ui";
 import { usePromptRuns } from "../prompt-runs/PromptRunsProvider";
 import { DOCUMENTS_REFRESH_EVENT } from "../navigation/refresh";
+import { GAVEL_ROUTE } from "../routes";
 import type { RepositoryMenuActions } from "../navigation/menus";
 import { useRepositoryCatalog } from "./catalog";
 import {
@@ -11,9 +12,10 @@ import {
 } from "./RepositoryDialogs";
 import type { DocumentRepository } from "./types";
 import { OpenRepositoryDocument } from "./OpenRepositoryDocument";
+import { useWorkspaceFileEvents } from "./useWorkspaceFileEvents";
 
 const requestDocumentsRefresh = () => window.dispatchEvent(new Event(DOCUMENTS_REFRESH_EVENT));
-const workspaceAccess = workspaceAccessClient("/__playground/gavel/api/workspace/access");
+const workspaceAccess = workspaceAccessClient(`${GAVEL_ROUTE}/api/workspace/access`);
 
 /**
  * The repository side of the sidebar that is not the tree: the add/refresh controls, the dialogs
@@ -30,11 +32,23 @@ export function useRepositoryNavigation({
   const [picker, setPicker] = useState(false);
   const [access, setAccess] = useState(false);
   const [accessError, setAccessError] = useState("");
-  useEffect(() => workspaceAccess.subscribe(() => {
-    setAccessError("");
-    requestDocumentsRefresh();
-    void catalog.refresh();
-  }, cause => setAccessError(cause.message)), []);
+  useEffect(() => {
+    // The stream opens by sending the current state, which is what was just loaded anyway.
+    let initial = true;
+    return workspaceAccess.subscribe(() => {
+      setAccessError("");
+      if (initial) {
+        initial = false;
+        return;
+      }
+      requestDocumentsRefresh();
+      void catalog.refresh();
+    }, cause => {
+      initial = false;
+      setAccessError(cause.message);
+    });
+  }, []);
+  const filesUnavailable = useWorkspaceFileEvents(catalog.repositories);
   const [openDocument, setOpenDocument] = useState<DocumentRepository>();
   const [settings, setSettings] = useState<{
     repository: DocumentRepository;
@@ -75,6 +89,7 @@ export function useRepositoryNavigation({
             Refresh
           </Button>
         </div>
+        {filesUnavailable && <p role="status" className="px-2 pb-1 text-xs text-muted-foreground">Live file updates unavailable. Use Refresh to see changes on disk.</p>}
         {(catalog.error || accessError) && (
           <ActionError title="Repository review unavailable" error={catalog.error ?? accessError} context={[["Operation", "Load repository review"]]} className="mx-2 rounded-md bg-background text-xs text-foreground" />
         )}

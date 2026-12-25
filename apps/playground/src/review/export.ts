@@ -1,8 +1,8 @@
 import { domToCanvas, domToForeignObjectSvg } from "modern-screenshot";
+import { EXPORTS_ROUTE } from "../routes";
 
 export type ExportFormat = "svg" | "png" | "html";
 
-const EXPORTS_ROUTE = "/__playground/exports";
 
 const MIME: Record<ExportFormat, string> = {
   svg: "image/svg+xml",

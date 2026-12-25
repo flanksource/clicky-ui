@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { commentsClient } from "./comments-client";
-import type { CommentAgentSettings } from "../src/comments/gavel-delivery";
+import type { CommentAgentSettings } from "../../../packages/ui/src/comments-gavel-model";
 import { LaunchHttpError } from "./launch-client";
 import { readAll, writeAll, type StoredComment } from "./testing/comments-store";
 

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
 import type { FileBlame } from "../../plugins/blame-server";
+import { BLAME_ROUTE } from "../routes";
 
 /** Same route as the playground-blame middleware; a value import from the plugin would pull node modules into the page. */
-export const BLAME_ROUTE = "/__playground/blame";
 
 export type { FileBlame };
 

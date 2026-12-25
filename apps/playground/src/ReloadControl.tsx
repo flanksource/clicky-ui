@@ -6,6 +6,7 @@ import { validateCatalog, type PackageCatalog } from "@flanksource/page-runtime/
 import { usePackageUpdates } from "./browser-mode/usePackageUpdates";
 import { PlaygroundBanner } from "./PlaygroundShellParts";
 import { editState } from "./visual-edit/edit-state";
+import { CHANGES_ROUTE } from "./routes";
 
 const preferenceKey = "playground.page-reloads";
 type Mode = "manual" | "automatic";
@@ -83,7 +84,7 @@ function ReloadCoordinator({ sourceDirty, onReload, children }: ReloadProps) {
   }, []);
   useEffect(() => {
     if (!revision.current) return;
-    const stream = new EventSource("/__playground/changes");
+    const stream = new EventSource(CHANGES_ROUTE);
     stream.onopen = () => setConnected(true);
     stream.onerror = () => setConnected(false);
     stream.onmessage = (event) => {

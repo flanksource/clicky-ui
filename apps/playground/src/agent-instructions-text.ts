@@ -1,6 +1,8 @@
 // Pure text builder shared by the browser (which imports the skill with `?raw`)
 // and the Vite plugins (which read the skill file), so both hand an agent the
 // same instructions.
+import { COMMENTS_ROUTE } from "./routes";
+
 export function buildPlaygroundInstructions({
   url,
   install,
@@ -12,7 +14,7 @@ export function buildPlaygroundInstructions({
 }): string {
   const context = [
     `Playground page: ${url}`,
-    `Feedback API schema: ${new URL("/__playground/comments/schema", url).href}`,
+    `Feedback API schema: ${new URL(`${COMMENTS_ROUTE}/schema`, url).href}`,
   ].join("\n");
 
   return install
