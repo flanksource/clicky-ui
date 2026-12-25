@@ -18,14 +18,19 @@ import {
   SplitPane,
   Switch,
 } from "../../../components";
+import { useCopyFlash } from "../../../components/clipboard";
+import { DropdownMenu } from "../../../overlay/DropdownMenu";
 import {
+  UiCheck,
   UiChevronDown,
   UiChevronRight,
   UiClock,
   UiCoins,
   UiCollapseAll,
   UiDatabase,
+  UiDownload,
   UiExpandAll,
+  UiLink,
   UiRobotAi,
   UiSparkles,
   UiWarningTriangle,
@@ -69,9 +74,15 @@ export type OtelTraceDetailProps = {
   visibleSpanIds?: ReadonlySet<string>;
   /** Rendered above the span toolbar, e.g. the source's filter bar and load progress. */
   header?: ReactNode;
+  /** The trace's own address, copied from beside its ID. Unset copies the ID. */
+  permalink?: () => string;
+  /** Where the trace is downloaded in a format. Unset offers no export. */
+  exportUrl?: (format: TraceExportFormat) => string;
 };
 
-export function OtelTraceDetail({ trace: TRACE, selectedSpanId, onSelectSpan, renderTitle, visibleSpanIds, header }: OtelTraceDetailProps) {
+export type TraceExportFormat = "json" | "markdown" | "html" | "pdf";
+
+export function OtelTraceDetail({ trace: TRACE, selectedSpanId, onSelectSpan, renderTitle, visibleSpanIds, header, permalink, exportUrl }: OtelTraceDetailProps) {
   const index = useMemo(() => indexTrace(TRACE), [TRACE]);
   const suspects = useMemo(() => misparented(index), [index]);
   const selected = selectedSpanId ?? TRACE.spans[0]?.spanId ?? "";
@@ -113,7 +124,7 @@ export function OtelTraceDetail({ trace: TRACE, selectedSpanId, onSelectSpan, re
   return (
     <div className="space-y-8">
       <section className="space-y-4 rounded-xl border border-border bg-background p-density-4">
-        {renderTitle ? renderTitle(<TraceTitle trace={TRACE} compact />) : <TraceTitle trace={TRACE} />}
+        {renderTitle ? renderTitle(<TraceTitle trace={TRACE} permalink={permalink} compact />) : <TraceTitle trace={TRACE} permalink={permalink} />}
         <TraceStats index={index} trace={TRACE} />
         {TRACE.missingParents.length > 0 && <p role="status">Partial trace: {TRACE.missingParents.length} parent spans are missing from this source.</p>}
         {suspects.size > 0 && (
@@ -146,6 +157,7 @@ export function OtelTraceDetail({ trace: TRACE, selectedSpanId, onSelectSpan, re
             setCollapsed(new Set(TRACE.spans.filter(span => index.children.has(span.spanId) && !span.parentId).map(span => span.spanId)));
           }}
           shown={rows.length}
+          exportUrl={exportUrl}
         />
         <SplitPane
           stackOnMobile
@@ -167,12 +179,15 @@ export function OtelTraceDetail({ trace: TRACE, selectedSpanId, onSelectSpan, re
   );
 }
 
-function TraceTitle({ trace: { summary }, compact }: { trace: Trace; compact?: boolean }) {
+function TraceTitle({ trace: { summary }, permalink, compact }: { trace: Trace; permalink: OtelTraceDetailProps["permalink"]; compact?: boolean }) {
+  const copy = permalink
+    ? <CopyButton value={permalink} icon={UiLink} label="Copy link to this trace" className="shrink-0" />
+    : <CopyButton value={summary.traceId} label="Copy trace ID" />;
   const status = summary.errors === 0 ? <Badge tone="success" variant="soft">no errors</Badge> : <Badge tone="danger" variant="soft">{summary.errors} errors</Badge>;
   const meta = (
     <>
       <code>{summary.traceId}</code>
-      <CopyButton value={summary.traceId} label="Copy trace ID" />
+      {!(compact && permalink) && copy}
       <span>· {summary.services.join(", ")}</span>
     </>
   );
@@ -184,6 +199,7 @@ function TraceTitle({ trace: { summary }, compact }: { trace: Trace; compact?: b
           <span className="min-w-0 truncate">{shortOperation(summary.operation)}</span>
         </h1>
         {status}
+        {permalink && copy}
         <p className="hidden min-w-0 items-center gap-2 truncate text-xs text-muted-foreground lg:flex">{meta}</p>
       </div>
     );
@@ -230,6 +246,7 @@ function Toolbar(props: {
   categories: Set<Category>; toggleCategory: (c: Category) => void;
   group: boolean; setGroup: (on: boolean) => void;
   expandAll: () => void; collapseAll: () => void; shown: number;
+  exportUrl: OtelTraceDetailProps["exportUrl"];
 }) {
   const counts = props.trace.spans.reduce((acc, span) => ({ ...acc, [category(span)]: (acc[category(span)] ?? 0) + 1 }), {} as Partial<Record<Category, number>>);
   return (
@@ -252,8 +269,65 @@ function Toolbar(props: {
         <span className="mr-2 text-xs text-muted-foreground">{props.shown} rows</span>
         <Button size="sm" variant="ghost" onClick={props.expandAll}><Icon icon={UiExpandAll} className="mr-1" />Expand all</Button>
         <Button size="sm" variant="ghost" onClick={props.collapseAll}><Icon icon={UiCollapseAll} className="mr-1" />Collapse</Button>
+        {props.exportUrl && <TraceExport url={props.exportUrl} />}
       </div>
     </div>
+  );
+}
+
+const EXPORT_FORMATS: { format: TraceExportFormat; label: string }[] = [
+  { format: "json", label: "JSON" },
+  { format: "markdown", label: "Markdown" },
+  { format: "html", label: "HTML" },
+  { format: "pdf", label: "PDF" },
+];
+
+/** Downloads of the whole trace, whatever the waterfall is filtered to, and its Markdown on the clipboard. */
+function TraceExport({ url }: { url: NonNullable<OtelTraceDetailProps["exportUrl"]> }) {
+  const { state: copied, copy } = useCopyFlash();
+  const [running, setRunning] = useState<TraceExportFormat>();
+  const [error, setError] = useState<string>();
+  const read = async (format: TraceExportFormat) => {
+    setError(undefined);
+    const response = await fetch(url(format));
+    if (!response.ok) throw new Error((await response.text()).trim() || `the server answered ${response.status}`);
+    return response;
+  };
+  const failed = (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason));
+  const download = async (format: TraceExportFormat) => {
+    setRunning(format);
+    try {
+      const response = await read(format);
+      const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? `trace.${format}`;
+      const href = URL.createObjectURL(await response.blob());
+      const link = Object.assign(document.createElement("a"), { href, download: name });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+    } catch (reason) {
+      failed(reason);
+    } finally {
+      setRunning(undefined);
+    }
+  };
+  const copyMarkdown = () => {
+    const text = read("markdown").then(response => response.text());
+    text.catch(failed);
+    copy({ plain: text });
+  };
+  return (
+    <>
+      <Button size="sm" variant="outline" title="Copy the whole trace as Markdown, to paste into an AI chat" onClick={copyMarkdown}>
+        <Icon icon={copied === "copied" ? UiCheck : UiSparkles} className="mr-1" />
+        {copied === "copied" ? "Copied" : copied === "error" ? "Copy failed" : "Copy for AI"}
+      </Button>
+      <DropdownMenu
+        label={running ? "Exporting…" : "Export"}
+        icon={UiDownload}
+        size="sm"
+        items={EXPORT_FORMATS.map(({ format, label }) => ({ label, disabled: running !== undefined, onSelect: () => void download(format) }))}
+      />
+      {error && <p role="alert" className="max-w-72 text-xs text-destructive">Export failed: {error}</p>}
+    </>
   );
 }
 
