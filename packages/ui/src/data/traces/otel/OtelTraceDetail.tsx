@@ -287,14 +287,19 @@ function TraceExport({ url }: { url: NonNullable<OtelTraceDetailProps["exportUrl
   const { state: copied, copy } = useCopyFlash();
   const [running, setRunning] = useState<TraceExportFormat>();
   const [error, setError] = useState<string>();
-  const read = async (format: TraceExportFormat) => {
+  const latest = useRef(0);
+  const start = () => {
+    const attempt = ++latest.current;
     setError(undefined);
+    return (reason: unknown) => { if (attempt === latest.current) setError(reason instanceof Error ? reason.message : String(reason)); };
+  };
+  const read = async (format: TraceExportFormat) => {
     const response = await fetch(url(format));
     if (!response.ok) throw new Error((await response.text()).trim() || `the server answered ${response.status}`);
     return response;
   };
-  const failed = (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason));
   const download = async (format: TraceExportFormat) => {
+    const failed = start();
     setRunning(format);
     try {
       const response = await read(format);
@@ -310,6 +315,7 @@ function TraceExport({ url }: { url: NonNullable<OtelTraceDetailProps["exportUrl
     }
   };
   const copyMarkdown = () => {
+    const failed = start();
     const text = read("markdown").then(response => response.text());
     text.catch(failed);
     copy({ plain: text });
