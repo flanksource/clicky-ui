@@ -189,7 +189,7 @@ gavel test --work-dir ./apps/page-host --framework vitest --recursive=false -- s
 ```
 
 ```bash
-pnpm --filter page-host exec tsc -p tsconfig.json --noEmit
+pnpm --filter page-host exec tsrs -p tsconfig.json --noEmit
 ```
 
 ```bash

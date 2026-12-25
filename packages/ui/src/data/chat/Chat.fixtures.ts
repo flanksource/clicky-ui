@@ -81,11 +81,11 @@ function streamChunks(chunks: UIMessageChunk[], delayMs: number): ReadableStream
   let i = 0;
   return new ReadableStream<UIMessageChunk>({
     pull(controller) {
-      if (i >= chunks.length) {
+      const chunk = chunks[i++];
+      if (chunk === undefined) {
         controller.close();
         return;
       }
-      const chunk = chunks[i++];
       return new Promise<void>((resolve) => {
         setTimeout(() => {
           controller.enqueue(chunk);

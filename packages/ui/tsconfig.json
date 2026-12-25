@@ -2,9 +2,9 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "paths": {
-      "react": ["./node_modules/@types/react/index.d.ts"],
-      "react/*": ["./node_modules/@types/react/*"],
-      "@flanksource/clicky-ui/components": ["./packages/ui/src/components.ts"]
+      "react": ["../../node_modules/@types/react/index.d.ts"],
+      "react/*": ["../../node_modules/@types/react/*"],
+      "@flanksource/clicky-ui/components": ["./src/components.ts"]
     },
     "types": ["vite/client"],
     "outDir": "dist",

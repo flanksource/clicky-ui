@@ -105,7 +105,7 @@
     "test": "vitest run",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "lint": "oxlint src scripts --deny-warnings",
-    "check": "tsc -p tsconfig.json --noEmit && pnpm run lint"
+    "check": "tsrs -p tsconfig.json --noEmit && pnpm run lint"
   },
   "dependencies": {
     "@jridgewell/gen-mapping": "catalog:",
@@ -142,6 +142,7 @@
     "fake-indexeddb": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "tsrs": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

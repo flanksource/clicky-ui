@@ -5,15 +5,15 @@
     "rootDir": ".",
     "noEmit": true,
     "paths": {
-      "react": ["./node_modules/@types/react/index.d.ts"],
-      "react/*": ["./node_modules/@types/react/*"],
-      "@flanksource/clicky-ui/clicky": ["./packages/ui/src/clicky.ts"],
-      "@flanksource/clicky-ui/components": ["./packages/ui/src/components.ts"],
-      "@flanksource/clicky-ui/connections": ["./packages/ui/src/connections.ts"],
-      "@flanksource/clicky-ui/data": ["./packages/ui/src/data.ts"],
-      "@flanksource/clicky-ui/git": ["./packages/ui/src/git.ts"],
-      "@flanksource/clicky-ui/jvm": ["./packages/ui/src/jvm.ts"],
-      "@flanksource/clicky-ui/rpc": ["./packages/ui/src/rpc.ts"]
+      "react": ["../../node_modules/@types/react/index.d.ts"],
+      "react/*": ["../../node_modules/@types/react/*"],
+      "@flanksource/clicky-ui/clicky": ["./src/clicky.ts"],
+      "@flanksource/clicky-ui/components": ["./src/components.ts"],
+      "@flanksource/clicky-ui/connections": ["./src/connections.ts"],
+      "@flanksource/clicky-ui/data": ["./src/data.ts"],
+      "@flanksource/clicky-ui/git": ["./src/git.ts"],
+      "@flanksource/clicky-ui/jvm": ["./src/jvm.ts"],
+      "@flanksource/clicky-ui/rpc": ["./src/rpc.ts"]
     }
   },
   "include": ["typecheck/**/*.ts", "src/**/*.d.ts"]
