@@ -11,10 +11,11 @@
     "test:playground-frames": "gavel test --work-dir . --framework playwright --recursive=false --test-timeout 15m --timeout 20m -- --config playground-frames.config.ts --project=playground-frames",
     "report:responsive": "node scripts/responsive-report.mjs",
     "lint": "oxlint tests playwright.config.ts --deny-warnings",
-    "check": "tsc -p tsconfig.json --noEmit && pnpm run lint"
+    "check": "tsrs -p tsconfig.json --noEmit && pnpm run lint"
   },
   "devDependencies": {
     "@playwright/test": "catalog:",
+    "tsrs": "catalog:",
     "typescript": "catalog:"
   }
 }

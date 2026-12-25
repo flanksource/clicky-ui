@@ -9,7 +9,7 @@
     "serve": "pnpm --filter @flanksource/clicky-ui build:icons && pnpm --filter @flanksource/clicky-ui build:storybook-schemas && storybook build && vite preview --host 0.0.0.0 --port 5270 --strictPort --outDir storybook-static",
     "test": "pnpm --filter @flanksource/clicky-ui build:icons && pnpm --filter @flanksource/clicky-ui build:storybook-schemas && vitest run",
     "lint": "oxlint .storybook --deny-warnings",
-    "check": "tsc -b --noEmit && pnpm run lint"
+    "check": "tsrs -b --noEmit && pnpm run lint"
   },
   "dependencies": {
     "@flanksource/clicky-ui": "workspace:*",
@@ -34,6 +34,7 @@
     "playwright": "^1.61.0",
     "storybook": "catalog:",
     "tailwindcss": "catalog:",
+    "tsrs": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

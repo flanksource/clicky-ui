@@ -7,10 +7,10 @@
     "prepare:editor": "pnpm --filter @flanksource/clicky-ui build:icons && pnpm --filter @flanksource/clicky-ui build:react-grab",
     "dev": "pnpm run prepare:editor && vite dev",
     "playground:prod": "node scripts/playground-prod.mjs",
-    "build": "pnpm run prepare:editor && tsc -b --noEmit && vite build",
+    "build": "pnpm run prepare:editor && tsrs -b --noEmit && vite build",
     "preview": "vite preview",
     "lint": "oxlint src plugins vite.config.ts --deny-warnings",
-    "check": "pnpm run prepare:editor && tsc -b --noEmit && pnpm run lint",
+    "check": "pnpm run prepare:editor && tsrs -b --noEmit && pnpm run lint",
     "test": "vitest run"
   },
   "dependencies": {
@@ -46,6 +46,7 @@
     "magic-string": "catalog:",
     "tailwindcss": "catalog:",
     "ts-morph": "catalog:",
+    "tsrs": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

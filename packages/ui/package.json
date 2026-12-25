@@ -217,7 +217,7 @@
     "build:react-grab": "tsx react-grab/scripts/build.ts",
     "runtime:install": "facet runtime publish . --install",
     "runtime:link": "facet runtime publish . --link",
-    "check:react-grab": "tsc -p react-grab/tsconfig.json --noEmit",
+    "check:react-grab": "tsrs -p react-grab/tsconfig.json --noEmit",
     "test:react-grab": "vitest run --config react-grab/vitest.config.ts",
     "check:react-grab-fork": "tsx react-grab/scripts/fork-check.ts",
     "test:runtime-set": "gavel test --work-dir ../page-runtime --framework vitest --recursive=false -- --config ../../packages/ui/scripts/test-runtime-set.config.ts",
@@ -226,14 +226,14 @@
     "download:icons": "tsx scripts/download-icons.ts",
     "build:storybook-schemas": "tsx scripts/build-storybook-schemas.ts",
     "check:declarations": "node scripts/check-declarations.mjs",
-    "check:public-exports": "tsc -p tsconfig.public-exports.json",
+    "check:public-exports": "tsrs -p tsconfig.public-exports.json",
     "check:expression-exports": "node scripts/check-expression-exports.mjs",
     "vendor:expressions": "tsx scripts/vendor-expressions.ts",
     "vendor:expressions:check": "tsx scripts/vendor-expressions.ts --check",
     "test": "pnpm run build:icons && vitest run",
     "vitest": "vitest",
     "lint": "oxlint -c .oxlintrc.json src --deny-warnings",
-    "check": "pnpm run build:icons && tsc -b --noEmit && pnpm run check:public-exports && pnpm run lint"
+    "check": "pnpm run build:icons && tsrs -b --noEmit && pnpm run check:public-exports && pnpm run lint"
   },
   "dependencies": {
     "bippy": "catalog:",
@@ -298,6 +298,7 @@
     "streamdown": "^2.5.0",
     "svgo": "catalog:",
     "tailwindcss": "^4.3.3",
+    "tsrs": "catalog:",
     "tsx": "^4.7.0",
     "typescript": "^5.7.2",
     "vite": "catalog:",

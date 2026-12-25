@@ -64,7 +64,7 @@ From the repository root:
 
 ```bash
 gavel test --work-dir ./apps/playground --framework vitest --recursive=false -- src/vocabularies examples/vocabularies/shapes/index.test.tsx src/comments/markdown.test.ts src/markdown/guidance.test.ts
-pnpm --filter playground exec tsc -p tsconfig.json --noEmit
+pnpm --filter playground exec tsrs -p tsconfig.json --noEmit
 ```
 
 Live checks cover both development and browser mode: open the vocabulary page, reference route, picker and chips; confirm image previews, cache reuse, regeneration and anchor scrolling. Use the local Facet sources required by the current specimens; a portable runtime also needs those exports in its managed Facet build.
