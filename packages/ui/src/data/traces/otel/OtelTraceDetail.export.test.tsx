@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { OtelTraceDetail } from "./OtelTraceDetail";
 import { traceExample } from "./fixtures";
@@ -46,6 +46,34 @@ it("copies the whole trace as Markdown for an AI chat", async () => {
     reader.readAsText(written[0]!);
   });
   expect(text).toBe("# /t/1?as=markdown");
+});
+
+it("downloads the export under the name the server gave it", async () => {
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { headers: { "Content-Disposition": 'attachment; filename="trace-1.json"' } }))));
+  vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: () => "blob:trace", revokeObjectURL: () => undefined }));
+  const saved: string[] = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download, this.href); });
+  render(<OtelTraceDetail trace={traceExample} onSelectSpan={() => undefined} exportUrl={exportUrl} />);
+  fireEvent.click(screen.getByRole("button", { name: "Export" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "JSON" }));
+  await waitFor(() => expect(saved).toEqual(["trace-1.json", "blob:trace"]));
+  expect(screen.queryByRole("alert")).toBeNull();
+  click.mockRestore();
+});
+
+it("ignores the failure of a copy that a later one replaced", async () => {
+  let refuse: (reason: Error) => void = () => undefined;
+  vi.stubGlobal("fetch", vi.fn()
+    .mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }))
+    .mockImplementation(() => Promise.resolve(new Response("# trace"))));
+  vi.stubGlobal("ClipboardItem", class { constructor(readonly items: Record<string, Promise<Blob>>) {} });
+  vi.stubGlobal("navigator", { clipboard: { write: async ([item]: { items: Record<string, Promise<Blob>> }[]) => { await item!.items["text/plain"]; } } });
+  render(<OtelTraceDetail trace={traceExample} onSelectSpan={() => undefined} exportUrl={exportUrl} />);
+  fireEvent.click(screen.getByRole("button", { name: "Copy for AI" }));
+  fireEvent.click(screen.getByRole("button", { name: "Copy for AI" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy());
+  await act(async () => { refuse(new Error("too slow")); });
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("offers no export without somewhere to export from", () => {
