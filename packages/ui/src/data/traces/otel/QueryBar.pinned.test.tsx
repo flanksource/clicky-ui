@@ -1,7 +1,13 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { FilterBar } from "../../../components";
 import { FILTER_INPUT_DEBOUNCE_MS } from "../../../components/filter-bar-context";
-import { QueryBar } from "./QueryBar";
+import { useQueryBar } from "./QueryBar";
+
+function QueryBar(props: Parameters<typeof useQueryBar>[0]) {
+  const { spanRows, ...bar } = useQueryBar(props);
+  return <><FilterBar {...bar} />{spanRows}</>;
+}
 
 it.each([
   { service: "worker", disabled: true },

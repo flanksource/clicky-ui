@@ -310,12 +310,14 @@ export function TagPropertiesList({
           id: "include",
           icon: UiZoomIn,
           label: (_key, tag) => `Include ${tag.display}`,
+          visible: (_key, tag) => tagActions.canFilter?.(tag.token) ?? true,
           onClick: (_key, tag) => tagActions.toggleInclude(tag.token),
         },
         {
           id: "exclude",
           icon: UiZoomOut,
           label: (_key, tag) => `Exclude ${tag.display}`,
+          visible: (_key, tag) => tagActions.canFilter?.(tag.token) ?? true,
           onClick: (_key, tag) => tagActions.toggleExclude(tag.token),
         },
         {

@@ -77,6 +77,7 @@ export type {
 } from "./types";
 
 export { OtelTraceDetail } from "./otel/OtelTraceDetail";
+export { useTraceSearch } from "./otel/useTraceSearch";
 export { OtelTraceSearch } from "./otel/OtelTraceSearch";
 export { OtelTraceBrowser, type OtelTraceBrowserProps } from "./otel/OtelTraceBrowser";
 export { OtelTraceTable, type OtelTraceTableProps, type OtelOpenTrace } from "./otel/OtelTraceTable";

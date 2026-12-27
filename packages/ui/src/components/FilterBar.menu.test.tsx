@@ -348,7 +348,7 @@ describe("FilterBar variant=menu", () => {
     it("renders the duration editor in the right column", () => {
       renderRich();
       fireEvent.click(screen.getByRole("tab", { name: "Latency" }));
-      expect(within(screen.getByRole("tabpanel")).getAllByRole("spinbutton").length).toBeGreaterThan(0);
+      expect(within(screen.getByRole("tabpanel")).getByRole("textbox", { name: "Latency minimum" })).toBeInTheDocument();
     });
   });
 

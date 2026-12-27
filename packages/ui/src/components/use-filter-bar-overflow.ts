@@ -99,7 +99,7 @@ export function useFilterBarOverflow({
     const rowWidth =
       filterList.parentElement?.getBoundingClientRect().width ?? 0;
     if (rowWidth <= 0) return;
-    const availableWidth = Math.floor(filterList.getBoundingClientRect().width);
+    const availableWidth = Math.floor(filterList.getBoundingClientRect().width + unusedWidth(filterList, overflowTriggerRef.current));
 
     const nextVisible = measureVisibleFilters({
       filters: current,
@@ -134,6 +134,8 @@ export function useFilterBarOverflow({
 
     const observer = new ResizeObserverCtor(() => measureOverflow());
     if (filterList) observer.observe(filterList);
+    // An emptied list does not grow with its row.
+    if (filterList?.parentElement) observer.observe(filterList.parentElement);
     if (trigger) observer.observe(trigger);
     window.addEventListener("resize", measureOverflow);
     measureOverflow();
@@ -168,6 +170,17 @@ export function useFilterBarOverflow({
     overflowTriggerRef,
     setFilterNode,
   };
+}
+
+/**
+ * The room beside a list whose filters are all in the menu: with nothing in it the list takes none, so its own width
+ * would keep them there however wide the row grows.
+ */
+function unusedWidth(filterList: HTMLElement, trigger: HTMLElement | null): number {
+  // What follows the list in the row is the menu's trigger, then the controls at the row's end.
+  const after = filterList.nextElementSibling?.nextElementSibling;
+  if (filterList.childElementCount > 0 || !trigger || !after) return 0;
+  return Math.max(0, after.getBoundingClientRect().left - trigger.getBoundingClientRect().right - FILTER_BAR_GAP_PX);
 }
 
 function measureVisibleFilters({

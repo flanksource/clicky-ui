@@ -1,9 +1,15 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { FilterBar } from "../../../components";
 import type { SearchValues } from "./api";
 import type { FilterOffer, TraceLookup } from "./lookup";
-import { QueryBar } from "./QueryBar";
+import { useQueryBar } from "./QueryBar";
+
+function QueryBar(props: Parameters<typeof useQueryBar>[0]) {
+  const { spanRows, ...bar } = useQueryBar(props);
+  return <><FilterBar {...bar} />{spanRows}</>;
+}
 
 const pin = "oipa.plan.guid=P1";
 const own = "db.system=postgresql";
@@ -19,10 +25,21 @@ function bar(value: SearchValues, pinned?: SearchValues, asked = lookup()) {
 }
 
 describe("the duration filter", () => {
-  it("offers milliseconds for both bounds while it is empty", () => {
-    bar({ source: "lab" });
+  it("reads a number typed without a unit as milliseconds", () => {
+    const onChange = bar({ source: "lab" });
     fireEvent.click(screen.getByRole("button", { name: /^Span duration/ }));
-    expect([screen.getByLabelText("Span duration minimum unit"), screen.getByLabelText("Span duration maximum unit")].map(select => (select as HTMLSelectElement).value)).toEqual(["ms", "ms"]);
+    const minimum = screen.getByRole("textbox", { name: "Span duration minimum" });
+    fireEvent.change(minimum, { target: { value: "250" } });
+    fireEvent.keyDown(minimum, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ minDuration: "250ms", maxDuration: undefined, offset: undefined });
+  });
+
+  it("searches at once when a quick pick is chosen", () => {
+    const onChange = bar({ source: "lab", maxDuration: "10s" });
+    fireEvent.click(screen.getByRole("button", { name: /^Span duration/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Span duration at least 1s" }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ minDuration: "1s", maxDuration: "10s", offset: undefined });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
 
@@ -31,10 +48,12 @@ const lastChange = async (onChange: ReturnType<typeof vi.fn>) => {
   return onChange.mock.calls.at(-1)![0];
 };
 
-const choose = (field: string, option: string) => {
-  fireEvent.focus(screen.getByRole("combobox", { name: field }));
-  fireEvent.click(screen.getByRole("option", { name: (name) => name.includes(option) }));
+const openAttributes = () => fireEvent.click(screen.getByRole("button", { name: "Attributes filter" }));
+const openAttribute = (name: string) => {
+  openAttributes();
+  fireEvent.click(screen.getByRole("button", { name }));
 };
+const value = (option: string) => document.querySelector<HTMLButtonElement>(`[data-filter-option="${option}"]`)!;
 
 describe("options", () => {
   it("are asked for when a filter opens, and not before", async () => {
@@ -46,16 +65,23 @@ describe("options", () => {
     await waitFor(() => expect(asked.open).toHaveBeenCalledExactlyOnceWith("services", 1));
   });
 
-  it("promote a chosen attribute into the search", async () => {
-    const onChange = bar({ source: "lab" });
-    choose("Attributes", "db.system");
-    expect(await lastChange(onChange)).toEqual({ attributes: { "db.system": "include" }, offset: undefined });
+  it("ask for an attribute's values once it is opened in the menu", async () => {
+    const asked = lookup();
+    bar({ source: "lab" }, undefined, asked);
+    openAttributes();
+    await waitFor(() => expect(asked.open).toHaveBeenCalledExactlyOnceWith("attributes", 0));
+    fireEvent.mouseEnter(screen.getByRole("button", { name: "db.system" }));
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(asked.open).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "db.system" }));
+    await waitFor(() => expect(asked.open).toHaveBeenLastCalledWith("attribute:db.system", 0));
   });
 });
 
 describe("a further span", () => {
   it("is added empty", () => {
     const onChange = bar({ source: "lab", services: { api: "include" }, and: [{ statuses: { error: "include" } }] });
+    fireEvent.click(screen.getByRole("button", { name: "More filters" }));
     fireEvent.click(screen.getByRole("button", { name: "And another span…" }));
     expect(onChange).toHaveBeenLastCalledWith({ and: [{ statuses: { error: "include" } }, {}] });
   });
@@ -69,41 +95,74 @@ describe("a further span", () => {
   });
 });
 
-describe("a promoted attribute", () => {
-  it("gets its own field, named by its key, and leaves the list", () => {
-    bar({ source: "lab", attributes: { [own]: "include" } });
-    fireEvent.focus(screen.getByRole("combobox", { name: "db.system" }));
-    expect(screen.getByRole("option", { name: (name) => name.includes("postgresql") })).toHaveAttribute("aria-selected", "true");
-    fireEvent.blur(screen.getByRole("combobox", { name: "db.system" }));
-    fireEvent.focus(screen.getByRole("combobox", { name: "Attributes" }));
-    expect(screen.queryByRole("option", { name: "db.system" })).not.toBeInTheDocument();
+describe("the attributes menu", () => {
+  it("lists the attributes alphabetically, after the chosen ones", () => {
+    const names = ["otel.scope.name", "db.system", "host.name"].map((name) => ({ value: name, label: name }));
+    bar({ source: "lab", attributes: { "http.method=GET": "include" } }, undefined, { ...lookup(), offer: (filter) => ({ options: filter === "attributes" ? names : [], loading: false, truncated: false }) });
+    openAttributes();
+    expect(screen.getAllByTitle(/^(otel|db|host|http)[a-z.]+$/).map((name) => name.title)).toEqual(["http.method", "db.system", "host.name", "otel.scope.name"]);
   });
 
-  it("goes back to the list when its field is cleared, keeping every other attribute", async () => {
-    const onChange = bar({ source: "lab", attributes: { [own]: "include", "http.method=GET": "exclude" } });
-    const field = screen.getByRole("combobox", { name: "db.system" }).closest<HTMLElement>('[data-filter-bar-item="attribute:db.system"]')!;
-    fireEvent.click(within(field).getByRole("button", { name: "Clear" }));
-    expect(await lastChange(onChange)).toEqual({ attributes: { "http.method=GET": "exclude" }, offset: undefined });
+  it("requires a value, keeping every other attribute", async () => {
+    const onChange = bar({ source: "lab", attributes: { "http.method=GET": "exclude" } });
+    openAttribute("db.system");
+    fireEvent.click(value(own));
+    expect(await lastChange(onChange)).toEqual({ attributes: { "http.method=GET": "exclude", [own]: "include" }, offset: undefined });
+  });
+
+  it("requires an attribute with any value", async () => {
+    const onChange = bar({ source: "lab" });
+    openAttribute("db.system");
+    fireEvent.click(value("db.system"));
+    expect(await lastChange(onChange)).toEqual({ attributes: { "db.system": "include" }, offset: undefined });
+  });
+
+  it("lists a chosen attribute the server does not offer", () => {
+    bar({ source: "lab", attributes: { "http.method=GET": "include" } });
+    openAttributes();
+    expect(screen.getByRole("button", { name: /^http\.method/ })).toHaveTextContent("1");
+  });
+
+  it.each([
+    ["an attribute", "Search Attributes", "team=core", "team=core"],
+    ["a value", "Search db.system values", "ora*", "db.system=ora*"],
+  ])("takes %s as typed", async (_, box, text, expr) => {
+    const onChange = bar({ source: "lab" });
+    openAttribute("db.system");
+    fireEvent.change(screen.getByRole("searchbox", { name: box }), { target: { value: text } });
+    fireEvent.click(screen.getByRole("button", { name: `Use “${text}”` }));
+    expect(await lastChange(onChange)).toEqual({ attributes: { [expr]: "include" }, offset: undefined });
+  });
+
+  it("adds what typing finds", async () => {
+    const search = vi.fn(() => Promise.resolve([{ value: "db.name", label: "db.name" }]));
+    bar({ source: "lab" }, undefined, { ...lookup(), search });
+    openAttributes();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search Attributes" }), { target: { value: "db.n" } });
+    expect(await screen.findByRole("button", { name: "db.name" })).toBeInTheDocument();
+    expect(search).toHaveBeenCalledExactlyOnceWith("attributes", 0, "db.n");
   });
 });
 
 describe("a pinned attribute", () => {
-  it("is listed as selected in its own field and cannot be toggled off", () => {
+  it("cannot be toggled off or cleared", () => {
     bar({ source: "lab", attributes: { [pin]: "include" } }, { attributes: { [pin]: "include" } });
-    fireEvent.focus(screen.getByRole("combobox", { name: "oipa.plan.guid" }));
-    expect(screen.getByRole("option", { name: (name) => name.includes("P1") })).toHaveAttribute("aria-disabled", "true");
+    openAttribute("oipa.plan.guid 1");
+    expect(value(pin)).toBeDisabled();
+    expect([screen.getByRole("button", { name: "Clear" }), screen.getByRole("button", { name: "Clear all" })].every(button => (button as HTMLButtonElement).disabled)).toBe(true);
   });
 
   it("is kept in the attributes whenever another one is chosen", async () => {
     const onChange = bar({ source: "lab", attributes: { [pin]: "include" } }, { attributes: { [pin]: "include" } });
-    choose("Attributes", "db.system");
-    expect(await lastChange(onChange)).toEqual({ attributes: { [pin]: "include", "db.system": "include" }, offset: undefined });
+    openAttribute("db.system");
+    fireEvent.click(value(own));
+    expect(await lastChange(onChange)).toEqual({ attributes: { [pin]: "include", [own]: "include" }, offset: undefined });
   });
 
   it("is not locked when the page pins nothing", () => {
     bar({ source: "lab", attributes: { [pin]: "include" } });
-    fireEvent.focus(screen.getByRole("combobox", { name: "oipa.plan.guid" }));
-    expect(screen.getByRole("option", { name: (name) => name.includes("P1") })).not.toHaveAttribute("aria-disabled", "true");
+    openAttribute("oipa.plan.guid 1");
+    expect(value(pin)).toBeEnabled();
   });
 });
 
@@ -125,16 +184,6 @@ it("keeps every edit made before the host renders the first one back", async () 
   await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ and: [{ services: { web: "include" } }, { services: { web: "include" } }], offset: undefined }));
 });
 
-it("does not offer a promoted attribute again when attributes are searched", async () => {
-  const asked = { ...lookup(), search: vi.fn(() => Promise.resolve([{ value: "db.system", label: "db.system" }, { value: "db.name", label: "db.name" }])) };
-  bar({ source: "lab", attributes: { [own]: "include" } }, undefined, asked);
-  const field = screen.getByRole("combobox", { name: "Attributes" });
-  fireEvent.focus(field);
-  fireEvent.change(field, { target: { value: "db" } });
-  await screen.findByRole("option", { name: (name) => name.includes("db.name") });
-  expect(screen.queryByRole("option", { name: (name) => name.includes("db.system") })).not.toBeInTheDocument();
-});
-
 describe("in a page that renders every change back", () => {
   function Page({ initial, changed }: { initial: SearchValues; changed: (value: SearchValues) => void }) {
     const [value, setValue] = useState(initial);
@@ -151,12 +200,12 @@ describe("in a page that renders every change back", () => {
 
   it("does not bring back a cleared attribute when another is picked", async () => {
     const changed = vi.fn();
-    render(<Page initial={{ source: "lab" }} changed={changed} />);
-    choose("Attributes", "db.system");
-    const field = await screen.findByRole("combobox", { name: "db.system" });
-    fireEvent.click(within(field.closest<HTMLElement>('[data-filter-bar-item="attribute:db.system"]')!).getByRole("button", { name: "Clear" }));
+    render(<Page initial={{ source: "lab", attributes: { "db.system": "include" } }} changed={changed} />);
+    openAttributes();
+    fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
     await waitFor(() => expect(changed.mock.lastCall![0].attributes).toEqual({}));
-    choose("Attributes", "db.name");
+    fireEvent.click(screen.getByRole("button", { name: "db.name" }));
+    fireEvent.click(value("db.name"));
     await waitFor(() => expect(changed.mock.lastCall![0].attributes).toEqual({ "db.name": "include" }));
   });
 

@@ -62,6 +62,13 @@ it("stops asking after a reload fails, keeping the values it had", async () => {
   expect(result.current.offer("services", 0).options).toHaveLength(2);
 });
 
+it("finds the values of an attribute the search does not filter by yet", async () => {
+  const { result, fetched } = setup({}, new Response(JSON.stringify({ filters: { "attribute:db.name": { options: { "db.name=orders": { plain: "orders" } }, counts: {} } }, refreshAfterMs: 60_000 })));
+  act(() => result.current.open("attribute:db.name", 0));
+  await waitFor(() => expect(result.current.offer("attribute:db.name", 0).options).toEqual([{ value: "db.name=orders", label: "orders" }]));
+  expect(fetched).toHaveBeenCalledOnce();
+});
+
 it("stops asking for a filter the search no longer has", async () => {
   const { result, rerender, fetched } = setup({ and: [{}] }, answer(3, 100), answer(4, 100));
   act(() => result.current.open("services", 1));

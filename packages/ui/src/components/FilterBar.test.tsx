@@ -74,7 +74,7 @@ const TABLET_WIDTH = 700;
 const DESKTOP_WIDTH = 1280;
 
 describe("FilterBar", () => {
-  it("edits duration operators and units without inventing a slider domain", () => {
+  it("bounds a duration with an expression", () => {
     const onChange = vi.fn();
     render(
       <FilterBarFilterPanel
@@ -90,22 +90,22 @@ describe("FilterBar", () => {
       />,
     );
 
-    expect(
-      screen.queryByLabelText("Latency minimum slider"),
-    ).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Latency minimum operator")).toHaveValue(">");
-    expect(screen.getByLabelText("Latency minimum unit")).toHaveValue("ms");
+    expect(screen.queryByLabelText("Latency minimum slider")).not.toBeInTheDocument();
+    const minimum = screen.getByLabelText("Latency minimum");
+    expect(minimum).toHaveValue(">500ms");
+    fireEvent.change(minimum, { target: { value: "2s" } });
+    fireEvent.blur(minimum);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ min: "2", minOperator: ">=", minUnit: "s" });
+  });
 
-    fireEvent.change(screen.getByLabelText("Latency minimum operator"), {
-      target: { value: ">=" },
-    });
-    fireEvent.change(screen.getByLabelText("Latency minimum unit"), {
-      target: { value: "s" },
-    });
-
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ min: "500", minOperator: ">=", minUnit: "s" }),
-    );
+  it("picks one duration for a fixed-duration filter", () => {
+    const onChange = vi.fn();
+    render(<FilterBar filters={[{ key: "for", kind: "fixed-duration", label: "Capture for", value: "5m", presets: ["1m", "5m"], onChange }]} />);
+    const trigger = screen.getByRole("button", { name: "Capture for filter" });
+    expect(trigger).toHaveTextContent("Capture for5m");
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Capture for 1m" }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("1m");
   });
 
   it("commits a cleared search immediately and cancels the pending query", () => {
@@ -2171,5 +2171,68 @@ describe("FilterBar controls with no options loaded", () => {
     expect(
       screen.getByRole("button", { name: /labels filter/i }),
     ).toHaveTextContent("+1");
+  });
+});
+
+it("brings the filters back inline once a bar too narrow for any of them grows", () => {
+  let room = 0;
+  const original = HTMLElement.prototype.getBoundingClientRect;
+  const measurement = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.slot === "filter-bar") return rect(1_200);
+    if (this.dataset.filterBarItem) return rect(120);
+    if (this.hasAttribute("data-filter-bar-list")) return rect(this.childElementCount > 0 ? room : 0);
+    if (/^(More )?filters$/i.test(this.getAttribute("aria-label") ?? "")) return rect(44);
+    if (this.classList.contains("ml-auto")) return { ...rect(80), left: 44 + 8 + room };
+    return original.call(this);
+  });
+  const text = (key: string): FilterBarFilter => ({ key, kind: "text", label: key, value: "", onChange: () => undefined });
+  const { container } = render(<FilterBar filters={[text("host"), text("path")]} trailing={<span>end</span>} />);
+  const inline = () => container.querySelectorAll("[data-filter-bar-item]").length;
+  try {
+    expect(inline()).toBe(0);
+    room = 600;
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(inline()).toBe(2);
+  } finally {
+    measurement.mockRestore();
+  }
+});
+
+describe("a grouped menu whose options load on demand", () => {
+  const onOpen = vi.fn();
+  const group = (groupKey: string) => ({ groupKey, options: [{ value: `${groupKey}=1`, label: `${groupKey} value` }], onOpen: () => onOpen(groupKey) });
+  const filter: FilterBarFilter = { key: "attributes", kind: "nested-multi", label: "Attributes", value: {}, groups: [group("env"), group("host")], onChange: () => undefined };
+  const name = (text: string) => screen.getByRole("button", { name: text });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 250));
+  beforeEach(() => onOpen.mockClear());
+
+  it("opens a group on a click, and on nothing less", async () => {
+    render(<FilterBar filters={[filter]} />);
+    fireEvent.click(name("Attributes filter"));
+    fireEvent.mouseEnter(name("env"));
+    fireEvent.focus(name("env"));
+    await act(settle);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.queryByText("env value")).not.toBeInTheDocument();
+
+    fireEvent.click(name("env"));
+    await act(settle);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("env");
+    expect(name("env")).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.mouseEnter(name("host"));
+    await act(settle);
+    expect(screen.getByText("env value")).toBeInTheDocument();
+    expect(onOpen).toHaveBeenCalledOnce();
+
+    fireEvent.keyDown(name("host"), { key: "ArrowRight" });
+    expect(screen.getByText("host value")).toBeInTheDocument();
+  });
+
+  it("opens none by itself where the menu is a panel", async () => {
+    render(<FilterBarFilterPanel filter={filter} />);
+    await act(settle);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.queryByText("env value")).not.toBeInTheDocument();
   });
 });

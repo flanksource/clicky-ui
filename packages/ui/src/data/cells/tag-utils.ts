@@ -123,6 +123,8 @@ export type TagActionsContextValue = {
   toggleInclude: (token: string) => void;
   /** Toggle exclude for this token (off → exclude → off). */
   toggleExclude: (token: string) => void;
+  /** Whether this token can be filtered on. Omitted, every one can. */
+  canFilter?: (token: string) => boolean;
 };
 
 const noop: TagActionsContextValue = {

@@ -127,6 +127,7 @@ export {
   type TimeRangePresetGroup,
   type TimeRangeProps,
 } from "./components/TimeRange";
+export { DurationRange, type DurationRangeMode, type DurationRangeProps } from "./components/DurationRange";
 export {
   RangeSlider,
   type RangeSliderProps,
