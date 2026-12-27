@@ -305,6 +305,8 @@ overrides:
   fast-uri: ^3.1.2
   ws: ^8.21.0
 
+packageExtensionsChecksum: sha256-TDNSQ0tVyMBnnhnXR4DRvdrlXlYQJ2cnAjkU0PvTgrE=
+
 patchedDependencies:
   astro@7.4.4: 4f83739aa34f5510a128b2635675c2f1143df5d40f725a2eceae2a97f3b58963
 
@@ -853,7 +855,7 @@ importers:
         version: 2.1.1
       country-flag-icons:
         specifier: 'catalog:'
-        version: 1.6.20
+        version: 1.6.20(react@18.3.1)
       dom-accessibility-api:
         specifier: 'catalog:'
         version: 0.6.3
@@ -4617,6 +4619,11 @@ packages:
 
   country-flag-icons@1.6.20:
     resolution: {integrity: sha512-py8JiEKzjhYw6HPJ0L7SxLgCYim36UPRTZX43/kqGueUCZLSvnrqAiwW8HtQibur7mdkFQUkjOgdK+o/9FBtaw==}
+    peerDependencies:
+      react: '*'
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   crelt@1.0.7:
     resolution: {integrity: sha512-aK6BbWfhf4U/wCcLHKPJl/xa6VkVstRaPywWtMKGwuOLc/wZTyQYuoxgvZnNsBvv7Kg3YTBQYYBCggcviQczuA==}
@@ -8264,7 +8271,7 @@ snapshots:
       bippy: 0.6.1(react@18.3.1)
       class-variance-authority: 0.7.1
       clsx: 2.1.1
-      country-flag-icons: 1.6.20
+      country-flag-icons: 1.6.20(react@18.3.1)
       dom-accessibility-api: 0.6.3
       dompurify: 3.4.11
       jotai: 2.20.1(@babel/core@7.29.0(supports-color@8.1.1))(@babel/template@7.29.7)(@types/react@19.2.17)(react@18.3.1)
@@ -11235,7 +11242,9 @@ snapshots:
     dependencies:
       layout-base: 2.0.1
 
-  country-flag-icons@1.6.20: {}
+  country-flag-icons@1.6.20(react@18.3.1):
+    optionalDependencies:
+      react: 18.3.1
 
   crelt@1.0.7: {}
 
