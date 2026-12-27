@@ -1,6 +1,6 @@
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../../components/button";
 import { JsonSchemaForm } from "../../components/JsonSchemaForm";
@@ -229,9 +229,12 @@ export function QueryBrowser({
     void rerunWithFilters(filters);
   }, [filters, rerunWithFilters]);
 
-  executeRef.current = () => void run();
-  onQueryChangeRef.current = onQueryChange;
-  initialQueryRef.current = initialQuery;
+  // Before the effects below, which run the query and mount the editor with them.
+  useLayoutEffect(() => {
+    executeRef.current = () => void run();
+    onQueryChangeRef.current = onQueryChange;
+    initialQueryRef.current = initialQuery;
+  });
 
   useEffect(() => {
     if (!editorHost.current) return;

@@ -17,7 +17,7 @@ import type {
   QueryBrowserResultContext,
 } from "../../data/query-browser/QueryBrowser.types";
 import { Tabs } from "../../layout/Tabs";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CatalogTree } from "./catalogTree";
 import {
   withTarget,
@@ -159,16 +159,18 @@ export function ConnectionQueryWorkspace({
   // round-tripped through the host, so an options-form keystroke — which the
   // host also stores — cannot resync the browser out from under the author.
   const [picked, setPicked] = useState<Record<string, unknown>>();
+  const [seed, setSeed] = useState(options);
+  if (seed !== options) {
+    setSeed(options);
+    setPicked(undefined);
+  }
   // What the browser last reported, so a pick keeps the author's other edits.
+  const edited = useRef(options);
+  useLayoutEffect(() => {
+    edited.current = options;
+  }, [options]);
   /** The search the rows shown came from, for an export after the form has moved on. */
   const shownSearch = useRef<{ search: EsSearch | undefined }>(undefined);
-  const edited = useRef(options);
-  const seed = useRef(options);
-  if (seed.current !== options) {
-    seed.current = options;
-    edited.current = options;
-    if (picked) setPicked(undefined);
-  }
   const browserOptions = picked ?? options;
   const applyOptions = (next: Record<string, unknown>) => {
     edited.current = next;
