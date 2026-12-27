@@ -16,13 +16,15 @@ export const formatDurationAmount = ({ amount, unit }: DurationAmount) => `${amo
 /** Reads `100ms`, `1m30s` (as `90s`) or a bare `100` in `bareUnit`; undefined when it is no duration. */
 export function parseDuration(text: string, bareUnit: DurationUnit = "ms"): DurationAmount | undefined {
   const compact = text.replace(/\s+/g, "").replace(/[µμ]/g, "u");
-  if (/^\d+(\.\d+)?$/.test(compact)) return { amount: compact, unit: bareUnit };
+  const numeric = /^\d+(?:\.\d+)?$/;
+  if (numeric.test(compact)) return { amount: compact, unit: bareUnit };
+  const tokens = compact.split(/(ns|us|ms|s|m|h)/);
+  if (tokens.pop() !== "") return undefined;
   const parts: DurationAmount[] = [];
-  const component = /(\d+(?:\.\d+)?)(ns|us|ms|s|m|h)/y;
-  while (component.lastIndex < compact.length) {
-    const match = component.exec(compact);
-    if (!match) return undefined;
-    parts.push({ amount: match[1]!, unit: match[2] as DurationUnit });
+  for (let i = 0; i < tokens.length; i += 2) {
+    const amount = tokens[i]!;
+    if (!numeric.test(amount)) return undefined;
+    parts.push({ amount, unit: tokens[i + 1] as DurationUnit });
   }
   if (parts.length <= 1) return parts[0];
   const unit = parts.reduce((least, part) => (UNIT_MS[part.unit] < UNIT_MS[least] ? part.unit : least), parts[0]!.unit);
