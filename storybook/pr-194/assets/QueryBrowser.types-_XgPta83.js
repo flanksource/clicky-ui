@@ -1,1 +1,0 @@
-import{n as e}from"./rolldown-runtime-BCiCTKAo.js";var t;function n(){return(n=e((()=>{t=class extends Error{diagnostics;errorDetails;constructor(e,t,n){super(e),this.diagnostics=t,this.errorDetails=n,this.name=`QueryBrowserExecutionError`}}})))()}export{n,t};
