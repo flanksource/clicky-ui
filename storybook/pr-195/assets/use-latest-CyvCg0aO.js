@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-BCiCTKAo.js";import{t}from"./react-BcdEFcws.js";function n(e){let t=(0,r.useRef)(e);return i(()=>{t.current=e},[e]),t}var r,i;function a(){return(a=e((()=>{r=t(),i=typeof window>`u`?r.useEffect:r.useLayoutEffect})))()}export{n,a as t};
