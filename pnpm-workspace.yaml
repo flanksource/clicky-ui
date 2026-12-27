@@ -156,17 +156,6 @@ overrides:
   fast-uri: ^3.1.2
   ws: ^8.21.0
 
-# The global virtual store links each package in isolation, so undeclared
-# imports no longer resolve through hoisting.
-packageExtensions:
-  # country-flag-icons/react/* imports react but declares no dependency on it.
-  country-flag-icons:
-    peerDependencies:
-      react: "*"
-    peerDependenciesMeta:
-      react:
-        optional: true
-
 minimumReleaseAgeExclude:
   - '@flanksource/*'
 
