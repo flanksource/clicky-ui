@@ -34,6 +34,22 @@ export function mergeMultiSelectOptions(
   return merged;
 }
 
+/** The footer under a list that holds only `listed` of `total` options. */
+export function moreOptionsHint({
+  listed,
+  total,
+  searchable,
+}: {
+  listed: number;
+  total: number | undefined;
+  searchable: boolean;
+}) {
+  const more = total ? total - listed : 0;
+  return more > 0
+    ? `… and ${more.toLocaleString()} more${searchable ? " — type to search all" : ""}`
+    : undefined;
+}
+
 export function multiSelectOptionText(option: MultiSelectOption) {
   const label = typeof option.label === "string" ? option.label : "";
   return [option.value, label, option.title ?? ""].filter(Boolean).join(" ");

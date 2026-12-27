@@ -43,8 +43,9 @@ export interface SearchResult {
   total: number;
   /** At least `total` traces match: the search stopped once its page was full. */
   totalIsMinimum?: boolean;
-  /** Set when traces were left unchecked: only the newest `checkedTraces` of `candidateTraces` were, before `spanLimit` spans or, when it is 0, before any were read. */
-  truncated?: { spanLimit: number; checkedTraces: number; candidateTraces: number };
+  /** When the search was made: another page of it is asked for with the same. Absent from a server that cannot continue one. */
+  asOf?: string;
+  nextToken?: string;
 }
 export interface Source {
   id: string;
@@ -80,9 +81,11 @@ export type SearchValues = Record<string, unknown> & SpanFilter & {
   from?: string | undefined;
   until?: string | undefined;
   limit?: number | undefined;
-  /** Matching traces to skip, newest first: the page's start. */
-  offset?: number | undefined;
+  /** Snapshot time for downloads. */
+  asOf?: string | undefined;
 };
+/** The start of a new search. */
+export const NEW_SEARCH = { asOf: undefined } satisfies SearchValues;
 export interface SearchForm {
   schema: JsonSchemaObject;
   defaults: SearchValues;
@@ -91,7 +94,7 @@ export function searchParams(value: SearchValues): URLSearchParams {
   const params = new URLSearchParams();
   for (const [key, item] of Object.entries(value))
     if (
-      item !== undefined && item !== null && item !== "" &&
+      key !== "offset" && key !== "continuationToken" && item !== undefined && item !== null && item !== "" &&
       !(typeof item === "object" && Object.keys(item).length === 0)
     )
       params.set(
@@ -129,10 +132,10 @@ function parseSpanFilters(text: string): SpanFilter[] {
 export function readSearchValues(params: URLSearchParams = new URLSearchParams(window.location.search)): SearchValues {
   const result: SearchValues = {};
   for (const [key, value] of params) {
-    if (key === "span") continue;
+    if (key === "span" || key === "offset" || key === "continuationToken") continue;
     if ((MODE_FILTERS as readonly string[]).includes(key)) result[key] = parseModes(key, value);
     else if (key === "and") result.and = parseSpanFilters(value);
-    else if (key === "limit" || key === "offset" || key === "minSpans") {
+    else if (key === "limit" || key === "minSpans") {
       if (!/^\d+$/.test(value)) throw new Error(`${key} must be a whole number, not ${JSON.stringify(value)}`);
       result[key] = Number(value);
     } else result[key] = value;

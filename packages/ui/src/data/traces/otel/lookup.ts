@@ -46,7 +46,7 @@ export function lookupParams(values: SearchValues, filter: string, group: number
     const key = filter.slice("attribute:".length);
     return { ...filters, attributes: Object.fromEntries(Object.entries(filters.attributes ?? {}).filter(([expr]) => attributeKey(expr) !== key || Object.hasOwn(locked.attributes ?? {}, expr))) };
   };
-  const { limit: _limit, offset: _offset, minSpans: _minSpans, and = [], ...search } = values;
+  const { limit: _limit, offset: _offset, asOf: _asOf, minSpans: _minSpans, and = [], ...search } = values;
   // The groups after the first do not narrow it, or each other.
   const scoped: SearchValues = group === 0 ? own(search) : { ...search, and: [own(and[group - 1] ?? {})] };
   const params = searchParams(scoped);
@@ -71,14 +71,8 @@ function optionsOf(filter: string, response: LookupResponse): MultiSelectOption[
 /** The span filter group of an opened slot, `<group>/<filter>`. */
 const groupOf = (slot: string): number => Number(slot.slice(0, slot.indexOf("/")));
 
-/** Whether the search still has the filter of an opened slot. */
-function isShown({ and = [], ...own }: SearchValues, slot: string): boolean {
-  const group = groupOf(slot);
-  const filter = slot.slice(slot.indexOf("/") + 1);
-  const span: SpanFilter | undefined = group === 0 ? own : and[group - 1];
-  if (!span) return false;
-  return !filter.startsWith("attribute:") || Object.keys(span.attributes ?? {}).some((expr) => `attribute:${attributeKey(expr)}` === filter);
-}
+/** Whether the search still has the span filter of an opened slot. Its attributes menu offers every attribute, chosen or not. */
+const isShown = ({ and = [] }: SearchValues, slot: string): boolean => groupOf(slot) <= and.length;
 
 /**
  * The lookup of a trace search served at `baseUrl` (the tracequery contract), within what the page has `pinned`.

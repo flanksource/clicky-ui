@@ -1,3 +1,4 @@
+import { fetchExport, saveExport } from "./export-file";
 import { Tinted } from "./SpanCategory";
 import { AgentCard, LlmCard, DbCard, GroupDetail } from "./SpanCards";
 import { metric } from "./metrics";
@@ -80,7 +81,8 @@ export type OtelTraceDetailProps = {
   exportUrl?: (format: TraceExportFormat) => string;
 };
 
-export type TraceExportFormat = "json" | "markdown" | "html" | "pdf";
+/** `ai` is a brief of the trace for an AI chat: where to query it, its spans in outline, and its root span in full. */
+export type TraceExportFormat = "ai" | "json" | "markdown" | "html" | "html-interactive" | "pdf";
 
 export function OtelTraceDetail({ trace: TRACE, selectedSpanId, onSelectSpan, renderTitle, visibleSpanIds, header, permalink, exportUrl }: OtelTraceDetailProps) {
   const index = useMemo(() => indexTrace(TRACE), [TRACE]);
@@ -122,8 +124,7 @@ export function OtelTraceDetail({ trace: TRACE, selectedSpanId, onSelectSpan, re
   const selectedGroup = rows.find((row): row is Extract<Row, { type: "group" }> => row.type === "group" && row.id === selected);
 
   return (
-    <div className="space-y-8">
-      <section className="space-y-4 rounded-xl border border-border bg-background p-density-4">
+      <section className="space-y-4">
         {renderTitle ? renderTitle(<TraceTitle trace={TRACE} permalink={permalink} compact />) : <TraceTitle trace={TRACE} permalink={permalink} />}
         <TraceStats index={index} trace={TRACE} />
         {TRACE.missingParents.length > 0 && <p role="status">Partial trace: {TRACE.missingParents.length} parent spans are missing from this source.</p>}
@@ -175,7 +176,6 @@ export function OtelTraceDetail({ trace: TRACE, selectedSpanId, onSelectSpan, re
           }
         />
       </section>
-    </div>
   );
 }
 
@@ -279,10 +279,11 @@ const EXPORT_FORMATS: { format: TraceExportFormat; label: string }[] = [
   { format: "json", label: "JSON" },
   { format: "markdown", label: "Markdown" },
   { format: "html", label: "HTML" },
+  { format: "html-interactive", label: "Interactive HTML" },
   { format: "pdf", label: "PDF" },
 ];
 
-/** Downloads of the whole trace, whatever the waterfall is filtered to, and its Markdown on the clipboard. */
+/** Downloads of the whole trace, whatever the waterfall is filtered to, and its AI brief on the clipboard. */
 function TraceExport({ url }: { url: NonNullable<OtelTraceDetailProps["exportUrl"]> }) {
   const { state: copied, copy } = useCopyFlash();
   const [running, setRunning] = useState<TraceExportFormat>();
@@ -293,36 +294,26 @@ function TraceExport({ url }: { url: NonNullable<OtelTraceDetailProps["exportUrl
     setError(undefined);
     return (reason: unknown) => { if (attempt === latest.current) setError(reason instanceof Error ? reason.message : String(reason)); };
   };
-  const read = async (format: TraceExportFormat) => {
-    const response = await fetch(url(format));
-    if (!response.ok) throw new Error((await response.text()).trim() || `the server answered ${response.status}`);
-    return response;
-  };
   const download = async (format: TraceExportFormat) => {
     const failed = start();
     setRunning(format);
     try {
-      const response = await read(format);
-      const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? `trace.${format}`;
-      const href = URL.createObjectURL(await response.blob());
-      const link = Object.assign(document.createElement("a"), { href, download: name });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(href), 1000);
+      await saveExport(await fetchExport(url(format)), `trace.${format}`);
     } catch (reason) {
       failed(reason);
     } finally {
       setRunning(undefined);
     }
   };
-  const copyMarkdown = () => {
+  const copyBrief = () => {
     const failed = start();
-    const text = read("markdown").then(response => response.text());
+    const text = fetchExport(url("ai")).then(response => response.text());
     text.catch(failed);
     copy({ plain: text });
   };
   return (
     <>
-      <Button size="sm" variant="outline" title="Copy the whole trace as Markdown, to paste into an AI chat" onClick={copyMarkdown}>
+      <Button size="sm" variant="outline" title="Copy where to query this trace, its span outline and its root span, to paste into an AI chat" onClick={copyBrief}>
         <Icon icon={copied === "copied" ? UiCheck : UiSparkles} className="mr-1" />
         {copied === "copied" ? "Copied" : copied === "error" ? "Copy failed" : "Copy for AI"}
       </Button>

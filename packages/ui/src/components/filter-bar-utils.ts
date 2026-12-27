@@ -45,6 +45,7 @@ export function clearFilterBarFilter(filter: FilterBarFilter) {
     filter.kind === "text" ||
     filter.kind === "lookup" ||
     filter.kind === "workload" ||
+    filter.kind === "fixed-duration" ||
     filter.kind === "enum"
   ) {
     filter.onChange("");
@@ -91,6 +92,7 @@ export function isFilterBarFilterActive(filter: FilterBarFilter) {
     filter.kind === "text" ||
     filter.kind === "lookup" ||
     filter.kind === "workload" ||
+    filter.kind === "fixed-duration" ||
     filter.kind === "enum"
   ) {
     return String(filter.value ?? "").trim() !== "";

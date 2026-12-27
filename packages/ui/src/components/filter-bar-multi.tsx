@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { FilterPill } from "../data/FilterPill";
 import { Icon, LabelIcon, type LabelIconSpec } from "../data/Icon";
 import { UiSearch } from "../icons";
@@ -8,6 +8,7 @@ import { FilterBarContext } from "./filter-bar-context";
 import {
   lookupFieldWidthClass,
   mergeMultiSelectOptions,
+  moreOptionsHint,
   multiSelectOptionText,
   nextFilterMode,
   updateMultiFilterValue,
@@ -16,6 +17,7 @@ import {
   type FilterBarMultiFilterMode,
 } from "./filter-bar-field-utils";
 import type { MultiSelectOption } from "./MultiSelect";
+import { useRemoteSearch } from "./use-remote-search";
 
 export type { FilterBarMultiFilterMode } from "./filter-bar-field-utils";
 
@@ -76,14 +78,7 @@ export type FilterBarMultiFilter = {
   className?: string;
 };
 
-const NO_SEARCH = { query: "", options: [] as MultiSelectOption[], loading: false };
-
-function moreOptionsHint({ options, truncated, total }: FilterBarMultiFilter, searchable: boolean) {
-  const more = truncated && total ? total - options.length : 0;
-  return more > 0
-    ? `… and ${more.toLocaleString()} more${searchable ? " — type to search all" : ""}`
-    : undefined;
-}
+const NO_OPTIONS: MultiSelectOption[] = [];
 
 // MultiFilterField renders a "multi" filter as a tristate Combobox so the bar
 // stays one control family with the lookup fields: same shell, inline label,
@@ -98,45 +93,20 @@ export function MultiFilterField({
   const [draft, setDraft] = useDebouncedMultiDraft(filter.value, filter.onChange, {
     transient: Boolean(filter.transient),
   });
-  // Server-search state: the matches for the active query (they replace the
-  // head while searching), plus the in-flight flag. Combobox owns the 250ms
-  // debounce; this adapter only resolves the Promise, latest query wins.
-  const { searchScope } = filter;
-  const [search, setSearch] = useState({ ...NO_SEARCH, scope: searchScope });
-  const { query: activeQuery, options: searchOptions, loading } =
-    search.scope === searchScope ? search : NO_SEARCH;
-  const latestSearch = useRef(0);
-
-  // Read through a ref: Combobox restarts its debounce when it is given a new
-  // search function, so a host that re-renders often would never be searched.
-  const latestOnSearch = useRef(filter.onSearch);
-  useEffect(() => {
-    latestOnSearch.current = filter.onSearch;
-  }, [filter.onSearch]);
-  const searchable = filter.onSearch !== undefined;
-  // A new scope is a new function, so Combobox searches it if it is open.
-  const handleSearch = useCallback(
-    (query: string) => {
-      const id = ++latestSearch.current;
-      const finish = (options: MultiSelectOption[]) => {
-        if (latestSearch.current === id) setSearch({ scope: searchScope, query, options, loading: false });
-      };
-      if (!query) {
-        finish([]);
-        return;
-      }
-      setSearch((current) => ({
-        scope: searchScope,
-        query,
-        options: current.scope === searchScope ? current.options : [],
-        loading: true,
-      }));
-      Promise.resolve(latestOnSearch.current?.(query))
-        .then((opts) => finish(Array.isArray(opts) ? opts : []))
-        .catch(() => finish([]));
-    },
-    [searchScope],
-  );
+  // The matches for the active query replace the head while searching. Combobox
+  // owns the 250ms debounce.
+  const { onSearch } = filter;
+  const { query: activeQuery, found: searchOptions, loading, onSearch: handleSearch } = useRemoteSearch({
+    search: onSearch
+      ? async (query) => {
+          const found = await onSearch(query);
+          return Array.isArray(found) ? found : NO_OPTIONS;
+        }
+      : undefined,
+    none: NO_OPTIONS,
+    scope: filter.searchScope,
+  });
+  const searchable = handleSearch !== undefined;
 
   // allowCustomValue: any toggled value absent from `options` (a free-typed name
   // or a `*` wildcard) is synthesised as a pinned option so it renders and stays
@@ -165,7 +135,7 @@ export function MultiFilterField({
   const footer = filter.error ? (
     <span role="alert" className="text-destructive">{filter.error}</span>
   ) : activeQuery ? undefined : (
-    moreOptionsHint(filter, searchable)
+    moreOptionsHint({ listed: filter.options.length, total: filter.truncated ? filter.total : undefined, searchable })
   );
 
   return (
@@ -181,7 +151,7 @@ export function MultiFilterField({
       className={cn(lookupFieldWidthClass(grow), filter.className)}
       {...(filter.placeholder !== undefined ? { placeholder: filter.placeholder } : {})}
       loading={loading || Boolean(filter.loading)}
-      {...(searchable ? { onSearch: handleSearch } : {})}
+      {...(handleSearch ? { onSearch: handleSearch } : {})}
       {...(filter.onOpen !== undefined ? { onOpen: filter.onOpen } : {})}
       {...(filter.disabled !== undefined ? { disabled: filter.disabled } : {})}
       {...(footer !== undefined ? { footer } : {})}
@@ -296,7 +266,9 @@ function MultiFilterListPanel({ filter, chrome }: MultiFilterPanelProps) {
   const [draft, setDraft] = useDebouncedMultiDraft(filter.value, filter.onChange, {
     transient: Boolean(filter.transient),
   });
-  const hint = optionQuery ? undefined : moreOptionsHint(filter, false);
+  const hint = optionQuery
+    ? undefined
+    : moreOptionsHint({ listed: filter.options.length, total: filter.truncated ? filter.total : undefined, searchable: false });
   const showOptionFilter = filter.options.length > 7;
   const embedded = chrome === "embedded";
   // The panel is mounted when its menu opens, and is always open itself.

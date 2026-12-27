@@ -26,13 +26,13 @@ it("offers the trace in each format and reports a refused download", async () =>
   vi.stubGlobal("fetch", fetched);
   render(<OtelTraceDetail trace={traceExample} onSelectSpan={() => undefined} exportUrl={exportUrl} />);
   fireEvent.click(screen.getByRole("button", { name: "Export" }));
-  expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["JSON", "Markdown", "HTML", "PDF"]);
+  expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["JSON", "Markdown", "HTML", "Interactive HTML", "PDF"]);
   fireEvent.click(screen.getByRole("menuitem", { name: "PDF" }));
   expect(fetched).toHaveBeenCalledWith("/t/1?as=pdf");
   expect(await screen.findByRole("alert")).toHaveTextContent("Export failed: too many spans");
 });
 
-it("copies the whole trace as Markdown for an AI chat", async () => {
+it("copies the trace's brief for an AI chat", async () => {
   vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(new Response(`# ${url}`))));
   const written: Blob[] = [];
   vi.stubGlobal("ClipboardItem", class { constructor(readonly items: Record<string, Promise<Blob>>) {} });
@@ -45,7 +45,7 @@ it("copies the whole trace as Markdown for an AI chat", async () => {
     reader.onload = () => resolve(reader.result);
     reader.readAsText(written[0]!);
   });
-  expect(text).toBe("# /t/1?as=markdown");
+  expect(text).toBe("# /t/1?as=ai");
 });
 
 it("downloads the export under the name the server gave it", async () => {

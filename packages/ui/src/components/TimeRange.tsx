@@ -1,23 +1,10 @@
-import { useEffect, useRef, useState, type Ref } from "react";
-import {
-  autoUpdate,
-  flip,
-  FloatingFocusManager,
-  FloatingPortal,
-  offset,
-  shift,
-  useClick,
-  useDismiss,
-  useFloating,
-  useInteractions,
-  useRole,
-} from "@floating-ui/react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../data/Icon";
 import { UiArrowRight, UiCalendar, UiClose, UiWatch } from "../icons";
 import { cn } from "../lib/utils";
-import { useEscapeLayer, useFloatingZIndex } from "../overlay/modalStack";
-import { Button } from "./button";
 import { CalendarGrid } from "./calendar-grid";
+import { ChipRows } from "./chip-rows";
+import { RangePanelFooter, RangePanelHeader, RangePopover } from "./range-popover";
 import { Select } from "./select";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -283,27 +270,6 @@ export function TimeRange({
     startOnly,
   );
 
-  // The popup is portaled (floating-ui) so it escapes the `overflow` clipping of
-  // scroll-container ancestors (e.g. AppLayout's `<main overflow-y-auto>`) — the
-  // same approach Combobox/DropdownMenu use. `flip`/`shift` keep it on-screen.
-  const floatingZ = useFloatingZIndex();
-  const { refs, floatingStyles, context } = useFloating({
-    open,
-    onOpenChange: setOpen,
-    placement: align === "left" ? "bottom-start" : "bottom-end",
-    whileElementsMounted: autoUpdate,
-    middleware: [offset(6), flip({ padding: 8 }), shift({ padding: 8 })],
-  });
-  const { getReferenceProps, getFloatingProps } = useInteractions([
-    useClick(context),
-    useDismiss(context, { escapeKey: false }),
-    useRole(context, { role: "dialog" }),
-  ]);
-  useEscapeLayer(open, () => {
-    setOpen(false);
-    if (refs.domReference.current instanceof HTMLElement) refs.domReference.current.focus();
-  });
-
   useEffect(() => {
     if (isOpen) {
       setDraftFrom(from);
@@ -351,20 +317,25 @@ export function TimeRange({
 
   const panel = (
     <>
-          {!inline && (
-            <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-2.5">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                {label}
-              </span>
-              <span className="font-mono text-[10px] text-muted-foreground">
-                {timeEnabled ? selectedTimeZone : "Relative"}
-              </span>
-            </div>
-          )}
+          {!inline && <RangePanelHeader label={label} hint={timeEnabled ? selectedTimeZone : "Relative"} />}
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             {activeChipRows.length > 0 && (
-              <ChipRowList rows={activeChipRows} activeToken={activeToken} onApply={applyRange} />
+              <ChipRows
+                label="Time filters"
+                rows={activeChipRows.map(({ id, label: rowLabel, chips }) => ({
+                  id,
+                  label: rowLabel,
+                  chips: chips.map((chip) => ({
+                    key: chip.token,
+                    label: chip.label,
+                    title: chip.title ?? chip.ariaLabel ?? chip.token,
+                    ariaLabel: chip.ariaLabel ?? chip.token,
+                    active: chip.token === activeToken,
+                    onSelect: () => applyRange(chip.token, chip.to ?? "now"),
+                  })),
+                }))}
+              />
             )}
             {activePresets.length > 0 && (
               <div className={activeChipRows.length > 0 ? "px-3.5 pb-3" : "px-3.5 pt-3"}>
@@ -434,42 +405,12 @@ export function TimeRange({
             </div>
           </div>
 
-          <div className={cn("flex items-center border-t border-border/60 px-3 py-2", inline ? "justify-end" : "justify-between")}>
-            {!inline && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 px-2.5 text-xs"
-                disabled={startOnly ? !from : !from && !to}
-                onClick={clearRange}
-              >
-                Clear
-              </Button>
-            )}
-            <div className="flex gap-1.5">
-              {!inline && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 px-2.5 text-xs"
-                  onClick={() => setOpen(false)}
-                >
-                  Cancel
-                </Button>
-              )}
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                className="h-7 px-3.5 text-xs"
-                onClick={() => applyRange(draftFrom, draftTo)}
-              >
-                Apply
-              </Button>
-            </div>
-          </div>
+          <RangePanelFooter
+            onApply={() => applyRange(draftFrom, draftTo)}
+            {...(inline
+              ? {}
+              : { clearDisabled: startOnly ? !from : !from && !to, onClear: clearRange, onCancel: () => setOpen(false) })}
+          />
     </>
   );
 
@@ -482,49 +423,21 @@ export function TimeRange({
   }
 
   return (
-    <div className={cn("inline-flex", className)}>
-      <Button
-        ref={refs.setReference as Ref<HTMLButtonElement>}
-        type="button"
-        variant="outline"
-        size="sm"
-        aria-label={compact ? `${label} filter: ${buttonLabel}` : `${label} filter`}
-        title={compact ? buttonLabel : undefined}
-        disabled={disabled}
-        className={cn(
-          "h-7 min-w-0 text-xs font-normal",
-          compact ? "w-8 justify-center px-0 max-md:h-8" : "w-fit max-w-[12rem] gap-2 px-2",
-          triggerClassName,
-        )}
-        {...getReferenceProps()}
-      >
-        <Icon
-          icon={kind === "time" ? UiWatch : UiCalendar}
-          className="text-muted-foreground text-[14px]"
-        />
-        {!compact && <span className="truncate font-normal tabular-nums">{buttonLabel}</span>}
-      </Button>
-
-      {open && (
-        <FloatingPortal>
-          <FloatingFocusManager context={context} modal={false}>
-            <div
-              ref={refs.setFloating}
-              role="dialog"
-              aria-label={label}
-              style={{ ...floatingStyles, zIndex: floatingZ }}
-              className={cn(
-                "flex max-h-[min(32rem,calc(100vh-2rem))] w-[22.5rem] max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg shadow-black/10 outline-none",
-                panelClassName,
-              )}
-              {...getFloatingProps()}
-            >
-              {panel}
-            </div>
-          </FloatingFocusManager>
-        </FloatingPortal>
-      )}
-    </div>
+    <RangePopover
+      label={label}
+      icon={kind === "time" ? UiWatch : UiCalendar}
+      summary={buttonLabel}
+      open={open}
+      onOpenChange={setOpen}
+      align={align}
+      disabled={disabled}
+      compact={compact}
+      className={className}
+      triggerClassName={triggerClassName}
+      panelClassName={panelClassName}
+    >
+      {panel}
+    </RangePopover>
   );
 }
 
@@ -783,60 +696,6 @@ function wallTimeInZone(instant: Date, timeZone: string) {
       .map((part) => [part.type, part.value]),
   );
   return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
-}
-
-function ChipRowList({
-  rows,
-  activeToken,
-  onApply,
-}: {
-  rows: TimeRangeChipRow[];
-  activeToken: string;
-  onApply: (from: string, to: string) => void;
-}) {
-  if (rows.length === 0) return null;
-
-  return (
-    <div className="px-3.5 py-3" role="list" aria-label="Time filters">
-      {rows.map((row, index) => (
-        <div
-          key={row.id}
-          className={cn(
-            "grid grid-cols-[2rem_1fr] items-center gap-2",
-            index === rows.length - 1 ? "" : "mb-1.5",
-          )}
-          role="listitem"
-        >
-          <span className="text-[9.5px] font-bold uppercase tracking-wider text-muted-foreground">
-            {row.label}
-          </span>
-          <div className="flex divide-x divide-border overflow-hidden rounded-[5px] border border-border">
-            {row.chips.map((chip) => {
-              const active = chip.token === activeToken;
-              return (
-                <button
-                  key={chip.token}
-                  type="button"
-                  title={chip.title ?? chip.ariaLabel ?? chip.token}
-                  aria-label={chip.ariaLabel ?? chip.token}
-                  aria-pressed={active}
-                  onClick={() => onApply(chip.token, chip.to ?? "now")}
-                  className={cn(
-                    "flex-1 min-w-0 px-0 py-1.5 text-center font-mono text-[11.5px] leading-none transition-colors focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    active
-                      ? "bg-foreground font-semibold text-background"
-                      : "bg-background font-medium text-muted-foreground hover:bg-muted",
-                  )}
-                >
-                  {chip.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function PresetList({

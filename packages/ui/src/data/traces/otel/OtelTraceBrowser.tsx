@@ -1,10 +1,11 @@
 import { useMemo, useRef, useEffect, useState, type ReactNode } from "react";
-import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "../../../rpc/router";
 import { searchParams, type SearchResult, type SearchValues, type Source, type Trace } from "./api";
 import { browserHref, mergePinned, readBrowserLocation, withoutPinned, type BrowserLocation } from "./browser-state";
 import { OtelTraceDetail } from "./OtelTraceDetail";
 import { useTraceLookup } from "./lookup";
+import { useTraceSearch } from "./useTraceSearch";
 import { OtelTraceSearch } from "./OtelTraceSearch";
 
 export interface OtelTraceBrowserProps {
@@ -53,8 +54,8 @@ function parseLocation(search: string): BrowserLocation & { error?: string } {
 }
 
 /** The one trace a search is certain to have found, or undefined. */
-function onlyTrace(search: UseQueryResult<SearchResult>): string | undefined {
-  if (!search.data || search.isPlaceholderData || search.isFetching) return undefined;
+function onlyTrace(search: ReturnType<typeof useTraceSearch>): string | undefined {
+  if (!search.data || search.isFetching) return undefined;
   const { total, totalIsMinimum, traces } = search.data;
   return total === 1 && !totalIsMinimum && traces.length === 1 ? traces[0]!.traceId : undefined;
 }
@@ -111,11 +112,9 @@ export function OtelTraceBrowser({ baseUrl, sources, defaults = NONE, pinned = N
     browserHref({ pathname, search: window.location.search, values: next, pinned, defaults: baseValues, trace: to?.trace, span: to?.span });
 
   const scope = [baseUrl, values.source, values.run, values.index, values.format] as const;
-  const search = useQuery<SearchResult>({
-    queryKey: [SEARCH_KEY, ...scope, values], enabled: !trace && location.error === undefined, retry: false,
-    placeholderData: (previous, query) =>
-      scope.every((part, index) => query?.queryKey[index + 1] === part) ? previous : undefined,
-    queryFn: ({ signal }) => read<SearchResult>(`${baseUrl}?${searchParams(values)}`, signal),
+  const search = useTraceSearch({
+    queryKey: [SEARCH_KEY, ...scope, values], enabled: !trace && location.error === undefined,
+    baseUrl, value: values, read: read<SearchResult>,
   });
   const lookup = useTraceLookup(baseUrl, values, pinned);
 
@@ -135,7 +134,8 @@ export function OtelTraceBrowser({ baseUrl, sources, defaults = NONE, pinned = N
 
   return <OtelTraceSearch
     value={values} lookup={lookup} sources={sources} allowRecords={allowRecords} pinned={pinned}
-    {...(search.data ? { result: search.data } : {})} loading={search.isFetching} {...(search.error ? { error: search.error.message } : {})}
+    exportUrl={(format, search) => `${baseUrl}?${searchParams(search)}&__export=${format}`}
+    {...(search.data ? { result: search.data } : {})} loading={search.isFetching} continuation={search.continuation} scroll={search.scroll} {...(search.error ? { error: search.error.message } : {})}
     onChange={next => {
       const user = withoutPinned({ ...values, ...next }, pinned);
       const href = hrefFor(user);
@@ -143,6 +143,6 @@ export function OtelTraceBrowser({ baseUrl, sources, defaults = NONE, pinned = N
       navigate(href, { replace: true });
     }}
     onOpen={id => navigate(hrefFor(state.values, { trace: id }))} href={id => hrefFor(state.values, { trace: id })}
-    onCancel={() => void client.cancelQueries({ queryKey: [SEARCH_KEY, baseUrl] })} onRetry={() => void search.refetch()}
+    onCancel={() => void client.cancelQueries({ queryKey: [SEARCH_KEY, baseUrl] })} onRetry={search.refresh}
   />;
 }

@@ -9,12 +9,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import {
-  FloatingFocusManager,
-  FloatingPortal,
-  useMergeRefs,
-} from "@floating-ui/react";
-import { FilterPill } from "../data/FilterPill";
+import { useMergeRefs } from "@floating-ui/react";
 import {
   FILTER_INPUT_DEBOUNCE_MS,
   FilterBarContext,
@@ -22,17 +17,21 @@ import {
 import {
   useComboboxLabelProps,
   lookupFieldWidthClass,
-  multiSelectOptionText,
-  nextFilterMode,
   sizedIcon,
-  summarizeMultiFilter,
-  updateMultiFilterValue,
-  useDebouncedMultiDraft,
   type FilterBarMultiFilterMode,
 } from "./filter-bar-field-utils";
 import { useFilterBarOverflow } from "./use-filter-bar-overflow";
 import { FilterBarMenu } from "./filter-bar-menu";
 import { useAnchoredPopup } from "./filter-bar-popup";
+import { AnchoredFilterDialog } from "./filter-bar-dialog";
+import {
+  NestedMultiFilterField,
+  NestedMultiFilterPanel,
+  type FilterBarNestedMultiFilter,
+  type FilterBarNestedMultiGroup,
+} from "./filter-bar-nested";
+import { FixedDurationFilterField, DurationFilterField } from "./filter-bar-duration";
+import type { DurationUnit } from "./duration-expr";
 import {
   MultiFilterField,
   MultiFilterPanel,
@@ -54,12 +53,12 @@ export {
   type TriStateMultiSelectProps,
 } from "./filter-bar-multi";
 export type { FilterBarMultiFilter, FilterBarMultiFilterMode };
+export type { FilterBarNestedMultiFilter, FilterBarNestedMultiGroup };
 export type { FilterBarTreeFilter, FilterTreeNode };
 import { Icon, LabelIcon, type LabelIconSpec } from "../data/Icon";
 import { formatDateTimeRelative } from "../data/cells/timestamp-format";
 import {
   UiChevronDown,
-  UiChevronRight,
   UiChevronUp,
   UiClose,
   UiFilter,
@@ -205,32 +204,6 @@ export type FilterBarLookupMultiFilter = {
   className?: string;
 };
 
-export type FilterBarNestedMultiGroup = {
-  /** Stable group id. */
-  groupKey: string;
-  /** Optional visible group label. */
-  label?: string;
-  /** Options in this group. */
-  options: MultiSelectOption[];
-};
-
-export type FilterBarNestedMultiFilter = {
-  key: string;
-  /** Renders grouped include/exclude chips. */
-  kind: "nested-multi";
-  label: string;
-  /** Leading glyph shown before the label: a runtime icon name or a node. */
-  icon?: LabelIconSpec;
-  description?: string;
-  // Same wire shape as FilterBarMultiFilter so consumers can swap kinds
-  // without changing their state slot.
-  value: Record<string, FilterBarMultiFilterMode>;
-  groups: FilterBarNestedMultiGroup[];
-  onChange: (value: Record<string, FilterBarMultiFilterMode>) => void;
-  disabled?: boolean;
-  className?: string;
-};
-
 export type FilterBarWorkloadFilter = {
   key: string;
   /** Renders the shared Kubernetes workload picker. */
@@ -283,7 +256,7 @@ export type FilterBarNumberValue = {
   maxOperator?: "<" | "<=";
 };
 
-export type FilterBarDurationUnit = "ns" | "us" | "ms" | "s" | "m" | "h";
+export type FilterBarDurationUnit = DurationUnit;
 
 export type FilterBarDurationValue = FilterBarNumberValue & {
   minUnit?: FilterBarDurationUnit;
@@ -319,7 +292,7 @@ export type FilterBarNumberFilter = {
 
 export type FilterBarDurationFilter = {
   key: string;
-  /** Renders paired duration bounds with an operator and unit per edge. */
+  /** Bounds a duration from either side: `DurationRange` in its `expr` mode. */
   kind: "duration";
   label: string;
   icon?: LabelIconSpec;
@@ -333,6 +306,22 @@ export type FilterBarDurationFilter = {
   step?: number;
   minPlaceholder?: string;
   maxPlaceholder?: string;
+  disabled?: boolean;
+  className?: string;
+};
+
+export type FilterBarFixedDurationFilter = {
+  key: string;
+  /** Picks one duration, such as `5m`: `DurationRange` in its `fixed` mode. */
+  kind: "fixed-duration";
+  label: string;
+  icon?: LabelIconSpec;
+  description?: string;
+  value: string;
+  onChange: (value: string) => void;
+  /** Quick picks; `DurationRange` has its own when omitted. */
+  presets?: string[];
+  placeholder?: string;
   disabled?: boolean;
   className?: string;
 };
@@ -403,6 +392,7 @@ export type FilterBarFilter = (
   | FilterBarSelectMultiFilter
   | FilterBarNumberFilter
   | FilterBarDurationFilter
+  | FilterBarFixedDurationFilter
   | FilterBarEnumFilter
   | FilterBarBooleanFilter
   | FilterBarTriStateFilter
@@ -470,6 +460,13 @@ export type FilterBarDateRangeFilter = FilterBarRangeProps & {
 const FILTER_BAR_ROW_CLASS =
   "flex items-center gap-2 overflow-visible bg-filter-bar py-1.5";
 
+export type FilterBarOverflowAction = {
+  key: string;
+  label: string;
+  icon?: LabelIconSpec;
+  onSelect: () => void;
+};
+
 export type FilterBarProps = {
   /** Optional global search control shown first. */
   search?: FilterBarSearchProps;
@@ -505,6 +502,11 @@ export type FilterBarProps = {
    */
   overflowMode?: "responsive" | "wrap";
   /**
+   * Commands listed under the filters of the overflow menu, which is then always
+   * offered. Choosing one first applies the menu's unapplied edits.
+   */
+  overflowActions?: FilterBarOverflowAction[];
+  /**
    * `inline` (default) lays the filters out in the bar. `menu` collapses every
    * filter into one "Filter" dropdown: the left column lists the filters and
    * picking one opens its value editor in the right column. `overflowMode` has
@@ -536,6 +538,7 @@ export function FilterBar({
   applyLabel = "Apply",
   isPending = false,
   overflowMode = "responsive",
+  overflowActions = [],
   variant = "inline",
   overlay,
 }: FilterBarProps) {
@@ -603,9 +606,9 @@ export function FilterBar({
           />
         )}
 
-        {!menuVariant && allFilters.length > 0 && (
+        {!menuVariant && allFilters.length + overflowActions.length > 0 && (
           <FilterBarInlineFields
-            {...{ inlineFilters, overflowFilters, filterListRef, overflowTriggerRef, setFilterNode, overflowMode, onApply }}
+            {...{ inlineFilters, overflowFilters, filterListRef, overflowTriggerRef, setFilterNode, overflowMode, overflowActions, onApply }}
             growFirst={!search}
             mobilePage={mobilePageOverflow}
           />
@@ -647,11 +650,13 @@ function FilterBarInlineFields({
   overflowTriggerRef,
   setFilterNode,
   overflowMode,
+  overflowActions,
   onApply,
   growFirst,
   mobilePage,
 }: Omit<ReturnType<typeof useFilterBarOverflow>, "allFilters"> & {
   overflowMode: NonNullable<FilterBarProps["overflowMode"]>;
+  overflowActions: FilterBarOverflowAction[];
   onApply: FilterBarProps["onApply"];
   growFirst: boolean;
   mobilePage: boolean;
@@ -680,10 +685,11 @@ function FilterBarInlineFields({
         ))}
       </div>
 
-      {overflowFilters.length > 0 && (
+      {overflowFilters.length + overflowActions.length > 0 && (
         <OverflowFiltersMenu
           triggerRef={overflowTriggerRef}
           filters={overflowFilters}
+          actions={overflowActions}
           activeHidden={overflowFilters.filter(isFilterBarFilterActive).length}
           allHidden={inlineFilters.length === 0}
           mobilePage={mobilePage}
@@ -841,8 +847,11 @@ function renderFilterField({
       return <WorkloadFilterField filter={filter} grow={grow} />;
     case "select-multi":
       return <SelectMultiFilterField filter={filter} grow={grow} />;
-    case "number":
     case "duration":
+      return <DurationFilterField filter={filter} inline={chrome !== undefined} />;
+    case "fixed-duration":
+      return <FixedDurationFilterField filter={filter} inline={chrome !== undefined} />;
+    case "number":
       return chrome
         ? <NumberFilterPanel filter={filter} chrome={chrome} />
         : <NumberFilterField filter={filter} grow={grow} />;
@@ -865,6 +874,7 @@ function renderFilterField({
 function OverflowFiltersMenu({
   triggerRef,
   filters,
+  actions: commands,
   activeHidden,
   allHidden,
   mobilePage,
@@ -872,6 +882,7 @@ function OverflowFiltersMenu({
 }: {
   triggerRef: RefObject<HTMLButtonElement | null>;
   filters: FilterBarFilter[];
+  actions: FilterBarOverflowAction[];
   activeHidden: number;
   /**
    * No filter is inline, so this trigger is the only way in. It then carries a
@@ -958,6 +969,24 @@ function OverflowFiltersMenu({
       mobilePage={mobilePage}
     />
   );
+  const commandRows = commands.length > 0 && (
+    <div className={cn("flex flex-col gap-0.5", filters.length > 0 && "mt-2 border-t border-border/70 pt-2")}>
+      {commands.map((command) => (
+        <button
+          key={command.key}
+          type="button"
+          className={cn("flex items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent focus:bg-accent focus:outline-none", mobilePage ? "h-10" : "h-8")}
+          onClick={() => {
+            applyOverflowFilters();
+            command.onSelect();
+          }}
+        >
+          <LabelIcon icon={command.icon} className="text-[14px] text-muted-foreground" />
+          {command.label}
+        </button>
+      ))}
+    </div>
+  );
   const triggerLabel = allHidden ? "Filters" : "More filters";
 
   return (
@@ -995,7 +1024,8 @@ function OverflowFiltersMenu({
           footer={actions}
           scrollBody={false}
         >
-          <OverflowFilterRows filters={stagedFilters} mobilePage />
+          {filters.length > 0 && <OverflowFilterRows filters={stagedFilters} mobilePage />}
+          {commandRows}
         </Modal>
       )}
 
@@ -1022,40 +1052,12 @@ function OverflowFiltersMenu({
               </button>
             </div>
           </div>
-          <OverflowFilterRows filters={stagedFilters} />
-          <div className="mt-3">{actions}</div>
+          {filters.length > 0 && <OverflowFilterRows filters={stagedFilters} />}
+          {commandRows}
+          {filters.length > 0 && <div className="mt-3">{actions}</div>}
         </AnchoredFilterDialog>
       )}
     </div>
-  );
-}
-
-function AnchoredFilterDialog({
-  popup,
-  label,
-  className,
-  children,
-}: {
-  popup: ReturnType<typeof useAnchoredPopup>;
-  label: string;
-  className: string;
-  children: ReactNode;
-}) {
-  return (
-    <FloatingPortal>
-      <FloatingFocusManager context={popup.context} modal={false}>
-        <dialog
-          open
-          ref={popup.refs.setFloating}
-          aria-label={label}
-          style={{ ...popup.floatingStyles, zIndex: popup.floatingZ }}
-          className={cn("inset-auto m-0", className)}
-          {...popup.getFloatingProps()}
-        >
-          {children}
-        </dialog>
-      </FloatingFocusManager>
-    </FloatingPortal>
   );
 }
 
@@ -1198,6 +1200,12 @@ function FilterBarKeyValueControl({ filter }: { filter: FilterBarFilter }) {
   }
   if (filter.kind === "tristate") {
     return <TriStateFilterValueControl filter={filter} />;
+  }
+  if (filter.kind === "duration") {
+    return <DurationFilterField filter={filter} inRow />;
+  }
+  if (filter.kind === "fixed-duration") {
+    return <FixedDurationFilterField filter={filter} inRow />;
   }
   return <NumberFilterField filter={filter} grow />;
 }
@@ -1798,13 +1806,11 @@ function lookupMultiFilterFooter(filter: FilterBarLookupMultiFilter) {
   );
 }
 
-type FilterBarBoundedFilter = FilterBarNumberFilter | FilterBarDurationFilter;
-
 function NumberFilterField({
   filter,
   grow,
 }: {
-  filter: FilterBarBoundedFilter;
+  filter: FilterBarNumberFilter;
   grow: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -1812,7 +1818,7 @@ function NumberFilterField({
 
   const bounds = resolveNumberFilterBounds(filter);
   const [draft, setDraft] = useDebouncedNumberDraft(filter.value, (next) =>
-    applyBoundedFilterValue(filter, next),
+    filter.onChange(next),
   );
   const summary = summarizeNumberFilter(filter, bounds, draft);
 
@@ -1870,12 +1876,12 @@ function NumberFilterPanel({
   filter,
   chrome = "full",
 }: {
-  filter: FilterBarBoundedFilter;
+  filter: FilterBarNumberFilter;
   chrome?: FilterBarFilterPanelChrome;
 }) {
   const bounds = resolveNumberFilterBounds(filter);
   const [draft, setDraft] = useDebouncedNumberDraft(filter.value, (next) =>
-    applyBoundedFilterValue(filter, next),
+    filter.onChange(next),
   );
   const embedded = chrome === "embedded";
 
@@ -1907,7 +1913,7 @@ function NumberFilterControls({
   bounds,
   showHeading = true,
 }: {
-  filter: FilterBarBoundedFilter;
+  filter: FilterBarNumberFilter;
   draft: FilterBarNumberValue;
   setDraft: (value: FilterBarNumberValue) => void;
   bounds: NumberFilterBounds;
@@ -1940,7 +1946,7 @@ function NumberFilterControls({
             className="text-[10px] text-primary disabled:text-muted-foreground"
             onClick={() => {
               setDraft({});
-              applyBoundedFilterValue(filter, {});
+              filter.onChange({});
             }}
             disabled={
               !String(draft.min ?? "").trim() && !String(draft.max ?? "").trim()
@@ -1971,7 +1977,6 @@ function NumberFilterControls({
                     numberFilterValueFromSlider(
                       [nextMin, nextMax],
                       bounds,
-                      filter,
                     ),
                   )
                 }
@@ -1997,7 +2002,7 @@ function NumberFilterInputs({
   onChange,
   bounds,
 }: {
-  filter: FilterBarBoundedFilter;
+  filter: FilterBarNumberFilter;
   value: FilterBarNumberValue;
   onChange: (value: FilterBarNumberValue) => void;
   bounds: NumberFilterBounds;
@@ -2029,7 +2034,7 @@ function NumberFilterEdge({
   bounds,
   edge,
 }: {
-  filter: FilterBarBoundedFilter;
+  filter: FilterBarNumberFilter;
   value: FilterBarNumberValue;
   onChange: (value: FilterBarNumberValue) => void;
   bounds: NumberFilterBounds;
@@ -2042,21 +2047,11 @@ function NumberFilterEdge({
     : (value.maxOperator ?? "<=");
   const operand = minimum ? (value.min ?? "") : (value.max ?? "");
   const placeholder = minimum ? filter.minPlaceholder : filter.maxPlaceholder;
-  const duration =
-    filter.kind === "duration" ? (value as FilterBarDurationValue) : undefined;
-  const unit = minimum ? duration?.minUnit : duration?.maxUnit;
   const setOperand = (next: string) => {
     const nextValue = minimum
       ? { ...value, min: next }
       : { ...value, max: next };
-    onChange(
-      filter.kind === "duration"
-        ? nextValue
-        : normalizeNumberFilterValue(
-            nextValue,
-            minimum ? "min-input" : "max-input",
-          ),
-    );
+    onChange(normalizeNumberFilterValue(nextValue, minimum ? "min-input" : "max-input"));
   };
   const setOperator = (next: string) =>
     onChange(
@@ -2094,382 +2089,9 @@ function NumberFilterEdge({
         disabled={filter.disabled}
         onChange={(event) => setOperand(event.target.value)}
       />
-      <NumberFilterUnit
-        filter={filter}
-        value={value}
-        edge={edge}
-        {...(unit ? { unit } : {})}
-        onChange={onChange}
-      />
+      {filter.unit ? <span className="min-w-8 text-xs text-muted-foreground">{filter.unit}</span> : null}
     </div>
   );
-}
-
-function NumberFilterUnit({
-  filter,
-  value,
-  edge,
-  unit,
-  onChange,
-}: {
-  filter: FilterBarBoundedFilter;
-  value: FilterBarNumberValue;
-  edge: "min" | "max";
-  unit?: FilterBarDurationUnit;
-  onChange: (value: FilterBarNumberValue) => void;
-}) {
-  if (filter.kind === "number") {
-    return filter.unit ? (
-      <span className="min-w-8 text-xs text-muted-foreground">
-        {filter.unit}
-      </span>
-    ) : null;
-  }
-  const selected = unit ?? filter.unit ?? "ms";
-  return (
-    <select
-      aria-label={`${filter.label} ${edge === "min" ? "minimum" : "maximum"} unit`}
-      className="h-8 rounded-md border border-input bg-background px-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      value={selected}
-      disabled={filter.disabled}
-      onChange={(event) => {
-        const next: FilterBarDurationValue =
-          edge === "min"
-            ? { ...value, minUnit: event.target.value as FilterBarDurationUnit }
-            : {
-                ...value,
-                maxUnit: event.target.value as FilterBarDurationUnit,
-              };
-        onChange(next);
-      }}
-    >
-      {durationUnitChoices(filter.unit).map((option) => (
-        <option key={option} value={option}>
-          {option}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-// The units a duration bound can be typed in. A column stored below a
-// millisecond (span durations) also offers its own unit, so a value read back
-// from the URL in that unit stays selectable.
-function durationUnitChoices(storage: FilterBarDurationUnit | undefined): FilterBarDurationUnit[] {
-  const coarse: FilterBarDurationUnit[] = ["ms", "s", "m", "h"];
-  if (storage === "us") return ["us", ...coarse];
-  if (storage === "ns") return ["ns", "us", ...coarse];
-  return coarse;
-}
-
-function NestedMultiFilterPanel({
-  filter,
-  chrome = "full",
-}: {
-  filter: FilterBarNestedMultiFilter;
-  chrome?: FilterBarFilterPanelChrome;
-}) {
-  const [activeGroup, setActiveGroup] = useState<string | null>(
-    filter.groups[0]?.groupKey ?? null,
-  );
-  const [draft, setDraft] = useDebouncedMultiDraft(
-    filter.value,
-    filter.onChange,
-  );
-  const controls = (
-    <NestedMultiControls {...{ filter, chrome, activeGroup, setActiveGroup, draft, setDraft }} />
-  );
-  if (chrome === "embedded") return controls;
-  return (
-    <dialog open aria-label={filter.label} className="relative inset-auto m-0 w-fit bg-transparent p-0">
-      {controls}
-    </dialog>
-  );
-}
-
-function NestedMultiFilterField({
-  filter,
-  grow,
-}: {
-  filter: FilterBarNestedMultiFilter;
-  grow: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [activeGroup, setActiveGroup] = useState<string | null>(null);
-  const [draft, setDraft] = useDebouncedMultiDraft(
-    filter.value,
-    filter.onChange,
-  );
-
-  const popup = useAnchoredPopup(open, (next) => {
-    setOpen(next);
-    if (!next) setActiveGroup(null);
-  });
-
-  const summary = summarizeMultiFilter(filter.label, draft);
-  return (
-    <div
-      title={filter.description}
-      className={cn(
-        "inline-flex min-w-0",
-        grow ? "min-w-[8rem] max-w-[12rem] flex-1" : "shrink-0",
-        filter.disabled && "opacity-60",
-        filter.className,
-      )}
-    >
-      <Button
-        ref={popup.refs.setReference as Ref<HTMLButtonElement>}
-        type="button"
-        variant="outline"
-        size="sm"
-        aria-label={`${filter.label} filter`}
-        disabled={filter.disabled}
-        className={cn(
-          "min-w-0 gap-2 font-normal",
-          grow
-            ? "w-full max-w-[12rem] justify-between"
-            : "w-auto max-w-[8.5rem] px-2.5",
-          summary === filter.label && "text-muted-foreground",
-        )}
-        {...popup.getReferenceProps()}
-      >
-        <span className="truncate">{summary}</span>
-        <Icon
-          icon={open ? UiChevronUp : UiChevronDown}
-          className="text-muted-foreground"
-        />
-      </Button>
-
-      {open && (
-        <AnchoredFilterDialog popup={popup} label={filter.label} className="bg-transparent p-0">
-          <NestedMultiControls
-            {...{ filter, activeGroup, setActiveGroup, draft, setDraft }}
-            chrome="popover"
-          />
-        </AnchoredFilterDialog>
-      )}
-    </div>
-  );
-}
-
-function NestedMultiControls({
-  filter, chrome, activeGroup, setActiveGroup, draft, setDraft,
-}: {
-  filter: FilterBarNestedMultiFilter;
-  chrome: FilterBarFilterPanelChrome | "popover";
-  activeGroup: string | null;
-  setActiveGroup: (group: string | null) => void;
-  draft: FilterBarNestedMultiFilter["value"];
-  setDraft: (value: FilterBarNestedMultiFilter["value"]) => void;
-}) {
-  const groups = filter.groups;
-  const embedded = chrome === "embedded";
-  const activeGroupData = useMemo(
-    () =>
-      groups.find((group) => group.groupKey === activeGroup) ??
-      (chrome === "popover" ? undefined : groups[0]) ??
-      null,
-    [groups, activeGroup, chrome],
-  );
-
-  const selectedByGroup = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const group of groups) {
-      let n = 0;
-      for (const option of group.options) {
-        if (draft[option.value]) n += 1;
-      }
-      counts[group.groupKey] = n;
-    }
-    return counts;
-  }, [groups, draft]);
-
-  const sortedGroups = useMemo(() => {
-    const selected: typeof groups = [];
-    const rest: typeof groups = [];
-    for (const group of groups) {
-      if ((selectedByGroup[group.groupKey] ?? 0) > 0) selected.push(group);
-      else rest.push(group);
-    }
-    return [...selected, ...rest];
-  }, [groups, selectedByGroup]);
-
-  const clearGroup = (groupKey: string) => {
-    const group = groups.find((g) => g.groupKey === groupKey);
-    if (!group) return;
-    const next = { ...draft };
-    for (const option of group.options) {
-      delete next[option.value];
-    }
-    setDraft(next);
-  };
-
-  return (
-    <div className="flex">
-      <div
-        data-filter-panel-chrome={chrome === "popover" ? undefined : chrome}
-        className={cn(
-          "min-w-[14rem] max-w-[16rem] text-popover-foreground",
-          embedded
-            ? "p-0"
-            : "rounded-md border border-border bg-popover p-2 shadow-black/5",
-          chrome === "popover" ? "shadow-lg" : !embedded && "shadow-sm",
-        )}
-      >
-        {!embedded && (
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-              {filter.label}
-            </div>
-            <button
-              type="button"
-              className="text-[10px] text-primary disabled:text-muted-foreground"
-              onClick={() => setDraft({})}
-              disabled={Object.keys(draft).length === 0}
-            >
-              Clear all
-            </button>
-          </div>
-        )}
-
-        <div className="max-h-72 space-y-0.5 overflow-auto">
-          {sortedGroups.map((group) => {
-            const selected = selectedByGroup[group.groupKey] ?? 0;
-            const isActive = group.groupKey === activeGroup;
-            return (
-              <button
-                type="button"
-                key={group.groupKey}
-                onMouseEnter={() => setActiveGroup(group.groupKey)}
-                onFocus={() => setActiveGroup(group.groupKey)}
-                onClick={() => setActiveGroup(group.groupKey)}
-                onKeyDown={(event) => {
-                  if (event.key === "ArrowRight") {
-                    event.preventDefault();
-                    setActiveGroup(group.groupKey);
-                  }
-                }}
-                className={cn(
-                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-left text-sm",
-                  "hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none",
-                  isActive && "bg-accent/60",
-                )}
-              >
-                <span className="min-w-0 flex-1 truncate">
-                  {group.label ?? group.groupKey}
-                </span>
-                {selected > 0 && (
-                  <span className="rounded-full bg-primary/15 px-1.5 text-[10px] font-medium text-primary">
-                    {selected}/{group.options.length}
-                  </span>
-                )}
-                <Icon
-                  icon={UiChevronRight}
-                  className="shrink-0 text-muted-foreground"
-                />
-              </button>
-            );
-          })}
-          {groups.length === 0 && (
-            <div className="px-2 py-3 text-sm text-muted-foreground">
-              No groups
-            </div>
-          )}
-        </div>
-      </div>
-
-      {activeGroupData && (
-        <div
-          onMouseEnter={() => setActiveGroup(activeGroupData.groupKey)}
-          className={cn(
-            "ml-1.5 min-w-[16rem] max-w-[20rem] rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-black/5",
-            chrome === "popover" ? "shadow-lg" : "shadow-sm",
-          )}
-        >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-              {activeGroupData.label ?? activeGroupData.groupKey}
-            </div>
-            <button
-              type="button"
-              className="text-[10px] text-primary disabled:text-muted-foreground"
-              onClick={() => clearGroup(activeGroupData.groupKey)}
-              disabled={(selectedByGroup[activeGroupData.groupKey] ?? 0) === 0}
-            >
-              Clear
-            </button>
-          </div>
-
-          <div className="max-h-72 space-y-0.5 overflow-auto">
-            {activeGroupData.options.map((option) => {
-              const mode = draft[option.value] ?? "neutral";
-              const title = option.title ?? multiSelectOptionText(option);
-              return (
-                <button
-                  type="button"
-                  key={option.value}
-                  data-filter-option={option.value}
-                  className="block w-full rounded-md px-1.5 py-0.5 text-left hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none"
-                  onClick={() =>
-                    setDraft(
-                      updateMultiFilterValue(
-                        draft,
-                        option.value,
-                        nextFilterMode(mode),
-                      ),
-                    )
-                  }
-                  onKeyDown={(event) => {
-                    if (event.key === "ArrowLeft") {
-                      event.preventDefault();
-                      setActiveGroup(null);
-                    }
-                  }}
-                >
-                  <FilterPill
-                    interactive={false}
-                    className="w-full justify-between"
-                    label={renderNestedOptionLabel(
-                      option,
-                      activeGroupData.groupKey,
-                    )}
-                    mode={mode}
-                    title={title}
-                    togglePosition="right"
-                    onModeChange={(next) =>
-                      setDraft(
-                        updateMultiFilterValue(draft, option.value, next),
-                      )
-                    }
-                  />
-                </button>
-              );
-            })}
-            {activeGroupData.options.length === 0 && (
-              <div className="px-2 py-3 text-sm text-muted-foreground">
-                No values
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function renderNestedOptionLabel(
-  option: MultiSelectOption,
-  groupKey: string,
-): ReactNode {
-  // If the option label already strips the key prefix, use it. Otherwise
-  // strip it here so the inner panel doesn't repeat the key on every row.
-  if (typeof option.label === "string") {
-    const prefix = `${groupKey}=`;
-    if (option.label.startsWith(prefix))
-      return option.label.slice(prefix.length);
-    return option.label;
-  }
-  return option.label ?? option.value;
 }
 
 function SelectMultiFilterField({
@@ -2643,15 +2265,11 @@ function sameNumberFilterValue(
   left: FilterBarNumberValue,
   right: FilterBarNumberValue,
 ) {
-  const leftDuration = left as FilterBarDurationValue;
-  const rightDuration = right as FilterBarDurationValue;
   return (
     (left.min ?? "") === (right.min ?? "") &&
     (left.minOperator ?? ">=") === (right.minOperator ?? ">=") &&
-    (leftDuration.minUnit ?? "") === (rightDuration.minUnit ?? "") &&
     (left.max ?? "") === (right.max ?? "") &&
-    (left.maxOperator ?? "<=") === (right.maxOperator ?? "<=") &&
-    (leftDuration.maxUnit ?? "") === (rightDuration.maxUnit ?? "")
+    (left.maxOperator ?? "<=") === (right.maxOperator ?? "<=")
   );
 }
 
@@ -2664,7 +2282,7 @@ type NumberFilterBounds = {
 type NumberFilterSource = "min-input" | "max-input";
 
 function resolveNumberFilterBounds(
-  filter: FilterBarBoundedFilter,
+  filter: FilterBarNumberFilter,
 ): NumberFilterBounds {
   const parsedMin = parseFilterNumber(filter.value.min);
   const parsedMax = parseFilterNumber(filter.value.max);
@@ -2682,7 +2300,7 @@ function resolveNumberFilterBounds(
 }
 
 function summarizeNumberFilter(
-  filter: FilterBarBoundedFilter,
+  filter: FilterBarNumberFilter,
   bounds: NumberFilterBounds,
   value: FilterBarNumberValue,
 ) {
@@ -2695,18 +2313,8 @@ function summarizeNumberFilter(
     return filter.label;
   }
 
-  const minLabel = formatNumberOperand(
-    parsedMin ?? bounds.min,
-    filter,
-    value,
-    "min",
-  );
-  const maxLabel = formatNumberOperand(
-    parsedMax ?? bounds.max,
-    filter,
-    value,
-    "max",
-  );
+  const minLabel = formatNumberValue(parsedMin ?? bounds.min, filter);
+  const maxLabel = formatNumberValue(parsedMax ?? bounds.max, filter);
 
   if (hasMin && hasMax) {
     return `${filter.label} ${value.minOperator ?? ">="}${minLabel}, ${value.maxOperator ?? "<="}${maxLabel}`;
@@ -2743,10 +2351,9 @@ function normalizeNumberFilterValue(
 function numberFilterValueFromSlider(
   value: [number, number],
   bounds: NumberFilterBounds,
-  filter: FilterBarBoundedFilter,
 ): FilterBarNumberValue {
   const [min, max] = value;
-  const next: FilterBarDurationValue = {
+  return {
     min:
       min <= bounds.min
         ? ""
@@ -2758,11 +2365,6 @@ function numberFilterValueFromSlider(
         : formatRawNumber(clampNumber(max, bounds.min, bounds.max)),
     maxOperator: "<=",
   };
-  if (filter.kind === "duration") {
-    next.minUnit = filter.unit ?? "ms";
-    next.maxUnit = filter.unit ?? "ms";
-  }
-  return next;
 }
 
 function parseFilterNumber(value: string | undefined) {
@@ -2775,35 +2377,11 @@ function clampNumber(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
-function formatNumberValue(value: number, filter: FilterBarBoundedFilter) {
-  if (filter.kind === "number" && filter.formatValue) {
-    return filter.formatValue(value);
-  }
-  if (filter.kind === "duration") {
-    return `${formatRawNumber(value)} ${filter.unit ?? "ms"}`;
-  }
+function formatNumberValue(value: number, filter: FilterBarNumberFilter) {
+  if (filter.formatValue) return filter.formatValue(value);
   return filter.unit
     ? `${formatRawNumber(value)} ${filter.unit}`
     : formatRawNumber(value);
-}
-
-function formatNumberOperand(
-  value: number,
-  filter: FilterBarBoundedFilter,
-  bounds: FilterBarNumberValue,
-  edge: "min" | "max",
-) {
-  if (filter.kind !== "duration") return formatNumberValue(value, filter);
-  const duration = bounds as FilterBarDurationValue;
-  const unit = edge === "min" ? duration.minUnit : duration.maxUnit;
-  return `${formatRawNumber(value)} ${unit ?? filter.unit ?? "ms"}`;
-}
-
-function applyBoundedFilterValue(
-  filter: FilterBarBoundedFilter,
-  value: FilterBarDurationValue,
-) {
-  filter.onChange(value);
 }
 
 function formatRawNumber(value: number) {
@@ -2862,7 +2440,7 @@ function filterWithStagedValue(
       onChange: (next: string) => onChange(next),
     };
   }
-  if (filter.kind === "workload") {
+  if (filter.kind === "workload" || filter.kind === "fixed-duration") {
     return {
       ...filter,
       value: String(value ?? ""),
@@ -2957,6 +2535,7 @@ function applyFilterBarValue(filter: FilterBarFilter, value: FilterBarValue) {
     filter.kind === "text" ||
     filter.kind === "lookup" ||
     filter.kind === "workload" ||
+    filter.kind === "fixed-duration" ||
     filter.kind === "enum"
   ) {
     filter.onChange(String(value ?? ""));
@@ -2968,7 +2547,7 @@ function applyFilterBarValue(filter: FilterBarFilter, value: FilterBarValue) {
   }
   if (filter.kind === "number" || filter.kind === "duration") {
     const next = isNumberFilterValue(value) ? value : {};
-    applyBoundedFilterValue(filter, next);
+    filter.onChange(next);
     return;
   }
   if (filter.kind === "boolean") {

@@ -10,7 +10,7 @@ import story from "./OtelTraceBrowser.stories";
 // The presentational parts are covered by their own tests; these stand-ins expose
 // exactly what the container hands them and the callbacks it expects back.
 vi.mock("./OtelTraceSearch", () => ({
-  OtelTraceSearch: (props: { value: SearchValues; result?: { traces: { traceId: string }[] }; error?: string; loading: boolean; pinned?: SearchValues; allowRecords?: boolean; onChange: (next: Partial<SearchValues>) => void; onOpen: (id: string) => void; href: (id: string) => string; onRetry: () => void }) => (
+  OtelTraceSearch: (props: { value: SearchValues; continuation: { onLoadMore: () => void }; result?: { traces: { traceId: string }[] }; error?: string; loading: boolean; pinned?: SearchValues; allowRecords?: boolean; onChange: (next: Partial<SearchValues>) => void; onOpen: (id: string) => void; href: (id: string) => string; onRetry: () => void }) => (
     <div>
       <output data-testid="value">{JSON.stringify(props.value)}</output>
       <output data-testid="pinned">{JSON.stringify(props.pinned ?? null)}</output>
@@ -20,7 +20,7 @@ vi.mock("./OtelTraceSearch", () => ({
       {props.result?.traces.map(trace => <a key={trace.traceId} href={props.href(trace.traceId)} onClick={event => { event.preventDefault(); props.onOpen(trace.traceId); }}>open {trace.traceId}</a>)}
       <button onClick={() => props.onChange({ attributes: {} })}>clear attributes</button>
       <button onClick={() => props.onChange({ limit: 25 })}>limit 25</button>
-      <button onClick={() => props.onChange({ offset: 100 })}>next page</button>
+      <button onClick={props.continuation.onLoadMore}>next page</button>
       <button onClick={props.onRetry}>retry</button>
     </div>
   ),
@@ -93,6 +93,25 @@ describe("searching", () => {
     expect(screen.getByTestId("allow-records").textContent).toBe("false");
   });
 
+  it("appends unique traces with an opaque token and refreshes from the beginning", async () => {
+    const next = { ...searchExample.traces[0], traceId: "another-trace" };
+    let calls = 0;
+    serve(() => ({ body: ++calls === 2
+      ? { ...searchExample, traces: [...searchExample.traces, next] }
+      : { ...searchExample, nextToken: "opaque" } }));
+    mount();
+    await screen.findByText(`open ${traceId}`);
+    fireEvent.click(screen.getByText("next page"));
+    await screen.findByText("open another-trace");
+    expect(screen.getAllByText(`open ${traceId}`)).toHaveLength(1);
+    expect(Object.fromEntries(lastSearch().searchParams)).toEqual({ source: "lab", continuationToken: "opaque" });
+    expect(location.search).not.toContain("opaque");
+    fireEvent.click(screen.getByText("retry"));
+    await waitFor(() => expect(calls).toBe(3));
+    expect(lastSearch().searchParams.has("continuationToken")).toBe(false);
+    expect(screen.queryByText("open another-trace")).toBeNull();
+  });
+
   it("lets the URL's search values replace the defaults", async () => {
     window.history.replaceState(null, "", "/plan/p1/telemetry?lookback=6h&limit=10");
     mount();
@@ -112,12 +131,13 @@ describe("searching", () => {
     ["format", "flat"],
     ["baseUrl", "/api/other/traces"],
   ])("keeps pending page rows in the same scope and removes them when %s changes", async (key, replacement) => {
+    serve(() => ({ body: { ...searchExample, nextToken: "opaque" } }));
     const view = mount();
     const link = await screen.findByRole("link", { name: `open ${traceId}` });
     fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
 
     fireEvent.click(screen.getByText("next page"));
-    await waitFor(() => expect(lastSearch().searchParams.get("offset")).toBe("100"));
+    await waitFor(() => expect(lastSearch().searchParams.get("continuationToken")).toBe("opaque"));
     expect(link).toBeInTheDocument();
 
     if (key === "baseUrl") {

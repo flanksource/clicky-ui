@@ -246,6 +246,7 @@ export type DataTableRowDetailContext<
 > = {
   columns: DataTableColumn<T>[];
   visibleColumns: DataTableColumn<T>[];
+  /** Include/exclude by column key, and by the name of each server filter `cellFilters` holds. */
   filterActionsByColumn: Record<string, TagActionsContextValue>;
 };
 
@@ -1620,8 +1621,16 @@ function DataTableInner<T extends Record<string, unknown>>({
         setMultiFilters((state) => updateFilterRecord(state, columnKey, next));
       out[columnKey] = tagActionsFromRecord(current, handler);
     }
+    if (!onCellFilterChange) return out;
+    for (const [key, modes] of Object.entries(cellFilters ?? {})) {
+      out[key] ??= {
+        getMode: (value) => modes[value] ?? "neutral",
+        toggleInclude: (value) => onCellFilterChange({ key, value, mode: modes[value] === "include" ? undefined : "include" }),
+        toggleExclude: (value) => onCellFilterChange({ key, value, mode: modes[value] === "exclude" ? undefined : "exclude" }),
+      };
+    }
     return out;
-  }, [generatedFilters, multiFilters]);
+  }, [generatedFilters, multiFilters, cellFilters, onCellFilterChange]);
 
   useEffect(() => {
     setTextFilters((current) =>
@@ -2465,6 +2474,8 @@ function DataTableInner<T extends Record<string, unknown>>({
   const tableColumnCount = renderCard
     ? 1
     : (listMode ? 1 : visibleColumns.length) + (rowSelection ? 1 : 0);
+  // The row's link is its title, wherever the columns put that.
+  const linkColumnKey = (visibleColumns.find((column) => column.listRole === "title") ?? visibleColumns[0])?.key;
   const listRoles = useMemo(
     () => (listMode ? resolveListRoles(visibleColumns) : null),
     [listMode, visibleColumns],
@@ -3371,7 +3382,7 @@ function DataTableInner<T extends Record<string, unknown>>({
                             <td className="min-w-0 border-0 px-density-3 py-density-2">
                               {renderListItem(record.row, listRoles, href)}
                             </td>
-                          ) : visibleColumns.map((column, index) => {
+                          ) : visibleColumns.map((column) => {
                             const rawValue = resolveColumnValue(
                               record.row,
                               column,
@@ -3400,7 +3411,7 @@ function DataTableInner<T extends Record<string, unknown>>({
                                 )}
                               >
                                 <CellContent column={column}>
-                                  {href && index === 0
+                                  {href && column.key === linkColumnKey
                                     ? linkRow(href, content, hasCellFilterActions)
                                     : content}
                                 </CellContent>
