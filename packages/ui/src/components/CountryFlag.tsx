@@ -1,6 +1,5 @@
-import type { ComponentType, SVGProps } from "react";
-import * as flagComponents from "country-flag-icons/react/3x2";
 import { cn } from "../lib/utils";
+import { useFlagImage } from "./country-flags";
 import { getCountryOption, isCountryCode } from "./country-options";
 
 export type CountryFlagProps = {
@@ -9,9 +8,6 @@ export type CountryFlagProps = {
   decorative?: boolean;
   title?: string;
 };
-
-type FlagComponent = ComponentType<SVGProps<SVGSVGElement>>;
-const flags = flagComponents as Record<string, FlagComponent | undefined>;
 
 export function CountryFlag({
   countryCode,
@@ -26,15 +22,15 @@ export function CountryFlag({
   }
 
   const country = getCountryOption(countryCode);
-  const Flag = flags[countryCode];
-  if (!Flag) {
-    throw new Error(
-      `No flag component is available for country code "${countryCode}"`,
-    );
-  }
+  const image = useFlagImage(countryCode);
 
   return (
-    <Flag
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      {...(image && {
+        viewBox: image.viewBox,
+        dangerouslySetInnerHTML: { __html: image.markup },
+      })}
       className={cn(
         "h-4 w-6 shrink-0 rounded-[2px] shadow-sm ring-1 ring-black/10",
         className,
