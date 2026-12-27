@@ -241,7 +241,7 @@ function ConnectionTypeGroups({
       {types.map((type) => (
         <section key={type} className="flex flex-col gap-3" aria-labelledby={`${id}-${type}`}>
           <div className="flex items-center gap-2">
-            <ConnectionTypeIcon type={type} className="size-4" />
+            <ConnectionTypeIcon type={type} icon={connections.find((connection) => connection.type === type)?.icon} className="size-4" />
             <h3 id={`${id}-${type}`} className="text-base font-semibold">
               {connectionTypeLabel(type, typeLabels)}
             </h3>

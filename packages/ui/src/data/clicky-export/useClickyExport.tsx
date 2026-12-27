@@ -18,6 +18,11 @@ export type UseClickyExportOptions = {
   label?: string | undefined;
   /** Dialog heading. Defaults to "Export". */
   title?: string | undefined;
+  /**
+   * Shown while `onDownload` runs. With it the dialog can be closed meanwhile, and opens again if the
+   * export then fails.
+   */
+  pendingContent?: ReactNode;
 };
 
 export type UseClickyExportResult = {
@@ -40,6 +45,7 @@ export function useClickyExport({
   onDownload,
   label = "Export…",
   title,
+  pendingContent,
 }: UseClickyExportOptions): UseClickyExportResult {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
@@ -68,7 +74,15 @@ export function useClickyExport({
         onClose={close}
         formats={formats}
         scopes={scopes}
-        onDownload={onDownload}
+        onDownload={async (request) => {
+          try {
+            await onDownload(request);
+          } catch (cause) {
+            setOpen(true);
+            throw cause;
+          }
+        }}
+        {...(pendingContent ? { pendingContent, allowCloseWhilePending: true } : {})}
         {...(title ? { title } : {})}
       />
     ),

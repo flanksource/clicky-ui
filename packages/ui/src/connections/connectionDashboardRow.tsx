@@ -76,7 +76,7 @@ export function ConnectionDashboardRow({
         children: (
           <>
             <span className="shrink-0" aria-hidden>
-              <ConnectionTypeIcon type={connection.type} className="size-4" />
+              <ConnectionTypeIcon type={connection.type} icon={connection.icon} className="size-4" />
             </span>
             <span
               className="min-w-0 flex-1 truncate text-sm font-medium md:w-40 md:shrink-0 md:flex-none"

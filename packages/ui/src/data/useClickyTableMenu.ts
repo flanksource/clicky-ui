@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactNode } from "react";
+import { createElement, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { DataTableMenuAction, DataTablePagination } from "./DataTable";
 import { useClickyExport } from "./clicky-export/useClickyExport";
 import {
@@ -9,6 +9,8 @@ import {
   type ClickyDownloadScope,
   type ClickyRemoteFormat,
 } from "./clicky-download";
+import { FollowDownloadContext } from "./clicky-download-status";
+import { ExportProgress } from "./clicky-export/ExportProgress";
 import { useDebugAction } from "./useDebugAction";
 
 /**
@@ -28,19 +30,27 @@ export function useClickyTableMenu({
   // The rows never show the query behind them. "Debug" reveals the console,
   // which holds the record for the run that produced these rows.
   const debugAction = useDebugAction();
+  const follow = useContext(FollowDownloadContext);
+  const [exportedRows, setExportedRows] = useState(0);
   const exporter = useClickyExport({
     formats: useMemo(() => exportFormatOptions({ url, download }), [download, url]),
     scopes: useMemo(() => exportScopeOptions(download, pagination), [download, pagination]),
     onDownload: useCallback(
       ({ format, scope }: { format: string; scope: string | undefined }) =>
-        runClickyDownload({
+{
+        setExportedRows(0);
+        return runClickyDownload({
           url: url ?? "",
           format: format as ClickyRemoteFormat,
           scope: scope as ClickyDownloadScope | undefined,
           download,
-        }),
-      [download, url],
+          follow,
+          onProgress: setExportedRows,
+        });
+      },
+      [download, follow, url],
     ),
+    ...(follow ? { pendingContent: createElement(ExportProgress, { rows: exportedRows }) } : {}),
   });
   const actions = useMemo(
     () =>

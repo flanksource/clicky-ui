@@ -140,6 +140,7 @@ type ErrorResultRow = {
   error: string;
 };
 
+const LOADING_RESULT_COLUMNS: DataTableColumn<ErrorResultRow>[] = ["a", "b", "c", "d"].map((key) => ({ key, label: "", sortable: false, resizable: false }));
 const ERROR_RESULT_COLUMNS: DataTableColumn<ErrorResultRow>[] = [
   {
     key: "error",
@@ -196,7 +197,10 @@ export function OperationResultView({
     [pages, response]
   );
 
-  if (error != null) {
+  // Until the first page answers there are no columns either, so the table shows
+  // its own loading state over placeholder ones.
+  const loadingFirstPage = loading === true && response == null;
+  if (error != null || loadingFirstPage) {
     return (
       <div
         role={ariaLabel ? "region" : undefined}
@@ -205,8 +209,8 @@ export function OperationResultView({
       >
         <DataTable<ErrorResultRow>
           data={[]}
-          columns={ERROR_RESULT_COLUMNS}
-          error={error}
+          columns={error != null ? ERROR_RESULT_COLUMNS : LOADING_RESULT_COLUMNS}
+          {...(error != null ? { error } : { loading: true, ...(loadingMessage ? { loadingMessage } : {}) })}
           className="h-full"
           showGlobalFilter={false}
           showDensityControl={false}

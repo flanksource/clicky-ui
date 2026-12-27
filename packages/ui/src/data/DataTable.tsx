@@ -300,6 +300,12 @@ export type DataTableColumn<
    * living on leftover width at rest; the bound still caps its resize.
    */
   maxWidthChars?: number;
+  /**
+   * Fixed column width in characters of the table's text (CSS `ch`), padding
+   * included, for values of a known length such as instants and durations: the
+   * column keeps it whatever rows are loaded, until the reader resizes it.
+   */
+  widthChars?: number;
   /** Cell and header text alignment. */
   align?: "left" | "center" | "right";
   /** Custom cell renderer. */
@@ -2486,8 +2492,10 @@ function DataTableInner<T extends Record<string, unknown>>({
     .map((c) => c.key)
     .join(" ");
 
+  // Placeholder rows are as wide as their skeletons, not as the values to come.
+  const placeholders = loading && visibleSorted.length === 0;
   useEffect(() => {
-    if (!virtualOptions || renderCard || listMode) {
+    if (!virtualOptions || renderCard || listMode || placeholders) {
       setPinnedColumnWidths({});
       return;
     }
@@ -2519,7 +2527,7 @@ function DataTableInner<T extends Record<string, unknown>>({
       observer.disconnect();
     };
     // Density changes cell padding, so it changes the natural widths too.
-  }, [virtualOptions, visibleColumnKeysSignature, rowSelection, density, renderCard, listMode]);
+  }, [virtualOptions, visibleColumnKeysSignature, rowSelection, density, renderCard, listMode, placeholders]);
 
   // Expanded-row detail spans every column, so on a table wider than its
   // container it would wrap at the table's width and scroll sideways with the
@@ -2887,7 +2895,7 @@ function DataTableInner<T extends Record<string, unknown>>({
         )}
 
         <div className="relative flex min-h-0 max-w-full flex-1 flex-col">
-          {loading && error == null ? (
+          {loading && error == null && (renderCard || listMode) ? (
             <LoadingBar
               data-testid="data-table-loading-bar"
               className="rounded-t-md"
@@ -3114,6 +3122,14 @@ function DataTableInner<T extends Record<string, unknown>>({
                     </th>
                   ))}
                 </tr>
+                {loading && error == null ? (
+                  // In the sticky head, so it stays below the titles while rows scroll.
+                  <tr role="presentation">
+                    <td role="presentation" colSpan={tableColumnCount} className="relative h-0 p-0">
+                      <LoadingBar data-testid="data-table-loading-bar" />
+                    </td>
+                  </tr>
+                ) : null}
               </thead>
               )}
               <tbody ref={virtual.setTbodyEl}>
@@ -3122,7 +3138,7 @@ function DataTableInner<T extends Record<string, unknown>>({
                     colSpan={tableColumnCount}
                     error={error}
                   />
-                ) : loading && visibleSorted.length === 0 ? (
+                ) : placeholders ? (
                   <DataTableLoadingRows
                     columns={listMode ? visibleColumns.slice(0, 1) : visibleColumns}
                     rowCount={loadingRowCount}
@@ -4691,7 +4707,10 @@ function columnStyle<T extends Record<string, unknown>>(
   // dragged always wins over a measured one.
   pinned: Record<string, number> = {},
 ): CSSProperties | undefined {
-  const width = widths[column.key] ?? pinned[column.key];
+  const resized = widths[column.key];
+  const chars = columnChars(column, "widthChars");
+  if (!resized && chars !== null) return { width: `${chars}ch` };
+  const width = resized ?? pinned[column.key];
   return width ? { width: boundedWidthCss(column, width) } : undefined;
 }
 
@@ -5065,6 +5084,8 @@ function cellSizingStyle<T extends Record<string, unknown>>(
 ): CSSProperties {
   const chars = columnMaxWidthChars(column);
   if (width !== undefined) return { maxWidth: boundedWidthCss(column, width) };
+  const fixed = columnChars(column, "widthChars");
+  if (fixed !== null) return { minWidth: `${fixed}ch`, maxWidth: `${fixed}ch` };
   if (column.grow) {
     return {
       maxWidth: "0px",
@@ -5086,17 +5107,21 @@ function cellSizingStyle<T extends Record<string, unknown>>(
   };
 }
 
-// `maxWidthChars` is the only column bound that depends on the table's font, so
-// it is validated where it is read: an unusable value fails here instead of
-// producing a column that is silently unbounded.
-function columnMaxWidthChars<T extends Record<string, unknown>>(
+// Widths in characters depend on the table's font, so they are validated where
+// they are read: an unusable value fails here instead of producing a column
+// that is silently unbounded.
+const columnMaxWidthChars = <T extends Record<string, unknown>>(column: DataTableColumn<T>) =>
+  columnChars(column, "maxWidthChars");
+
+function columnChars<T extends Record<string, unknown>>(
   column: DataTableColumn<T>,
+  option: "widthChars" | "maxWidthChars",
 ): number | null {
-  const chars = column.maxWidthChars;
+  const chars = column[option];
   if (chars === undefined) return null;
   if (!Number.isFinite(chars) || chars <= 0) {
     throw new Error(
-      `DataTable column "${column.key}" maxWidthChars must be a positive number, got ${chars}`,
+      `DataTable column "${column.key}" ${option} must be a positive number, got ${chars}`,
     );
   }
   return chars;

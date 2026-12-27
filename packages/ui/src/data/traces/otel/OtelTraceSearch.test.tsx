@@ -52,6 +52,19 @@ it("asks for another page of the same search, and for a new one on refresh", () 
   expect(onRetry).toHaveBeenCalledOnce();
 });
 
+it("keeps the last results of the same source on screen while the next search loads or is cancelled", () => {
+  const { rerender } = render(search({ result: paged }));
+  const rows = screen.getAllByRole("row").length;
+  rerender(search({ value: { source: "lab", lookback: "2h" }, loading: true }));
+  expect(screen.getAllByRole("row")).toHaveLength(rows);
+  expect(screen.getByRole("figure", { name: "Duration over time" })).toBeInTheDocument();
+  expect(screen.getByRole("table").querySelector("thead")).toContainElement(screen.getByTestId("data-table-loading-bar"));
+  rerender(search({ value: { source: "lab", lookback: "2h" } }));
+  expect(screen.getAllByRole("row")).toHaveLength(rows);
+  rerender(search({ value: { source: "other" }, loading: true }));
+  expect(screen.queryByRole("figure", { name: "Duration over time" })).not.toBeInTheDocument();
+});
+
 it("keeps the last results of the same source when a search fails, marked above the plot", () => {
   const { rerender } = render(search({ result: paged }));
   rerender(search({ value: { source: "lab", lookback: "2h" }, error: "refused" }));

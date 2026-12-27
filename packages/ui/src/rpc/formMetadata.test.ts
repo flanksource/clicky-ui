@@ -605,11 +605,9 @@ describe("parametersToFormConfig", () => {
       { lookup: { filters: { time: { label: "Time", type: "date-range" } } } },
     );
 
-    expect(config.filters[0]).toMatchObject({
-      kind: "date-range",
-      label: "Time",
-      from: "now-1h",
-    });
+    // It bounds the whole query, so it is the bar's range rather than a filter.
+    expect(config.filters).toEqual([]);
+    expect(config.timeRange).toMatchObject({ from: "now-1h", timeEnabled: true });
   });
 
   it("prefers a selected range over the declared default", () => {
@@ -627,11 +625,7 @@ describe("parametersToFormConfig", () => {
       { lookup: { filters: { time: { label: "Time", type: "date-range" } } } },
     );
 
-    expect(config.filters[0]).toMatchObject({
-      kind: "date-range",
-      from: "now-15m",
-      to: "now",
-    });
+    expect(config.timeRange).toMatchObject({ from: "now-15m", to: "now" });
   });
 
   // A UUID column: exact values, nothing to enumerate. `multi` stays true on the
@@ -725,10 +719,7 @@ describe("parametersToFormConfig — shape without live lookup data", () => {
       { components: { tm: { type: "date-range", label: "Time" } } },
     );
 
-    const filter = config.filters[0];
-    expect(filter.kind).toBe("date-range");
-    if (filter.kind !== "date-range") throw new Error("expected date-range");
-    expect(filter.from).toBe("now-1h");
+    expect(config.timeRange?.from).toBe("now-1h");
   });
 
   it("keeps numeric units and comparison operators while lookup values are in flight", () => {

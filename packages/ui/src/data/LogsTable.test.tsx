@@ -341,3 +341,17 @@ describe("LogsTable", () => {
     });
   });
 });
+
+it("filters by a tag in the details only where the server has a filter of that name", () => {
+  const onCellFilterChange = vi.fn();
+  render(
+    <LogsTable logs={[{ timestamp: "2026-05-03T10:09:30Z", message: "ready", namespace: "claims-demo", container: "api" }]}
+      autoFilter={false} cellFilters={{ container: { api: "include" } }} onCellFilterChange={onCellFilterChange} />,
+  );
+  fireEvent.click(within(screen.getAllByRole("row")[1]!).getByText("ready"));
+  fireEvent.click(screen.getByRole("button", { name: "Exclude container=api" }));
+  expect(onCellFilterChange).toHaveBeenLastCalledWith({ key: "container", value: "api", mode: "exclude" });
+  fireEvent.click(screen.getByRole("button", { name: "Include container=api" }));
+  expect(onCellFilterChange).toHaveBeenLastCalledWith({ key: "container", value: "api", mode: undefined });
+  expect(screen.queryByRole("button", { name: "Include namespace=claims-demo" })).toBeNull();
+});

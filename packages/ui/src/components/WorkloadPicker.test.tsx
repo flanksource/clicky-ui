@@ -41,6 +41,21 @@ describe("WorkloadPicker", () => {
     expect(onChange).toHaveBeenCalledWith("payments/deployment/api");
   });
 
+  it("tells apart workloads of the same name in different namespaces", async () => {
+    render(
+      <WorkloadPicker
+        value=""
+        onChange={vi.fn()}
+        loadWorkloads={async () => ({
+          deployment: [{ name: "api", namespace: "payments" }, { name: "api", namespace: "platform" }],
+        })}
+      />,
+    );
+    fireEvent.focus(screen.getByRole("combobox", { name: "Workload" }));
+    expect(await screen.findByRole("option", { name: /api.*payments/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /api.*platform/ })).toBeInTheDocument();
+  });
+
   it("groups options by kind with one header each", async () => {
     render(<WorkloadPicker value="" onChange={vi.fn()} loadWorkloads={loadAll} />);
     fireEvent.focus(screen.getByRole("combobox"));
@@ -407,6 +422,100 @@ describe("WorkloadPicker collapseSingleOption", () => {
   it("offers the picker as usual when collapsing is not asked for", async () => {
     render(<WorkloadPicker value="" onChange={vi.fn()} kinds={["pod"]} loadWorkloads={loadOne} />);
     await waitFor(() => expect(screen.getByRole("combobox")).toBeInTheDocument());
+  });
+});
+
+describe("WorkloadPicker remote search", () => {
+  const loadHead = () => Promise.resolve({ deployment: [{ name: "api", namespace: "a" }] });
+  const props = {
+    value: "",
+    kinds: ["deployment", "pod"] as WorkloadKind[],
+    strict: true,
+    allowCustomValue: false,
+    collapseSingleOption: true,
+    loadWorkloads: loadHead,
+    total: 120,
+  };
+  const type = async (query: string) => {
+    const input = await screen.findByRole("combobox", { name: "Workload" });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: query } });
+    return input;
+  };
+
+  it("offers what the server finds for the typed text, and emits the pick", async () => {
+    const onChange = vi.fn();
+    // The match is on the namespace, which the option's label does not show.
+    const searchWorkloads = vi.fn(async () => ({ pod: [{ name: "db-0", namespace: "payments" }] }));
+    render(<WorkloadPicker {...props} onChange={onChange} searchWorkloads={searchWorkloads} />);
+
+    await type("payments");
+    fireEvent.mouseDown(await screen.findByRole("option", { name: "db-0" }));
+
+    expect(searchWorkloads).toHaveBeenCalledWith(["deployment", "pod"], "payments");
+    expect(screen.queryByRole("option", { name: "api" })).toBeNull();
+    expect(onChange).toHaveBeenCalledWith("payments/pod/db-0");
+  });
+
+  it("says how many workloads are not listed until a search is typed", async () => {
+    render(<WorkloadPicker {...props} onChange={vi.fn()} searchWorkloads={async () => ({})} />);
+
+    const input = await screen.findByRole("combobox", { name: "Workload" });
+    fireEvent.focus(input);
+    expect(await screen.findByText("… and 119 more — type to search all")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "none" } });
+    await waitFor(() => expect(screen.queryByText(/type to search all/)).toBeNull());
+  });
+
+  it("ignores an answer that arrives after a newer search", async () => {
+    const answers: Record<string, (found: { pod: WorkloadResource[] }) => void> = {};
+    const searchWorkloads = vi.fn(
+      (_kinds: WorkloadKind[], query: string) =>
+        new Promise<{ pod: WorkloadResource[] }>((resolve) => {
+          answers[query] = resolve;
+        }),
+    );
+    render(<WorkloadPicker {...props} onChange={vi.fn()} searchWorkloads={searchWorkloads} />);
+
+    await type("old");
+    await waitFor(() => expect(answers.old).toBeDefined());
+    await type("new");
+    await waitFor(() => expect(answers.new).toBeDefined());
+    answers.new!({ pod: [{ name: "new-0" }] });
+    expect(await screen.findByRole("option", { name: "new-0" })).toBeInTheDocument();
+    answers.old!({ pod: [{ name: "old-0" }] });
+    await Promise.resolve();
+    expect(screen.queryByRole("option", { name: "old-0" })).toBeNull();
+  });
+
+  it("reports a failed search instead of an empty list", async () => {
+    render(
+      <WorkloadPicker
+        {...props}
+        onChange={vi.fn()}
+        searchWorkloads={() => Promise.reject(new Error("cluster unreachable"))}
+      />,
+    );
+    await type("api");
+    expect(await screen.findByRole("alert")).toHaveTextContent("cluster unreachable");
+  });
+
+  it("does not flag a selection that the partial list leaves out", async () => {
+    const load = vi.fn(loadHead);
+    render(
+      <WorkloadPicker
+        {...props}
+        value="payments/Pod/db-0"
+        onChange={vi.fn()}
+        loadWorkloads={load}
+        searchWorkloads={async () => ({})}
+      />,
+    );
+    const input = await screen.findByRole("combobox", { name: "Workload" });
+    fireEvent.focus(input);
+    await screen.findByRole("option", { name: "api" });
+    expect(input).not.toHaveAttribute("aria-invalid");
   });
 });
 

@@ -165,6 +165,8 @@ type SideRegionProps = {
   update: WorkspaceUpdate;
   /** Applies to the pane that owns the top-right corner: the first pane of a stack, the last column of a right side. */
   reserveTopRight?: WorkspaceTopRightReserve;
+  /** Lies over the center instead of taking its width, once the regions sit side by side. */
+  overlay?: boolean;
 };
 
 const DEFAULT_COLUMN_MIN_WIDTH = 160;
@@ -250,6 +252,7 @@ export function WorkspaceSideRegion({
   state,
   update,
   reserveTopRight,
+  overlay = false,
 }: SideRegionProps) {
   if (panes.length === 0) return null;
   const columns = arrangement === "columns";
@@ -282,13 +285,25 @@ export function WorkspaceSideRegion({
   return (
     <aside
       data-testid={`workspace-region-${location}`}
+      data-overlay={overlay || undefined}
       aria-hidden={sideCollapsed}
       style={style}
       className={cn(
-        "relative order-2 flex min-h-0 w-full flex-col overflow-hidden border-border @3xl/workspace:row-span-2 @3xl/workspace:h-full @3xl/workspace:w-[var(--workspace-region-width)]",
+        "relative order-2 flex min-h-0 w-full flex-col overflow-hidden border-border @3xl/workspace:order-none @3xl/workspace:h-full @3xl/workspace:w-[var(--workspace-region-width)]",
         location === "left"
-          ? "@3xl/workspace:order-none @3xl/workspace:col-start-1 @3xl/workspace:row-start-1 @3xl/workspace:border-r"
-          : "order-3 @3xl/workspace:order-none @3xl/workspace:col-start-3 @3xl/workspace:row-start-1 @3xl/workspace:border-l",
+          ? "@3xl/workspace:border-r"
+          : "order-3 @3xl/workspace:border-l",
+        // A grid area would be the overlay's containing block, so it is given none.
+        overlay
+          ? "bg-background @3xl/workspace:absolute @3xl/workspace:inset-y-0 @3xl/workspace:z-20 @3xl/workspace:max-w-full @3xl/workspace:shadow-xl"
+          : "@3xl/workspace:row-span-2 @3xl/workspace:row-start-1",
+        overlay
+          ? location === "left"
+            ? "@3xl/workspace:left-0"
+            : "@3xl/workspace:right-0"
+          : location === "left"
+            ? "@3xl/workspace:col-start-1"
+            : "@3xl/workspace:col-start-3",
         columns && "@3xl/workspace:flex-row",
         sideCollapsed && "hidden border-0 @3xl/workspace:flex",
       )}

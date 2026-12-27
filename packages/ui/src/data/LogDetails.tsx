@@ -3,7 +3,7 @@ import type { DataTableColumn } from "./DataTable";
 import { getFilterTokens } from "./data-table-utils";
 import { Properties, type PropertiesAction, type PropertiesItem } from "./Properties";
 import { TagActionsProvider, TagPropertiesList } from "./cells/TagList";
-import { normalizeTags, type TagActionsContextValue } from "./cells/tag-utils";
+import { normalizeTags, splitTagToken, type TagActionsContextValue } from "./cells/tag-utils";
 import { formatPropertyLabel } from "./properties-utils";
 import type { LogsTableRow } from "./logs-normalize";
 import { asRecord } from "./log-utils";
@@ -16,13 +16,13 @@ const TAGS_PATH = "details.tags";
 const DETAIL_GRID_TEMPLATE = "fit-content(30ch) minmax(0, 1fr)";
 
 /**
- * Maps a top-level detail field path (`details.<columnKey>`) to its column key.
- * Returns undefined for nested paths and the tags array, which have their own
- * filter affordances.
+ * Maps a detail field path, `details.<columnKey>` or `details.attributes.<columnKey>`,
+ * to its column key. Returns undefined for deeper paths and the tags array,
+ * which have their own filter affordances.
  */
 function fieldColumnKey(path: string): string | undefined {
   if (!path.startsWith("details.") || path === TAGS_PATH) return undefined;
-  const rest = path.slice("details.".length);
+  const rest = path.replace(/^details\.(attributes\.)?/, "");
   return rest && !rest.includes(".") ? rest : undefined;
 }
 
@@ -60,9 +60,10 @@ export function LogDetails({
     const key = fieldColumnKey(path);
     if (!key) return undefined;
     const actions = filterActions[key];
+    if (!actions) return undefined;
+    // A field need not be a column for the server to filter on it.
     const column = columnByKey.get(key);
-    if (!actions || !column) return undefined;
-    const token = getFilterTokens(row, column)[0];
+    const token = column ? getFilterTokens(row, column)[0] : rawText(row, key);
     return token ? { actions, token } : undefined;
   };
 
@@ -168,16 +169,40 @@ export function LogDetails({
     />
   );
 
-  const tagActions = filterActions["tags"];
+  const tagActions = filterActions["tags"] ?? tagActionsByKey(filterActions);
   return (
     <div className="space-y-density-3 text-xs">
-      {tagActions ? (
-        <TagActionsProvider value={tagActions}>{properties}</TagActionsProvider>
-      ) : (
-        properties
-      )}
+      <TagActionsProvider value={tagActions}>{properties}</TagActionsProvider>
     </div>
   );
+}
+
+function rawText(row: LogsTableRow, key: string): string | undefined {
+  const value = asRecord(row.raw)?.[key];
+  return typeof value === "string" ? value : undefined;
+}
+
+/** Filters a `key=value` tag through the filter named by its key. */
+function tagActionsByKey(filterActions: Record<string, TagActionsContextValue>): TagActionsContextValue {
+  const find = (token: string) => {
+    const { key, value } = splitTagToken(token);
+    return { actions: filterActions[key], value };
+  };
+  return {
+    canFilter: (token) => find(token).actions !== undefined,
+    getMode: (token) => {
+      const { actions, value } = find(token);
+      return actions?.getMode(value) ?? "neutral";
+    },
+    toggleInclude: (token) => {
+      const { actions, value } = find(token);
+      actions?.toggleInclude(value);
+    },
+    toggleExclude: (token) => {
+      const { actions, value } = find(token);
+      actions?.toggleExclude(value);
+    },
+  };
 }
 
 function LogValueSummary({ value }: { value: unknown }) {

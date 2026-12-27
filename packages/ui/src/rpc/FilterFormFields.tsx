@@ -218,7 +218,7 @@ function renderParameterInput(
     return <MultiParameterInput filter={filter} id={id} />;
   }
 
-  if (filter.kind === "number" || filter.kind === "duration") {
+  if (filter.kind === "number" || filter.kind === "duration" || filter.kind === "fixed-duration") {
     return (
       <FilterBarFilterPanel
         filter={filter}

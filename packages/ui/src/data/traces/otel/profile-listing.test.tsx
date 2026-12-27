@@ -47,6 +47,19 @@ describe("profileListingSort", () => {
 describe("profileTraceListing", () => {
   const rows = [{ _trace: { spanId: "a" } }];
 
+  it("fixes the width of instants and durations, and of nothing else", () => {
+    const { columns } = profileTraceListing(rows, {
+      kind: "table",
+      columns: [
+        { name: "timestamp", kind: "timestamp", type: "datetime", format: "date" },
+        { name: "duration_ms", type: "duration", format: "duration" },
+        { name: "operation", type: "string" },
+      ],
+      rows: [{ cells: {} }],
+    });
+    expect(columns.map((column) => column.widthChars)).toEqual([20, 12, undefined]);
+  });
+
   it("pairs each row with its rendered cells and drops default-hidden columns", () => {
     const listing = profileTraceListing(rows, table);
     expect(listing.columns.map((column) => column.key)).toEqual(["operation", "service"]);

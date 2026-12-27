@@ -11,6 +11,7 @@ import { LogsTable } from "../../data/LogsTable";
 import { QueryBrowser } from "../../data/query-browser/QueryBrowser";
 import type {
   QueryBrowserFilterLookup,
+  QueryBrowserExport,
   QueryBrowserRequest,
   QueryBrowserResult,
   QueryBrowserResultContext,
@@ -58,6 +59,8 @@ export type ConnectionQueryWorkspaceProps = {
   inspection: Inspection;
   /** Where Run renders; see QueryBrowserProps.runSlot. Omitted keeps Run in the query header. */
   runSlot?: HTMLElement | null | undefined;
+  /** Commands rendered beside Run; see QueryBrowserProps.runActions. */
+  runActions?: ReactNode | undefined;
   onDatabaseChange: (database: string) => void;
   query: string;
   onQueryChange?: (query: string) => void | undefined;
@@ -99,6 +102,8 @@ export type ConnectionQueryWorkspaceProps = {
   /** Where POST /compile lives. Empty leaves the preview unresolved. */
   compileBaseUrl?: string | undefined;
   execute: (request: QueryBrowserRequest) => Promise<QueryBrowserResult>;
+  /** Downloads the rows on screen as a file. */
+  onExport?: QueryBrowserExport | undefined;
   /**
    * Answers a filter's value type-ahead. Absent leaves every filter the source
    * described showing only the values the result itself carried.
@@ -114,6 +119,7 @@ export function ConnectionQueryWorkspace({
   descriptor,
   inspection,
   runSlot,
+  runActions,
   onDatabaseChange,
   query,
   onQueryChange,
@@ -131,6 +137,7 @@ export function ConnectionQueryWorkspace({
   paramRoles,
   compileBaseUrl = "",
   execute,
+  onExport,
   lookupFilterValues,
   renderResults,
   className,
@@ -217,6 +224,7 @@ export function ConnectionQueryWorkspace({
       initialQuery={specMode ? compilation.query : query}
       allowEmptyQuery={descriptor.allowEmptyQuery}
       runSlot={runSlot}
+      runActions={runActions}
       optionsSchema={optionsSchema}
       initialOptions={browserOptions}
       completion={inspection.completion}
@@ -307,6 +315,12 @@ export function ConnectionQueryWorkspace({
       execute={(request) =>
         execute(specMode ? structuredSearchRequest(request, search) : request)
       }
+      {...(onExport
+        ? {
+            onExport: (request, onProgress) =>
+              onExport(specMode ? structuredSearchRequest(request, search) : request, onProgress),
+          }
+        : {})}
       {...(lookupFilterValues
         ? {
             lookupFilterValues: (request) =>

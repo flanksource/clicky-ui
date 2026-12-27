@@ -16,13 +16,16 @@ export function FlanksourceIcon({ name, className, size }: FallbackIconProps) {
   return <Glyph className={className} {...(size != null ? { width: size, height: size } : {})} />;
 }
 
+/** A connection type's mark: the icon the server names for it, else the type's own name. */
 export function ConnectionTypeIcon({
   type,
+  icon,
   className,
 }: {
   type: string;
+  icon?: string | undefined;
   className?: string;
 }) {
-  const Glyph = icons[type] ?? Database;
+  const Glyph = icons[icon ?? type] ?? Database;
   return <Glyph className={className} width={16} height={16} />;
 }

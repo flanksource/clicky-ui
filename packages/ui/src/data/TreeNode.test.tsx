@@ -389,3 +389,12 @@ describe("TreeNode lazy children", () => {
     expect(loadChildren).toHaveBeenCalledTimes(2);
   });
 });
+
+it("keeps the children of a heading at its own indent, and steps in again below them", () => {
+  render(
+    <TreeNode<Node> node={tree} defaultOpen={() => true} getChildren={(node) => node.children} getKey={(node) => node.id}
+      renderRow={({ node, depth }) => <span>{`${node.label}@${depth}`}</span>} indentChildren={(node) => node.id !== "root"} />,
+  );
+  const padding = (text: string) => screen.getByText(text).parentElement!.style.paddingLeft;
+  expect([padding("root@0"), padding("a@1"), padding("a1@2")]).toEqual(["8px", "8px", "24px"]);
+});

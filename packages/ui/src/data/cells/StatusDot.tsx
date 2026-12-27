@@ -1,13 +1,17 @@
 import { cn } from "../../lib/utils";
 import type { BadgeStatus } from "../Badge";
 
+/** `neutral` is nothing happening: idle, stopped. */
+export type StatusDotStatus = BadgeStatus | "neutral";
+
 export type StatusDotSize = "xs" | "sm" | "md";
 
-const DOT_COLOR: Record<BadgeStatus, string> = {
+const DOT_COLOR: Record<StatusDotStatus, string> = {
   success: "bg-emerald-500",
   error: "bg-rose-500",
   warning: "bg-amber-500",
   info: "bg-sky-500",
+  neutral: "bg-muted-foreground/50",
 };
 
 const DOT_SIZE: Record<StatusDotSize, string> = {
@@ -17,7 +21,7 @@ const DOT_SIZE: Record<StatusDotSize, string> = {
 };
 
 export type StatusDotProps = {
-  status: BadgeStatus;
+  status: StatusDotStatus;
   size?: StatusDotSize;
   label?: string;
   title?: string;

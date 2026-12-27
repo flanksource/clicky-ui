@@ -2,6 +2,8 @@ export { QueryBrowser } from "./QueryBrowser";
 export {
   QueryBrowserExecutionError,
   type QueryBrowserDiagnostics,
+  type QueryBrowserExport,
+  type QueryBrowserExportRequest,
   type QueryBrowserFilterLookup,
   type QueryBrowserFilterLookupRequest,
   type QueryBrowserPagination,

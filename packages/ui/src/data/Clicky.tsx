@@ -78,6 +78,8 @@ import {
   type TagsValue,
 } from "./cells/tag-utils";
 import { parseClickyData, type ParsedClicky } from "./clicky-parse";
+import { FollowDownloadContext } from "./clicky-download-status";
+import { ExportProgress } from "./clicky-export/ExportProgress";
 import { useClickyTableMenu } from "./useClickyTableMenu";
 import {
   CLICKY_OVERFLOW_VIEW_FORMATS,
@@ -1239,6 +1241,8 @@ function ClickyExportButton({
     [download, url],
   );
   const scopes = useMemo(() => exportScopeOptions(download), [download]);
+  const follow = useContext(FollowDownloadContext);
+  const [exportedRows, setExportedRows] = useState(0);
   if (formats.length === 0) return null;
 
   return (
@@ -1269,8 +1273,11 @@ function ClickyExportButton({
             format: format as ClickyRemoteFormat,
             scope: scope as ClickyDownloadScope | undefined,
             ...(download ? { download } : {}),
+            follow,
+            onProgress: setExportedRows,
           })
         }
+        {...(follow ? { pendingContent: <ExportProgress rows={exportedRows} /> } : {})}
       />
     </>
   );
