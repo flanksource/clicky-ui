@@ -17,11 +17,14 @@ export const formatDurationAmount = ({ amount, unit }: DurationAmount) => `${amo
 export function parseDuration(text: string, bareUnit: DurationUnit = "ms"): DurationAmount | undefined {
   const compact = text.replace(/\s+/g, "").replace(/[µμ]/g, "u");
   if (/^\d+(\.\d+)?$/.test(compact)) return { amount: compact, unit: bareUnit };
-  const parts = [...compact.matchAll(/(\d+(?:\.\d+)?)(ns|us|ms|s|m|h)/g)].map(
-    ([written, amount, unit]) => ({ written: written!, amount: amount!, unit: unit as DurationUnit }),
-  );
-  if (parts.length === 0 || parts.map((part) => part.written).join("") !== compact) return undefined;
-  if (parts.length === 1) return { amount: parts[0]!.amount, unit: parts[0]!.unit };
+  const parts: DurationAmount[] = [];
+  const component = /(\d+(?:\.\d+)?)(ns|us|ms|s|m|h)/y;
+  while (component.lastIndex < compact.length) {
+    const match = component.exec(compact);
+    if (!match) return undefined;
+    parts.push({ amount: match[1]!, unit: match[2] as DurationUnit });
+  }
+  if (parts.length <= 1) return parts[0];
   const unit = parts.reduce((least, part) => (UNIT_MS[part.unit] < UNIT_MS[least] ? part.unit : least), parts[0]!.unit);
   const total = parts.reduce((sum, part) => sum + durationMs(part), 0);
   return { amount: String(Number((total / UNIT_MS[unit]).toFixed(6))), unit };
