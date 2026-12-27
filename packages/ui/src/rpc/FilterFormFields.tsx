@@ -218,7 +218,7 @@ function renderParameterInput(
     return <MultiParameterInput filter={filter} id={id} />;
   }
 
-  if (filter.kind === "number" || filter.kind === "duration") {
+  if (filter.kind === "number" || filter.kind === "duration" || filter.kind === "fixed-duration") {
     return (
       <FilterBarFilterPanel
         filter={filter}
@@ -319,6 +319,7 @@ function TimeRangeRow({ timeRange }: { timeRange: FilterBarRangeProps }) {
           from={timeRange.from ?? ""}
           to={timeRange.to ?? ""}
           onApply={timeRange.onApply}
+          {...(timeRange.disabled !== undefined ? { disabled: timeRange.disabled } : {})}
           {...(timeRange.presets ? { presets: timeRange.presets } : {})}
           {...(timeRange.timeEnabled !== undefined
             ? { timeEnabled: timeRange.timeEnabled }

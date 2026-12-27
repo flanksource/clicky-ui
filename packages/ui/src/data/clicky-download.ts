@@ -14,7 +14,9 @@ import type {
   ClickyExportFormatOption,
   ClickyExportScopeOption,
 } from "./clicky-export/ClickyExportDialog";
+import { randomUUID } from "../lib/random-uuid";
 import { stripSurroundingChars } from "../lib/string";
+import { followDownload, type FollowDownload } from "./clicky-download-status";
 
 // Remote format and download helpers shared by the Clicky viewer and
 // useClickyTableMenu. Kept out of Clicky.tsx so the hook can be exported without
@@ -97,17 +99,33 @@ function getDownloadScopes(
   return download?.scopes?.length ? download.scopes : [undefined];
 }
 
+/** Whether every row of a range is known to fit, which leaves a limit nothing to say. */
+function fitsWithin(
+  maxRows: number,
+  scope: ClickyDownloadScope | undefined,
+  pagination: DataTablePagination | undefined,
+) {
+  if (scope === "page") return pagination?.pageSize !== undefined && pagination.pageSize <= maxRows;
+  return (
+    pagination?.total !== undefined && pagination.totalRelation !== "gte" && pagination.total <= maxRows
+  );
+}
+
 function downloadDescription(
   format: ClickyRemoteFormat,
   scope: ClickyDownloadScope | undefined,
   download?: ClickyDownloadOptions,
+  pagination?: DataTablePagination,
 ) {
   const maxRows = download?.formatMaxRows?.[format];
-  if (maxRows) {
+  if (maxRows && !fitsWithin(maxRows, scope, pagination)) {
     return `Limited to ${maxRows.toLocaleString()} rows`;
   }
   if (scope === "all" && download?.allRowsMode === "buffered") {
     return "Compatibility mode buffers the complete result";
+  }
+  if (scope === "all" && (format === "excel" || format === "pdf")) {
+    return "Arrives once the whole file is written";
   }
   if (scope === "all" && download?.allRowsMode === "streaming") {
     return "Streams rows as they are read";
@@ -161,7 +179,7 @@ export function exportScopeOptions(
         : download?.rowNoun
           ? `Current page of ${download.rowNoun}`
           : "Current page",
-    note: (format: string) => downloadDescription(format as ClickyRemoteFormat, scope, download),
+    note: (format: string) => downloadDescription(format as ClickyRemoteFormat, scope, download, pagination),
   }));
 }
 
@@ -177,72 +195,55 @@ function allRowsLabel(pagination: DataTablePagination | undefined, noun: string)
     : `All ${count} ${noun}`;
 }
 
-// runClickyDownload is prepareDownload for a caller that awaits it. The export
-// dialog reports its own failure and stays open on one, so the reason has to
-// come back as a rejection rather than through a callback.
+// runClickyDownload starts a download, and rejects with the reason it could not:
+// the export dialog stays open on one. Where the server follows downloads it
+// settles once the file is written rather than once it is started.
 export async function runClickyDownload({
   url,
   format,
   scope,
   download,
+  follow,
+  onProgress,
 }: {
   url: string;
   format: ClickyRemoteFormat;
   scope?: ClickyDownloadScope | undefined;
   download?: ClickyDownloadOptions | undefined;
+  follow?: FollowDownload | undefined;
+  onProgress?: ((rows: number) => void) | undefined;
 }): Promise<void> {
-  let failure = "";
-  await prepareDownload({
-    url,
+  const prepared = download?.prepare
+    ? await download.prepare({ format, ...(scope ? { scope } : {}) })
+    : { url, ...(download?.label ? { label: download.label } : {}) };
+  if (!prepared.url.trim()) {
+    throw new Error("The prepared download URL is empty");
+  }
+  const target = buildDownloadUrl(
+    prepared.url,
     format,
-    ...(scope ? { scope } : {}),
-    ...(download ? { download } : {}),
-    onError: (message) => {
-      failure = message;
-    },
-  });
-  if (failure) throw new Error(failure);
+    prepared.label ?? download?.label,
+    scope,
+    download?.recorded,
+  );
+  const followed = follow?.(target, randomUUID());
+  if (followed) await downloadFollowed(followed, onProgress);
+  else triggerDownload(target);
 }
 
-async function prepareDownload({
-  url,
-  format,
-  scope,
-  download,
-  onPending,
-  onError,
-}: {
-  url: string;
-  format: ClickyRemoteFormat;
-  scope?: ClickyDownloadScope | undefined;
-  download?: ClickyDownloadOptions | undefined;
-  onPending?: ((pending: boolean) => void) | undefined;
-  onError?: ((message: string) => void) | undefined;
-}) {
-  onError?.("");
-  onPending?.(true);
+/**
+ * Downloads url and settles once its file is written, as statusUrl answers. Each has a frame of its own:
+ * a second download would otherwise replace one the server has not begun to answer.
+ */
+export async function downloadFollowed(
+  { url, statusUrl }: { url: string; statusUrl: string },
+  onProgress?: (rows: number) => void,
+): Promise<void> {
+  const frame = triggerDownload(url, `${CLICKY_DOWNLOAD_FRAME_ID}-${randomUUID()}`);
   try {
-    const prepared = download?.prepare
-      ? await download.prepare({ format, ...(scope ? { scope } : {}) })
-      : { url, ...(download?.label ? { label: download.label } : {}) };
-    if (!prepared.url.trim()) {
-      throw new Error("The prepared download URL is empty");
-    }
-    triggerDownload(
-      buildDownloadUrl(
-        prepared.url,
-        format,
-        prepared.label ?? download?.label,
-        scope,
-        download?.recorded,
-      ),
-    );
-  } catch (error) {
-    onError?.(
-      error instanceof Error ? error.message : "Preparing the download failed",
-    );
+    await followDownload(statusUrl, onProgress);
   } finally {
-    onPending?.(false);
+    frame.remove();
   }
 }
 
@@ -452,16 +453,13 @@ function downloadExtension(format: ClickyRemoteFormat) {
 
 const CLICKY_DOWNLOAD_FRAME_ID = "clicky-download-frame";
 
-function triggerDownload(url: string) {
-  if (typeof document === "undefined") return;
-
-  let frame = document.getElementById(
-    CLICKY_DOWNLOAD_FRAME_ID,
-  ) as HTMLIFrameElement | null;
+/** Starts a native browser download of url, in a frame so that a refusal does not leave the page. */
+function triggerDownload(url: string, id = CLICKY_DOWNLOAD_FRAME_ID): HTMLIFrameElement {
+  let frame = document.getElementById(id) as HTMLIFrameElement | null;
   if (!frame) {
     frame = document.createElement("iframe");
-    frame.id = CLICKY_DOWNLOAD_FRAME_ID;
-    frame.name = CLICKY_DOWNLOAD_FRAME_ID;
+    frame.id = id;
+    frame.name = id;
     frame.title = "Clicky download target";
     frame.setAttribute("aria-hidden", "true");
     frame.tabIndex = -1;
@@ -470,6 +468,7 @@ function triggerDownload(url: string) {
   }
 
   frame.src = url;
+  return frame;
 }
 
 function isAbsoluteUrl(url: string) {

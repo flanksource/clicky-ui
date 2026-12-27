@@ -26,6 +26,44 @@ const head: OperationLookupFilter = {
   options: { api: { kind: "text", text: "api" }, web: { kind: "text", text: "web" } },
 };
 
+describe("truncated workloads", () => {
+  const workloads: OperationLookupFilter = {
+    label: "Workload",
+    type: "workload",
+    options: { "payments/Deployment/api": { kind: "text", text: "api" } },
+  };
+  const workloadFilter = (filter: OperationLookupFilter, lookupSearch: LookupSearch) => {
+    const emitted = parametersToFormConfig([{ name: "workload", in: "query" }], { workload: "" }, () => {}, {
+      lookup: { filters: { workload: filter } },
+      lookupSearch,
+    }).filters[0];
+    if (emitted?.kind !== "workload") throw new Error(`expected a workload filter, got ${emitted?.kind}`);
+    return emitted;
+  };
+
+  it("searches the server and returns what it finds by kind", async () => {
+    const search = vi.fn(async () => [
+      { value: "payments/StatefulSet/db", label: "db" },
+      { value: "payments/Pod/db-0", label: "db-0" },
+    ]);
+    const filter = workloadFilter({ ...workloads, truncated: true, total: 412 }, search);
+
+    expect(filter.total).toBe(412);
+    await expect(filter.searchWorkloads?.(["pod", "statefulset"], "db")).resolves.toEqual({
+      pod: [{ name: "db-0", namespace: "payments" }],
+      statefulset: [{ name: "db", namespace: "payments" }],
+    });
+    expect(search).toHaveBeenCalledWith("workload", "db");
+  });
+
+  it("leaves a complete list to filter client-side", () => {
+    const filter = workloadFilter(workloads, vi.fn(async () => []));
+
+    expect(filter.total).toBeUndefined();
+    expect(filter.searchWorkloads).toBeUndefined();
+  });
+});
+
 describe("truncated filters", () => {
   // The whole point of the head/search split: without these three props the
   // control renders a capped list as if it were the complete one.

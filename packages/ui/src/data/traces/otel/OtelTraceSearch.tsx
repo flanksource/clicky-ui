@@ -47,9 +47,11 @@ export function OtelTraceSearch({ value, result, sources, runs = NO_RUNS, loadin
   const { shown, stale } = useLastResult(value, result, { loading, error });
   const container = useRef<HTMLDivElement>(null);
   const snapshot = result?.asOf;
+  const answered = Boolean(result);
   useLayoutEffect(() => {
     const node = container.current;
-    if (!node || !scroll) return;
+    // The previous rows stay where the reader left them until the next ones arrive.
+    if (!node || !scroll || !answered) return;
     const remember = () => { scroll.current = node.scrollTop; };
     const restore = () => {
       node.scrollTop = scroll.current;
@@ -61,7 +63,7 @@ export function OtelTraceSearch({ value, result, sources, runs = NO_RUNS, loadin
       cancelAnimationFrame(frame);
       node.removeEventListener("scroll", remember);
     };
-  }, [scroll, snapshot]);
+  }, [scroll, snapshot, answered]);
   const exporter = useSearchExport({ value: { ...value, asOf: shown?.asOf }, result: stale || loading ? undefined : shown, url: exportUrl });
   const refresh = () => (value.asOf ? onChange(NEW_SEARCH) : onRetry());
   const jumpForm = <form className="flex min-w-0 gap-2" onSubmit={event => {
@@ -117,14 +119,14 @@ export function OtelTraceSearch({ value, result, sources, runs = NO_RUNS, loadin
   </section>;
 }
 
-/** The result to show: the last one of the same source while the search after it has failed. */
+/** The result to show: the last one of the same source until the search after it answers. */
 function useLastResult(value: SearchValues, result: SearchResult | undefined, { loading, error }: { loading: boolean; error: string | undefined }) {
   const source = JSON.stringify([value.source, value.run, value.index, value.format]);
   const [last, setLast] = useState<{ source: string; result: SearchResult }>();
   // While loading, result may still be another source's.
   if (result && !loading && !error && (last?.result !== result || last.source !== source)) setLast({ source, result });
-  const shown = result ?? (error && last?.source === source ? last.result : undefined);
-  return { shown, stale: Boolean(shown && error && !loading) };
+  const shown = result ?? (last?.source === source ? last.result : undefined);
+  return { shown, stale: Boolean(shown && !loading && (error || !result)) };
 }
 
 /** How many traces match on every page, and when they were counted. */

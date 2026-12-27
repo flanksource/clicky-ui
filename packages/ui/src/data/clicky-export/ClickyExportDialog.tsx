@@ -65,11 +65,11 @@ export function ClickyExportDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
-  // Reopening starts from a clean slate: the error belongs to the attempt that
-  // produced it, not to the next one.
+  // Closing leaves a clean slate for the next attempt, unless this one is still
+  // running: its failure is what the dialog reopens to show.
   useEffect(() => {
-    if (open) setError("");
-  }, [open]);
+    if (!open && !pending) setError("");
+  }, [open, pending]);
 
   const activeScope = scopes.find((option) => option.scope === scope);
 
@@ -102,7 +102,7 @@ export function ClickyExportDialog({
           <Button
             onClick={() => void download()}
             loading={pending}
-            disabled={!format}
+            disabled={!format || formats.length === 0}
           >
             Download
           </Button>

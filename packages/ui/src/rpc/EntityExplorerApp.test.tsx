@@ -256,7 +256,7 @@ describe("EntityExplorerApp", () => {
     },
   );
 
-  it("hides the previous profile body behind a centered loader while switching profiles", async () => {
+  it("hides the previous profile body behind the loading table while switching profiles", async () => {
     let resolveGadgets!: (value: Awaited<ReturnType<OperationsApiClient["executeCommand"]>>) => void;
     const gadgets = new Promise<Awaited<ReturnType<OperationsApiClient["executeCommand"]>>>(
       (resolve) => {
@@ -329,13 +329,13 @@ describe("EntityExplorerApp", () => {
 
     expect(await screen.findByRole("heading", { name: "Gadgets" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create" })).not.toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument();
+    expect(document.querySelector("[aria-busy=true]")).toHaveTextContent("Loading Gadgets…");
     expect(screen.getAllByRole("link", { name: "Widgets" }).length).toBeGreaterThan(0);
 
     resolveGadgets(response("Gadget one"));
     expect(await screen.findByRole("button", { name: "Create" })).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.queryByRole("status", { name: "Loading" })).not.toBeInTheDocument(),
+      expect(document.querySelector("[aria-busy=true]")).toBeNull(),
     );
   });
 });

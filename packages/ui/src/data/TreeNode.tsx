@@ -26,6 +26,8 @@ export type TreeRowContext<T> = {
 export type TreeNodeProps<T> = {
   node: T;
   depth?: number;
+  /** Indent steps from the edge; the depth unless an ancestor's children are not indented. */
+  indentLevel?: number;
   expandAll?: boolean | null;
   forcedOpenKeys?: Set<string | number> | null;
   revealPath?: Map<TreeKey, TreeKey | null> | null;
@@ -62,6 +64,8 @@ export type TreeNodeProps<T> = {
   renderAfterChildren?: (node: T) => ReactNode;
   rowClass?: (node: T, selected: boolean) => string;
   indentPx?: number;
+  /** Whether a node's children step in from it; true by default. False suits a heading over its rows. */
+  indentChildren?: (node: T) => boolean;
   basePaddingPx?: number;
   /**
    * Reports that a node has children that are not yet loaded — it renders an
@@ -110,6 +114,7 @@ function mergeChildrenByKey<T>(loaded: T[], sync: T[] | undefined, getKey: (node
 export function TreeNode<T>({
   node,
   depth = 0,
+  indentLevel = depth,
   expandAll = null,
   forcedOpenKeys = null,
   revealPath = null,
@@ -129,6 +134,7 @@ export function TreeNode<T>({
   renderAfterChildren,
   rowClass,
   indentPx = 16,
+  indentChildren,
   basePaddingPx = 8,
   isSecondary,
   hasMoreChildren,
@@ -303,7 +309,7 @@ export function TreeNode<T>({
     >
       <div
         className={cn("flex items-center gap-1.5 py-1 px-2 cursor-pointer text-sm", rowClassName)}
-        style={{ paddingLeft: `${depth * indentPx + basePaddingPx}px` }}
+        style={{ paddingLeft: `${indentLevel * indentPx + basePaddingPx}px` }}
         onClick={(e) => {
           e.stopPropagation();
           onSelect?.(node);
@@ -342,7 +348,7 @@ export function TreeNode<T>({
       {detail != null && detail !== false && (
         <div
           className="pb-1 pr-2"
-          style={{ paddingLeft: `${depth * indentPx + basePaddingPx + ROW_CONTENT_OFFSET_PX}px` }}
+          style={{ paddingLeft: `${indentLevel * indentPx + basePaddingPx + ROW_CONTENT_OFFSET_PX}px` }}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
         >
@@ -356,6 +362,7 @@ export function TreeNode<T>({
               key={getKey(child)}
               node={child}
               depth={depth + 1}
+              indentLevel={indentLevel + (indentChildren?.(node) === false ? 0 : 1)}
               expandAll={expandAll}
               forcedOpenKeys={forcedOpenKeys}
               revealPath={revealPath}
@@ -367,6 +374,7 @@ export function TreeNode<T>({
               renderRow={renderRow}
               indentPx={indentPx}
               basePaddingPx={basePaddingPx}
+              {...(indentChildren ? { indentChildren } : {})}
               {...(defaultOpen ? { defaultOpen } : {})}
               {...(collapseWhen ? { collapseWhen } : {})}
               {...(getExpanded ? { getExpanded } : {})}
@@ -388,7 +396,7 @@ export function TreeNode<T>({
       {afterChildren != null && afterChildren !== false && (
         <div
           className="pb-1 pr-2"
-          style={{ paddingLeft: `${depth * indentPx + basePaddingPx + ROW_CONTENT_OFFSET_PX}px` }}
+          style={{ paddingLeft: `${indentLevel * indentPx + basePaddingPx + ROW_CONTENT_OFFSET_PX}px` }}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
         >

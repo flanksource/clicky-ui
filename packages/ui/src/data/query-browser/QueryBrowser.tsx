@@ -1,6 +1,6 @@
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../../components/button";
 import { JsonSchemaForm } from "../../components/JsonSchemaForm";
@@ -8,7 +8,10 @@ import { cn } from "../../lib/utils";
 import { SplitPane } from "../../layout/SplitPane";
 import { Icon } from "../Icon";
 import { UiPlay } from "../../icons";
-import type { DataTablePagination } from "../DataTable";
+import type { DataTableMenuAction, DataTablePagination } from "../DataTable";
+import { exportFormatOptions, exportScopeOptions } from "../clicky-download";
+import { ExportProgress } from "../clicky-export/ExportProgress";
+import { useClickyExport } from "../clicky-export/useClickyExport";
 import { inferColumns } from "../data-table-utils";
 import type { DataTableFilterSelection } from "../data-table-filter-values";
 import {
@@ -42,6 +45,11 @@ import {
 // last executed, so a fresh `{}` per run (or per remount) would read as a filter change and run twice.
 const NO_FILTERS: DataTableFilterSelection = {};
 
+const EXPORT_FORMATS = exportFormatOptions({
+  url: "export",
+  download: { formats: ["csv", "excel", "json", "ndjson", "yaml", "markdown", "html"] },
+});
+
 export function QueryBrowser({
   id,
   title,
@@ -52,6 +60,8 @@ export function QueryBrowser({
   allowEmptyQuery = false,
   runOnMount = false,
   runSlot,
+  runActions,
+  onExport,
   optionsSchema,
   initialOptions,
   completion,
@@ -98,6 +108,8 @@ export function QueryBrowser({
     filters?: DataTableFilterSelection;
     columns?: DataTableServerColumn[];
   } | null>(null);
+  /** The run the rows shown came from, which a run still pending has not replaced. */
+  const shownRun = useRef<typeof lastRun.current>(null);
   const executedFilters = useRef<DataTableFilterSelection>(NO_FILTERS);
 
   // Every run goes through here so the record a filter re-runs from is refreshed
@@ -120,6 +132,7 @@ export function QueryBrowser({
           ...(request.filters ? { filters: request.filters } : {}),
           ...(next.columns ? { columns: next.columns } : {}),
         };
+        shownRun.current = lastRun.current;
       } catch (err) {
         setError({
           message: err instanceof Error ? err.message : String(err),
@@ -216,9 +229,12 @@ export function QueryBrowser({
     void rerunWithFilters(filters);
   }, [filters, rerunWithFilters]);
 
-  executeRef.current = () => void run();
-  onQueryChangeRef.current = onQueryChange;
-  initialQueryRef.current = initialQuery;
+  // Before the effects below, which run the query and mount the editor with them.
+  useLayoutEffect(() => {
+    executeRef.current = () => void run();
+    onQueryChangeRef.current = onQueryChange;
+    initialQueryRef.current = initialQuery;
+  });
 
   useEffect(() => {
     if (!editorHost.current) return;
@@ -380,7 +396,46 @@ export function QueryBrowser({
         }),
     };
   }, [rerunAt, result?.pagination]);
+  const [exportedRows, setExportedRows] = useState(0);
+  const exportRows = async ({ format, scope }: { format: string; scope: string | undefined }) => {
+    const previous = shownRun.current;
+    if (!previous || !onExport)
+      throw new Error("QueryBrowser: an export ran before any query had");
+    const page = result?.pagination;
+    setExportedRows(0);
+    await onExport({
+      ...previous,
+      format,
+      ...(page
+        ? {
+            scope: scope as "page" | "all",
+            pagination: {
+              limit: page.limit,
+              ...(page.offset ? { offset: page.offset } : {}),
+              ...(page.cursor ? { cursor: page.cursor } : {}),
+            },
+          }
+        : {}),
+    }, setExportedRows);
+  };
+  const exporter = useClickyExport({
+    formats: onExport && rows.length > 0 ? EXPORT_FORMATS : [],
+    scopes: exportScopeOptions(
+      {
+        scopes: result?.pagination ? ["page", "all"] : ["page"],
+        ...(result?.exportRows ? { formatMaxRows: result.exportRows } : {}),
+      },
+      tablePagination,
+    ),
+    onDownload: exportRows,
+    pendingContent: <ExportProgress rows={exportedRows} />,
+  });
+  const menuActions = [exporter.action, debugAction].filter(
+    (action): action is DataTableMenuAction => action !== undefined,
+  );
   const defaultResults = (
+    <>
+    {exporter.dialog}
     <QueryBrowserResults
       result={result}
       pending={pending}
@@ -390,8 +445,9 @@ export function QueryBrowser({
       filterConfig={filterConfig}
       serverFiltered={serverFiltered}
       {...(tablePagination ? { pagination: tablePagination } : {})}
-      {...(debugAction ? { menuActions: [debugAction] } : {})}
+      {...(menuActions.length > 0 ? { menuActions } : {})}
     />
+    </>
   );
 
   const runButton = (
@@ -436,6 +492,7 @@ export function QueryBrowser({
             ))}
           </select>
         )}
+        {runActions}
         {runSlot === undefined ? runButton : runSlot ? createPortal(runButton, runSlot) : null}
       </div>
       {optionsSchema &&

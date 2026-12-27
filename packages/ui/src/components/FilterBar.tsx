@@ -80,7 +80,7 @@ import {
   type TriState,
   type TriStateLabels,
 } from "./TriStateToggle";
-import { WorkloadPicker } from "./WorkloadPicker";
+import { WorkloadPicker, type WorkloadPickerProps } from "./WorkloadPicker";
 import type { WorkloadKind, WorkloadResource } from "./workload-picker-utils";
 
 export type FilterBarSearchProps = {
@@ -217,6 +217,10 @@ export type FilterBarWorkloadFilter = {
     kinds: WorkloadKind[],
     namespace?: string,
   ) => Promise<Partial<Record<WorkloadKind, WorkloadResource[]>>>;
+  /** Server-side search, for a `loadWorkloads` that returns only some workloads. */
+  searchWorkloads?: WorkloadPickerProps["searchWorkloads"];
+  /** How many workloads there are when `loadWorkloads` returns only some of them. */
+  total?: number;
   kinds?: WorkloadKind[];
   /**
    * Render the sole loaded workload as plain text rather than a picker. See
@@ -1257,6 +1261,8 @@ function WorkloadFilterField({
         value={filter.value}
         onChange={filter.onChange}
         loadWorkloads={filter.loadWorkloads}
+        {...(filter.searchWorkloads ? { searchWorkloads: filter.searchWorkloads } : {})}
+        {...(filter.total !== undefined ? { total: filter.total } : {})}
         {...(filter.kinds ? { kinds: filter.kinds } : {})}
         {...(filter.collapseSingleOption ? { collapseSingleOption: true } : {})}
         allowCustomValue={false}

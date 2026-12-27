@@ -11,12 +11,13 @@ import { LogsTable } from "../../data/LogsTable";
 import { QueryBrowser } from "../../data/query-browser/QueryBrowser";
 import type {
   QueryBrowserFilterLookup,
+  QueryBrowserExport,
   QueryBrowserRequest,
   QueryBrowserResult,
   QueryBrowserResultContext,
 } from "../../data/query-browser/QueryBrowser.types";
 import { Tabs } from "../../layout/Tabs";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CatalogTree } from "./catalogTree";
 import {
   withTarget,
@@ -58,6 +59,8 @@ export type ConnectionQueryWorkspaceProps = {
   inspection: Inspection;
   /** Where Run renders; see QueryBrowserProps.runSlot. Omitted keeps Run in the query header. */
   runSlot?: HTMLElement | null | undefined;
+  /** Commands rendered beside Run; see QueryBrowserProps.runActions. */
+  runActions?: ReactNode | undefined;
   onDatabaseChange: (database: string) => void;
   query: string;
   onQueryChange?: (query: string) => void | undefined;
@@ -99,6 +102,8 @@ export type ConnectionQueryWorkspaceProps = {
   /** Where POST /compile lives. Empty leaves the preview unresolved. */
   compileBaseUrl?: string | undefined;
   execute: (request: QueryBrowserRequest) => Promise<QueryBrowserResult>;
+  /** Downloads the rows on screen as a file. */
+  onExport?: QueryBrowserExport | undefined;
   /**
    * Answers a filter's value type-ahead. Absent leaves every filter the source
    * described showing only the values the result itself carried.
@@ -114,6 +119,7 @@ export function ConnectionQueryWorkspace({
   descriptor,
   inspection,
   runSlot,
+  runActions,
   onDatabaseChange,
   query,
   onQueryChange,
@@ -131,6 +137,7 @@ export function ConnectionQueryWorkspace({
   paramRoles,
   compileBaseUrl = "",
   execute,
+  onExport,
   lookupFilterValues,
   renderResults,
   className,
@@ -152,14 +159,18 @@ export function ConnectionQueryWorkspace({
   // round-tripped through the host, so an options-form keystroke — which the
   // host also stores — cannot resync the browser out from under the author.
   const [picked, setPicked] = useState<Record<string, unknown>>();
+  const [seed, setSeed] = useState(options);
+  if (seed !== options) {
+    setSeed(options);
+    setPicked(undefined);
+  }
   // What the browser last reported, so a pick keeps the author's other edits.
   const edited = useRef(options);
-  const seed = useRef(options);
-  if (seed.current !== options) {
-    seed.current = options;
+  useLayoutEffect(() => {
     edited.current = options;
-    if (picked) setPicked(undefined);
-  }
+  }, [options]);
+  /** The search the rows shown came from, for an export after the form has moved on. */
+  const shownSearch = useRef<{ search: EsSearch | undefined }>(undefined);
   const browserOptions = picked ?? options;
   const applyOptions = (next: Record<string, unknown>) => {
     edited.current = next;
@@ -217,6 +228,7 @@ export function ConnectionQueryWorkspace({
       initialQuery={specMode ? compilation.query : query}
       allowEmptyQuery={descriptor.allowEmptyQuery}
       runSlot={runSlot}
+      runActions={runActions}
       optionsSchema={optionsSchema}
       initialOptions={browserOptions}
       completion={inspection.completion}
@@ -304,9 +316,20 @@ export function ConnectionQueryWorkspace({
           </div>
         )
       }
-      execute={(request) =>
-        execute(specMode ? structuredSearchRequest(request, search) : request)
-      }
+      execute={async (request) => {
+        const result = await execute(specMode ? structuredSearchRequest(request, search) : request);
+        shownSearch.current = specMode ? { search } : undefined;
+        return result;
+      }}
+      {...(onExport
+        ? {
+            onExport: (request, onProgress) =>
+              onExport(
+                shownSearch.current ? structuredSearchRequest(request, shownSearch.current.search) : request,
+                onProgress,
+              ),
+          }
+        : {})}
       {...(lookupFilterValues
         ? {
             lookupFilterValues: (request) =>

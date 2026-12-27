@@ -1311,7 +1311,11 @@ describe("Clicky", () => {
     fireEvent.click(within(dialog).getByRole("radio", { name: "All rows" }));
     expect(
       within(dialog).getAllByText("Streams rows as they are read"),
-    ).toHaveLength(3);
+    ).toHaveLength(2);
+    // A workbook cannot be sent until it is whole.
+    expect(
+      within(dialog).getByText("Arrives once the whole file is written"),
+    ).toBeInTheDocument();
     expect(
       within(dialog).getByText("Limited to 1,000 rows"),
     ).toBeInTheDocument();

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../lib/utils";
 import { Combobox } from "./Combobox";
+import { moreOptionsHint } from "./filter-bar-field-utils";
 import { NamespacePicker, type NamespacePickerProps } from "./NamespacePicker";
+import { useRemoteSearch } from "./use-remote-search";
 import {
   ALL_WORKLOAD_KINDS,
   WORKLOAD_META,
@@ -27,7 +29,12 @@ import {
 //
 // The component is presentational: the kind→group/icon mapping and the key
 // encoding live in workload-picker-utils; it fetches nothing — the consumer
-// supplies an async `loadWorkloads` getter.
+// supplies an async `loadWorkloads` getter, and `searchWorkloads` when that
+// getter returns only some of the workloads.
+
+type WorkloadsByKind = Partial<Record<WorkloadKind, WorkloadResource[]>>;
+
+const NO_WORKLOADS: WorkloadsByKind = {};
 
 export type WorkloadPickerProps = {
   /**
@@ -50,7 +57,19 @@ export type WorkloadPickerProps = {
   loadWorkloads: (
     kinds: WorkloadKind[],
     namespace?: string,
-  ) => Promise<Partial<Record<WorkloadKind, WorkloadResource[]>>>;
+  ) => Promise<WorkloadsByKind>;
+  /**
+   * Finds workloads matching what is typed, for a `loadWorkloads` that returns
+   * only some of them. Its answer replaces the loaded list while a search is
+   * typed; without it the loaded list is filtered in the browser.
+   */
+  searchWorkloads?: (
+    kinds: WorkloadKind[],
+    query: string,
+    namespace?: string,
+  ) => Promise<WorkloadsByKind>;
+  /** How many workloads there are when `loadWorkloads` returns only some of them. */
+  total?: number;
   /**
    * Namespace the workloads live in. When set it prefixes the emitted key
    * (`namespace/kind/name`), so values stay distinct across namespaces.
@@ -95,6 +114,8 @@ export function WorkloadPicker({
   value,
   onChange,
   loadWorkloads,
+  searchWorkloads,
+  total,
   namespace,
   allowNamespaceSelection = false,
   loadNamespaces,
@@ -113,7 +134,7 @@ export function WorkloadPicker({
   const [selectedNamespace, setSelectedNamespace] = useState(
     initialNamespace ?? namespace ?? "",
   );
-  const [byKind, setByKind] = useState<Partial<Record<WorkloadKind, WorkloadResource[]>>>({});
+  const [byKind, setByKind] = useState<WorkloadsByKind>({});
   const [loading, setLoading] = useState(false);
   const defaultNamespaceRef = useRef(namespace);
   const effectiveNamespace = allowNamespaceSelection
@@ -137,7 +158,9 @@ export function WorkloadPicker({
     if (!value) setSelectedNamespace(namespace ?? "");
   }, [allowNamespaceSelection, namespace, value]);
 
+  // By content, so a caller's inline array does not reload on every render.
   const kindsKey = kinds.join(",");
+  const requestedKinds = useMemo(() => kindsKey.split(",").filter(Boolean) as WorkloadKind[], [kindsKey]);
   useEffect(() => {
     if (allowNamespaceSelection && !effectiveNamespace) {
       setByKind({});
@@ -147,8 +170,8 @@ export function WorkloadPicker({
     let cancelled = false;
     setLoading(true);
     const request = effectiveNamespace
-      ? loadWorkloads(kinds, effectiveNamespace)
-      : loadWorkloads(kinds);
+      ? loadWorkloads(requestedKinds, effectiveNamespace)
+      : loadWorkloads(requestedKinds);
     request
       .then((res) => {
         if (!cancelled) setByKind(res);
@@ -159,10 +182,20 @@ export function WorkloadPicker({
     return () => {
       cancelled = true;
     };
-    // loadWorkloads is expected to be stable (memoized by the consumer); kindsKey
-    // is the joined `kinds` so a changed selection reloads without depending on
-    // the array's identity.
-  }, [allowNamespaceSelection, effectiveNamespace, loadWorkloads, kindsKey]);
+    // loadWorkloads is expected to be stable (memoized by the consumer).
+  }, [allowNamespaceSelection, effectiveNamespace, loadWorkloads, requestedKinds]);
+
+  const search = useRemoteSearch({
+    search: searchWorkloads
+      ? (query) =>
+          effectiveNamespace
+            ? searchWorkloads(kinds, query, effectiveNamespace)
+            : searchWorkloads(kinds, query)
+      : undefined,
+    none: NO_WORKLOADS,
+    scope: `${effectiveNamespace ?? ""}:${kindsKey}`,
+  });
+  const listed = searchWorkloads && search.query ? search.found : byKind;
 
   // The workload half of the value. A `namespace/` key names a namespace with
   // nothing picked in it, so every question the workload combobox asks of the
@@ -171,8 +204,8 @@ export function WorkloadPicker({
   const workloadValue = value && parseWorkloadKey(value).name ? value : "";
 
   const options = useMemo(
-    () => buildWorkloadOptions(effectiveNamespace, byKind, kinds, workloadValue),
-    [effectiveNamespace, byKind, kinds, workloadValue],
+    () => buildWorkloadOptions(effectiveNamespace, listed, kinds, workloadValue),
+    [effectiveNamespace, listed, kinds, workloadValue],
   );
 
   // In strict mode a non-empty value is invalid once loading settles unless it
@@ -180,12 +213,13 @@ export function WorkloadPicker({
   // (what the picker emits) or by its bare name-part (what consumers that
   // persist only the resolved name, e.g. a Service name or ingress host, feed
   // back in). buildWorkloadOptions pins an unmatched value first, so test
-  // membership against the loaded set, not `options`.
+  // membership against the loaded set, not `options`. A partial list cannot say
+  // that a value does not exist.
   const invalid = useMemo(() => {
-    if (!strict || !workloadValue || loading) return false;
+    if (!strict || !workloadValue || loading || searchWorkloads) return false;
     const { keys, names } = loadedWorkloads(effectiveNamespace, byKind, kinds);
     return !keys.has(workloadValue) && !names.has(workloadValue);
-  }, [strict, workloadValue, loading, effectiveNamespace, byKind, kinds]);
+  }, [strict, workloadValue, loading, searchWorkloads, effectiveNamespace, byKind, kinds]);
 
   // The lead icon reflects the selected workload's kind (read from the value's
   // key), falling back to the first offered kind when nothing is selected or the
@@ -198,9 +232,18 @@ export function WorkloadPicker({
   // is exactly the case `strict` exists to surface, and hiding the control
   // would hide it too.
   const soleOption =
-    collapseSingleOption && !loading && options.length === 1 && (!workloadValue || workloadValue === options[0]!.value)
+    collapseSingleOption && !searchWorkloads && !loading && options.length === 1 && (!workloadValue || workloadValue === options[0]!.value)
       ? options[0]!
       : undefined;
+  const footer = search.error ? (
+    <span role="alert" className="text-destructive">{search.error}</span>
+  ) : search.query ? undefined : (
+    moreOptionsHint({
+      listed: kinds.reduce((count, kind) => count + (byKind[kind]?.length ?? 0), 0),
+      total: loading ? undefined : total,
+      searchable: searchWorkloads !== undefined,
+    })
+  );
   const control = (
     <div
       className={cn(
@@ -240,7 +283,9 @@ export function WorkloadPicker({
             }
             ariaLabel="Workload"
             allowCustomValue={allowCustomValue}
-            loading={loading}
+            loading={loading || search.loading}
+            {...(search.onSearch ? { onSearch: search.onSearch } : {})}
+            {...(footer !== undefined ? { footer } : {})}
             invalid={invalid}
             disabled={disabled}
             placeholder={placeholder}

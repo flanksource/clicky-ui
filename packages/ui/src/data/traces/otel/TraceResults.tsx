@@ -31,6 +31,7 @@ export function ResultTable({ traces, href, onOpen, now, filter, tableProps = {}
     {
       key: "startedAt",
       label: "Started",
+      widthChars: 21,
       render: (_, trace) => <span className="whitespace-nowrap tabular-nums">{clock(startMs(trace))} <span className="text-muted-foreground">{ago(now - startMs(trace))}</span></span>,
     },
     {
@@ -51,6 +52,7 @@ export function ResultTable({ traces, href, onOpen, now, filter, tableProps = {}
     {
       key: "durationMs",
       label: "Duration",
+      widthChars: 21,
       render: (_, trace) => (
         <span className="flex items-center gap-2">
           <span className="relative h-1.5 w-24 rounded-full bg-muted">

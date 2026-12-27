@@ -44,6 +44,11 @@ const panes: WorkspacePaneSpec[] = [
   },
 ];
 
+async function chooseOption(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Workspace options" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+}
+
 describe("Workspace", () => {
   beforeEach(() => window.localStorage.clear());
 
@@ -79,7 +84,7 @@ describe("Workspace", () => {
     ).toBe("220px");
   });
 
-  it("maximizes the body over the whole viewport without its sides, and restores on Escape", () => {
+  it("maximizes the body from its menu over the whole viewport without its sides, and restores on Escape", async () => {
     render(<Workspace panes={panes.map((pane) =>
       pane.location === "bottom"
         ? { ...pane, content: <input aria-label="Terminal command" defaultValue="" /> }
@@ -91,7 +96,8 @@ describe("Workspace", () => {
     const command = screen.getByRole("textbox", { name: "Terminal command" });
     fireEvent.change(command, { target: { value: "git status" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Maximize workspace" }));
+    expect(screen.queryByRole("button", { name: /maximize/i })).toBeNull();
+    await chooseOption("Maximize workspace");
 
     expect(workspace).toHaveAttribute("data-maximized", "true");
     expect(workspace).toHaveClass("fixed", "inset-0");
@@ -118,9 +124,6 @@ describe("Workspace", () => {
     expect(workspace).not.toHaveClass("fixed");
     expect(screen.getByRole("textbox", { name: "Terminal command" })).toBe(command);
     expect(command).toHaveValue("git status");
-    expect(
-      screen.getByRole("button", { name: "Maximize workspace" }),
-    ).toBeInTheDocument();
   });
 
   it("makes the center region fillable by its flexing editor pane", () => {
@@ -222,7 +225,7 @@ describe("Workspace", () => {
     );
   });
 
-  it("collapses a whole side independently from its panes", () => {
+  it("collapses a whole side independently from its panes, and docks it back from the menu", async () => {
     render(<Workspace panes={panes} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse Explorer" }));
@@ -237,12 +240,43 @@ describe("Workspace", () => {
         .style.getPropertyValue("--workspace-region-width"),
     ).toBe("0px");
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand left side" }));
+    await chooseOption("Dock left side");
     expect(screen.queryByText("Files")).not.toBeInTheDocument();
     expect(screen.getByText("Symbols")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Expand Explorer" }),
     ).toBeInTheDocument();
+    expect(screen.getByTestId("workspace-region-left")).not.toHaveAttribute(
+      "data-overlay",
+    );
+  });
+
+  it("shows a collapsed side over the center until it is dismissed, leaving the layout collapsed", () => {
+    render(<Workspace panes={panes} storageKey="overlay" />);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse left side" }));
+    const stored = window.localStorage.getItem("overlay");
+    const region = screen.getByTestId("workspace-region-left");
+    const open = () =>
+      fireEvent.click(screen.getByRole("button", { name: "Expand left side" }));
+
+    open();
+    expect(region).toHaveAttribute("data-overlay", "true");
+    expect(screen.getByText("Files")).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByText("Files"));
+    expect(screen.getByText("Files")).toBeInTheDocument();
+
+    fireEvent.pointerDown(screen.getByText("Source"));
+    expect(screen.queryByText("Files")).toBeNull();
+
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse left side" }));
+    expect(screen.queryByText("Files")).toBeNull();
+
+    open();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByText("Files")).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand left side" })).toHaveFocus();
+    expect(window.localStorage.getItem("overlay")).toBe(stored);
   });
 
   it("holds the sides a host names collapsed, hiding their toggles, and keeps the layout it stores for their return", () => {

@@ -26,7 +26,6 @@ import type {
 } from "../components/json-schema-form-types";
 import { type DomainDefinition, type ResolvedOperation } from "./types";
 import type { OperationsApiClient } from "./useOperations";
-import { Loading } from "../components/loading";
 import { getClickyRowId } from "./rowNavigation";
 import { OperationCatalogFollowStatus } from "./OperationCatalogFollowStatus";
 import type { OperationCatalogFollowOption } from "./useOperationCatalogFollow";
@@ -178,7 +177,12 @@ export function OperationCatalog(props: OperationCatalogProps) {
   }
   if (isLoading || (showTable && list.isPending && list.response == null)) {
     return (
-      <Loading variant="centered" label={`Loading ${definition.title}…`} />
+      <OperationResultView
+        response={null}
+        loading
+        loadingMessage={`Loading ${definition.title}…`}
+        className="mt-0 h-full min-h-0 flex-1"
+      />
     );
   }
 

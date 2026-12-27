@@ -73,6 +73,8 @@ export type QueryBrowserResult = {
   limit?: number;
   metadata?: Record<string, unknown>;
   pagination?: QueryBrowserPagination;
+  /** About how many rows like these a file of each export format holds. */
+  exportRows?: Record<string, number>;
   diagnostics?: QueryBrowserDiagnostics;
 };
 
@@ -83,6 +85,18 @@ export type QueryBrowserRequest = {
   columns?: DataTableServerColumn[];
   pagination?: { limit: number; offset?: number; cursor?: string };
 };
+
+/** The run whose rows are on screen, to be written as a file. */
+export type QueryBrowserExportRequest = QueryBrowserRequest & {
+  format: string;
+  /** Which rows of a paged result: the page shown, or all. A result without pages names none. */
+  scope?: "page" | "all" | undefined;
+};
+
+export type QueryBrowserExport = (
+  request: QueryBrowserExportRequest,
+  onProgress: (rows: number) => void,
+) => Promise<void>;
 
 export type QueryBrowserFilterLookupRequest = DataTableFilterLookupRequest & {
   query: string;
@@ -131,6 +145,13 @@ export type QueryBrowserProps = {
    * until the element arrives, rather than flashing in the header first.
    */
   runSlot?: HTMLElement | null | undefined;
+  /** Commands of the host's that belong with Run, rendered right before it in the query header. */
+  runActions?: ReactNode | undefined;
+  /**
+   * Downloads the rows on screen as a file; "Export…" is offered in the results' menu only with it.
+   * Resolves once the file is written, reporting the rows written so far as it goes.
+   */
+  onExport?: QueryBrowserExport | undefined;
   optionsSchema?: JsonSchemaObject | undefined;
   initialOptions?: Record<string, unknown> | undefined;
   completion?: QueryBrowserCompletion | undefined;

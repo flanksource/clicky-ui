@@ -182,7 +182,7 @@ export {
   type TagInput,
   type TagsValue,
 } from "./data/cells/tag-utils";
-export { StatusDot, type StatusDotProps, type StatusDotSize } from "./data/cells/StatusDot";
+export { StatusDot, type StatusDotProps, type StatusDotSize, type StatusDotStatus } from "./data/cells/StatusDot";
 export { normalizeStatus, STATUS_TOKEN_GROUPS } from "./data/cells/status-mapping";
 export {
   FilterPill,
@@ -745,3 +745,9 @@ export type {
 
 export * from "./data/traces";
 export * from "./data/charts";
+export { downloadFollowed } from "./data/clicky-download";
+export {
+  FollowDownloadContext,
+  type DownloadStatus,
+  type FollowDownload,
+} from "./data/clicky-download-status";

@@ -29,6 +29,8 @@ export type ConnectionDashboardItem = {
   name: string;
   namespace: string;
   type: string;
+  /** Runtime icon name of the type. */
+  icon?: string;
   endpoint?: { scheme: string; host: string; path?: string };
   secretCount: number;
   inlineCredential: boolean;

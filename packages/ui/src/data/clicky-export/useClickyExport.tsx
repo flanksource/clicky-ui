@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { UiCloudDownload } from "../../icons";
 import type { DataTableMenuAction } from "../DataTable";
 import {
@@ -18,6 +18,11 @@ export type UseClickyExportOptions = {
   label?: string | undefined;
   /** Dialog heading. Defaults to "Export". */
   title?: string | undefined;
+  /**
+   * Shown while `onDownload` runs. With it the dialog can be closed meanwhile, and opens again if the
+   * export then fails.
+   */
+  pendingContent?: ReactNode;
 };
 
 export type UseClickyExportResult = {
@@ -40,9 +45,17 @@ export function useClickyExport({
   onDownload,
   label = "Export…",
   title,
+  pendingContent,
 }: UseClickyExportOptions): UseClickyExportResult {
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
+  // An export still running, or whose failure is not read yet, keeps its dialog
+  // when the result behind it leaves nothing to export.
+  const running = useRef(false);
+  const [held, setHeld] = useState(false);
+  const close = useCallback(() => {
+    setOpen(false);
+    if (!running.current) setHeld(false);
+  }, []);
   const available = formats.length > 0;
   const action = useMemo<DataTableMenuAction | undefined>(
     () =>
@@ -58,7 +71,7 @@ export function useClickyExport({
     [available, label],
   );
 
-  if (!available) return { action: undefined, dialog: null };
+  if (!available && !held) return { action: undefined, dialog: null };
 
   return {
     action,
@@ -68,7 +81,19 @@ export function useClickyExport({
         onClose={close}
         formats={formats}
         scopes={scopes}
-        onDownload={onDownload}
+        onDownload={async (request) => {
+          running.current = true;
+          setHeld(true);
+          try {
+            await onDownload(request);
+          } catch (cause) {
+            setOpen(true);
+            throw cause;
+          } finally {
+            running.current = false;
+          }
+        }}
+        {...(pendingContent ? { pendingContent, allowCloseWhilePending: true } : {})}
         {...(title ? { title } : {})}
       />
     ),

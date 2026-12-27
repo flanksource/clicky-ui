@@ -399,6 +399,7 @@ export function parametersToFormConfig(
         edgeType(param) === "to",
     );
   const hasTimeRange = rangeStart != null && rangeEnd != null;
+  let timeRange: FilterBarRangeProps | undefined;
 
   for (const param of parameters) {
     if (!includeLocations.has(param.in)) continue;
@@ -482,6 +483,7 @@ export function parametersToFormConfig(
     }
 
     if (filterType === "workload" && param.in === "query") {
+      const lookupSearch = options.lookupSearch;
       emitFilters.push({
         key: param.name,
         kind: "workload",
@@ -490,7 +492,14 @@ export function parametersToFormConfig(
         disabled,
         kinds: ["pod", "deployment", "statefulset", "daemonset"],
         loadWorkloads: async (kinds) =>
-          lookupFilter ? workloadsFromLookup(lookupFilter, kinds) : {},
+          lookupFilter ? workloadsByKind(lookupOptionsToFieldOptions(lookupFilter), kinds) : {},
+        ...(lookupFilter?.truncated && lookupFilter.total !== undefined ? { total: lookupFilter.total } : {}),
+        ...(lookupFilter?.truncated && lookupSearch
+          ? {
+              searchWorkloads: async (kinds: WorkloadKind[], query: string) =>
+                workloadsByKind(await lookupSearch(param.name, query), kinds),
+            }
+          : {}),
         // A server-generated workload filter is scoped by the operation itself,
         // so a lookup returning one workload means the scope already picked it.
         collapseSingleOption: true,
@@ -562,10 +571,7 @@ export function parametersToFormConfig(
       const bounds = parseBoundsValue(
         value || String(param.schema?.default ?? ""),
       );
-      emitFilters.push({
-        key: param.name,
-        kind: "date-range",
-        label,
+      const range: FilterBarRangeProps = {
         disabled,
         ...(bounds.min !== undefined ? { from: bounds.min } : {}),
         ...(bounds.max !== undefined ? { to: bounds.max } : {}),
@@ -587,7 +593,12 @@ export function parametersToFormConfig(
             }),
           );
         },
-      });
+      };
+      // A range the server bounds by default is the query's own window, so it
+      // takes the bar's range slot. One on a column stays among the filters, as
+      // does any beside a from/to pair.
+      if (param.schema?.default && !hasTimeRange && !timeRange) timeRange = range;
+      else emitFilters.push({ ...range, key: param.name, kind: "date-range", label });
       continue;
     }
 
@@ -799,6 +810,7 @@ export function parametersToFormConfig(
         : {}),
     };
   }
+  if (timeRange) config.timeRange = timeRange;
   if (hasTimeRange && rangeStart != null && rangeEnd != null) {
     const rangeStartMeta = lookupFilters[rangeStart.name];
     const rangeEndMeta = lookupFilters[rangeEnd.name];
@@ -885,14 +897,14 @@ export function lookupOptionsToFieldOptions(filter: OperationLookupFilter) {
   });
 }
 
-function workloadsFromLookup(
-  filter: OperationLookupFilter,
+function workloadsByKind(
+  options: { value: string }[],
   kinds: WorkloadKind[],
 ): Partial<Record<WorkloadKind, WorkloadResource[]>> {
   const requested = new Set(kinds);
   const result: Partial<Record<WorkloadKind, WorkloadResource[]>> = {};
   for (const kind of kinds) result[kind] = [];
-  for (const option of lookupOptionsToFieldOptions(filter)) {
+  for (const option of options) {
     const parts = option.value.split("/");
     const name = parts.at(-1);
     const providerKind = parts.at(-2)?.toLowerCase() as

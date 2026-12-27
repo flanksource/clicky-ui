@@ -1854,8 +1854,10 @@ describe("DataTable", () => {
     // Existing rows stay rendered instead of being swapped for skeleton rows.
     expect(screen.getByText("api")).toBeInTheDocument();
     expect(screen.getByText("worker")).toBeInTheDocument();
-    // The indeterminate bar rides the table's top border.
-    expect(screen.getByTestId("data-table-loading-bar")).toBeInTheDocument();
+    // The indeterminate bar sits below the column titles, above the rows.
+    const bar = screen.getByTestId("data-table-loading-bar");
+    const titles = screen.getByRole("columnheader", { name: /service/i }).closest("tr")!;
+    expect(titles.nextElementSibling).toContainElement(bar);
     // Refetching has one loading affordance: the bar. The stable page range is
     // more useful than replacing it with a second loading message.
     expect(screen.queryByText("Refreshing…")).not.toBeInTheDocument();
@@ -2471,6 +2473,18 @@ describe("DataTable", () => {
 
     afterEach(() => {
       vi.restoreAllMocks();
+    });
+
+    it("fixes a widthChars column at that width until the reader resizes it", () => {
+      stubCharWidth();
+      render(<DataTable data={rows} columns={sized({ widthChars: 12, resizable: true })} />);
+
+      const cell = screen.getByText("api").closest("td");
+      expect(serviceColWidth()).toBe("width: 12ch;");
+      expect(cell).toHaveStyle({ minWidth: "12ch", maxWidth: "12ch" });
+      dragServiceHandle(300);
+      expect(serviceColWidth()).toMatch(/^width: \d+px;$/);
+      expect(cell).not.toHaveStyle({ maxWidth: "12ch" });
     });
 
     it("bounds the cell at that many characters of the table text", () => {
@@ -3780,6 +3794,17 @@ describe("DataTable caller-owned FilterBar inputs", () => {
     expect(screen.getByText("svc-0")).toBeInTheDocument();
     // The client window is gone, so nothing announces a load that isn't happening.
     expect(screen.queryByText("Loading more…")).not.toBeInTheDocument();
+  });
+
+  it("measures a virtualized table's columns from its rows, not from the loading placeholders", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => rect(120));
+    const table = (props: { data: ServiceRow[]; loading?: boolean }) => <DataTable {...props} columns={columns} virtualize />;
+    const { rerender } = render(table({ data: [], loading: true }));
+    await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+    expect(document.querySelector("col")).not.toHaveAttribute("style");
+    rerender(table({ data: rows }));
+    await waitFor(() => expect(document.querySelector("col")).toHaveStyle({ width: "120px" }));
+    vi.restoreAllMocks();
   });
 
   // Without a reveal window, every filtered row is in the stream — grouping,

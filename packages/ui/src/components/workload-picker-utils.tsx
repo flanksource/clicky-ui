@@ -155,7 +155,8 @@ export function kindForValue(kinds: WorkloadKind[], value: string): WorkloadKind
 
 // buildWorkloadOptions flattens the per-kind resources into grouped Combobox
 // options in kind order. Each option's value is its `[namespace/]kind/name` key
-// and its label the human name; a current value not present in any kind is
+// and its label the human name, beside its namespace when the options span
+// several; a current value not present in any kind is
 // pinned first (labelled with just its name-part) so the selection stays visible.
 export function buildWorkloadOptions(
   namespace: string | undefined,
@@ -164,6 +165,7 @@ export function buildWorkloadOptions(
   value: string,
 ): ComboboxOption[] {
   const opts: ComboboxOption[] = [];
+  const namespaces = new Set(kinds.flatMap((kind) => (byKind[kind] ?? []).map((r) => r.namespace)));
   for (const kind of kinds) {
     const meta = WORKLOAD_META[kind];
     const Icon = meta.Icon;
@@ -176,6 +178,9 @@ export function buildWorkloadOptions(
         label: host ? `${host} (${r.name})` : r.name,
         group: meta.label,
         icon: <Icon className="h-4 w-4" />,
+        ...(namespaces.size > 1 && r.namespace
+          ? { description: r.namespace, descriptionLayout: "inline" as const }
+          : {}),
       });
     }
   }

@@ -70,6 +70,8 @@ export function profileTraceListing(
         return <ClickyNodeRenderer node={cell} />;
       },
       sortable: Boolean(column.sortKey),
+      ...(column.kind === "timestamp" || column.format === "date" ? { widthChars: 20 } : {}),
+      ...(column.type === "duration" || column.format === "duration" ? { widthChars: 12 } : {}),
       // The timestamp kind is what lets DataTable hoist the server time range
       // to the end of the filter bar instead of leaving it among the filters.
       ...(column.kind === "timestamp" ? { kind: "timestamp" as const } : {}),

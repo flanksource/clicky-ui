@@ -6,11 +6,14 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { useElementHeight } from "../hooks/use-element-height";
-import { UiFullscreen, UiFullscreenFilled, UiSidebar } from "../icons";
+import { useElementSize } from "../hooks/use-element-size";
+import { UiDotsVertical, UiFullscreen, UiFullscreenFilled, UiSidebar } from "../icons";
 import { cn } from "../lib/utils";
+import { DropdownMenu, type DropdownMenuItem } from "../overlay/DropdownMenu";
+import { useEscapeLayer } from "../overlay/modalStack";
 import {
   createWorkspaceLayoutState,
   readWorkspaceLayoutState,
@@ -63,25 +66,35 @@ export type WorkspaceProps = {
    */
   sideArrangement?: WorkspaceSideArrangements;
   /**
-   * Offers a top-right toggle that lays the workspace over the whole viewport, without the host's chrome
+   * Offers a command in the top-right menu that lays the workspace over the whole viewport, without the host's chrome
    * or the side and bottom regions, until toggled again or Escape. Defaults to true.
    */
   maximizable?: boolean;
   className?: string;
 };
 
+type WorkspaceSideToggle = {
+  location: WorkspaceSideLocation;
+  /** On screen, beside the center or over it. */
+  shown: boolean;
+  /** Collapsed in the layout, so showing it lays it over the center. */
+  collapsed: boolean;
+};
+
 type WorkspaceTopRightProps = {
-  hasLeft: boolean;
-  hasRight: boolean;
+  sides: WorkspaceSideToggle[];
   slots?: WorkspaceSlots;
-  state: WorkspaceLayoutState;
-  update: WorkspaceUpdate;
+  onToggleSide: (side: WorkspaceSideToggle) => void;
+  onDockSide: (location: WorkspaceSideLocation) => void;
   maximizable: boolean;
   maximized: boolean;
   onMaximizedChange: (maximized: boolean) => void;
   /** Receives the controls' width plus their inset (0 when there are none), so headers underneath can keep clear of them. */
   onReserve: (width: number) => void;
 };
+
+const TOP_RIGHT_BUTTON_CLASS =
+  "inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
 // The controls float over the top-right corner, so the header beneath them has to
 // know how much room they take; they are measured because `topRightActions`
@@ -107,71 +120,80 @@ function useReportedWidth(onReserve: (width: number) => void) {
 }
 
 function WorkspaceTopRight({
-  hasLeft,
-  hasRight,
+  sides,
   slots,
-  state,
-  update,
+  onToggleSide,
+  onDockSide,
   maximizable,
   maximized,
   onMaximizedChange,
   onReserve,
 }: WorkspaceTopRightProps) {
   const measureRef = useReportedWidth(onReserve);
-  if (!hasLeft && !hasRight && !maximizable && !slots?.topRightActions)
+  const items: DropdownMenuItem[] = [
+    ...sides
+      .filter((side) => side.collapsed)
+      .map(({ location }) => ({
+        label: `Dock ${location} side`,
+        icon: UiSidebar,
+        ...(location === "right" ? { iconClassName: "-scale-x-100" } : {}),
+        onSelect: () => onDockSide(location),
+      })),
+    ...(maximizable
+      ? [
+          {
+            label: maximized ? "Restore workspace" : "Maximize workspace",
+            icon: maximized ? UiFullscreenFilled : UiFullscreen,
+            ...(maximized ? { title: "Restore (Esc)" } : {}),
+            onSelect: () => onMaximizedChange(!maximized),
+          },
+        ]
+      : []),
+  ];
+  if (sides.length === 0 && items.length === 0 && !slots?.topRightActions)
     return null;
-  const toggleSide = (location: "left" | "right") =>
-    update((current) => ({
-      ...current,
-      sideCollapsed: {
-        ...current.sideCollapsed,
-        [location]: !current.sideCollapsed[location],
-      },
-    }));
   return (
     <div
       ref={measureRef}
+      data-slot="workspace-top-right"
       data-testid="workspace-top-right"
       className="absolute right-1 top-1 z-30 flex h-7 items-center gap-1 rounded bg-muted/90 px-1 shadow-sm backdrop-blur"
     >
       {slots?.topRightActions}
-      {hasLeft && (
-        <button
-          type="button"
-          className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          aria-expanded={!state.sideCollapsed.left}
-          aria-label={`${state.sideCollapsed.left ? "Expand" : "Collapse"} left side`}
-          onClick={() => toggleSide("left")}
-        >
-          <UiSidebar className="size-4" />
-        </button>
-      )}
-      {hasRight && (
-        <button
-          type="button"
-          className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          aria-expanded={!state.sideCollapsed.right}
-          aria-label={`${state.sideCollapsed.right ? "Expand" : "Collapse"} right side`}
-          onClick={() => toggleSide("right")}
-        >
-          <UiSidebar className="size-4 -scale-x-100" />
-        </button>
-      )}
-      {maximizable && (
-        <button
-          type="button"
-          className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          aria-pressed={maximized}
-          aria-label={maximized ? "Restore workspace" : "Maximize workspace"}
-          title={maximized ? "Restore (Esc)" : "Maximize"}
-          onClick={() => onMaximizedChange(!maximized)}
-        >
-          {maximized ? (
-            <UiFullscreenFilled className="size-4" />
-          ) : (
-            <UiFullscreen className="size-4" />
-          )}
-        </button>
+      {sides.map((side) => {
+        const label = `${side.shown ? "Collapse" : "Expand"} ${side.location} side`;
+        return (
+          <button
+            key={side.location}
+            type="button"
+            data-workspace-toggle={side.location}
+            className={TOP_RIGHT_BUTTON_CLASS}
+            aria-expanded={side.shown}
+            aria-label={label}
+            title={label}
+            onClick={() => onToggleSide(side)}
+          >
+            <UiSidebar
+              className={cn("size-4", side.location === "right" && "-scale-x-100")}
+            />
+          </button>
+        );
+      })}
+      {items.length > 0 && (
+        <DropdownMenu
+          menuLabel="Workspace options"
+          items={items}
+          trigger={
+            <button
+              type="button"
+              className={cn(TOP_RIGHT_BUTTON_CLASS, "aria-expanded:bg-accent")}
+              aria-label="Workspace options"
+              title="Workspace options"
+            >
+              <UiDotsVertical className="size-4" />
+            </button>
+          }
+        />
       )}
     </div>
   );
@@ -279,7 +301,10 @@ export function Workspace(props: WorkspaceProps) {
   const { state, update } = useWorkspaceLayout(props);
   const [topRightReserve, setTopRightReserve] = useState(0);
   const [maximized, setMaximized] = useState(false);
-  const { ref: bodyRef, height: workspaceHeight } = useElementHeight();
+  // The collapsed side shown over the center for now; the layout keeps it collapsed.
+  const [opened, setOpened] = useState<WorkspaceSideLocation | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { ref: bodyRef, height: workspaceHeight } = useElementSize();
   useEffect(() => {
     if (!maximized) return;
     const restoreOnEscape = (event: KeyboardEvent) => {
@@ -303,17 +328,39 @@ export function Workspace(props: WorkspaceProps) {
 
   const held = (location: WorkspaceSideLocation) =>
     maximized || (collapsedSides?.includes(location) ?? false);
-  const shown: WorkspaceLayoutState =
-    maximized || collapsedSides?.length
-      ? {
-          ...state,
-          sideCollapsed: {
-            left: held("left") || state.sideCollapsed.left,
-            right: held("right") || state.sideCollapsed.right,
-          },
-        }
-      : state;
-  const rightShown = groups.right.length > 0 && !shown.sideCollapsed.right;
+  const overlay =
+    opened && state.sideCollapsed[opened] && !held(opened) ? opened : null;
+  const sideShown = (location: WorkspaceSideLocation) =>
+    overlay === location || (!held(location) && !state.sideCollapsed[location]);
+  const shown: WorkspaceLayoutState = {
+    ...state,
+    sideCollapsed: { left: !sideShown("left"), right: !sideShown("right") },
+  };
+  const rightDocked =
+    groups.right.length > 0 && sideShown("right") && overlay !== "right";
+  const setSideCollapsed = (location: WorkspaceSideLocation, collapsed: boolean) => {
+    setOpened(null);
+    update((current) => ({
+      ...current,
+      sideCollapsed: { ...current.sideCollapsed, [location]: collapsed },
+    }));
+  };
+  useEscapeLayer(overlay !== null, () => {
+    setOpened(null);
+    rootRef.current
+      ?.querySelector<HTMLElement>(`[data-workspace-toggle="${overlay}"]`)
+      ?.focus();
+  });
+  // Portalled menus of the side's own reach here through React, but lie outside the body.
+  const closeOverlayFrom = (event: ReactPointerEvent<HTMLElement>) => {
+    const target = event.target as Element;
+    if (
+      overlay &&
+      event.currentTarget.contains(target) &&
+      !target.closest("aside[data-overlay], [data-slot=workspace-top-right]")
+    )
+      setOpened(null);
+  };
 
   // The regions switch between stacked and side-by-side on the workspace's own
   // width (a container query), so a workspace embedded in a narrow column
@@ -321,6 +368,7 @@ export function Workspace(props: WorkspaceProps) {
   // outer box; caller classes size it.
   return (
     <div
+      ref={rootRef}
       data-slot="workspace"
       data-maximized={maximized || undefined}
       className={cn(
@@ -339,22 +387,36 @@ export function Workspace(props: WorkspaceProps) {
       <div
         ref={bodyRef}
         data-testid="workspace-body"
+        onPointerDownCapture={closeOverlayFrom}
         className="relative grid h-full min-h-0 w-full grid-cols-1 content-start overflow-auto bg-background @3xl/workspace:grid-cols-[auto_minmax(0,1fr)_auto] @3xl/workspace:grid-rows-[minmax(0,1fr)_auto] @3xl/workspace:content-stretch @3xl/workspace:overflow-hidden">
         <WorkspaceTopRight
-          hasLeft={groups.left.length > 0 && !held("left")}
-          hasRight={groups.right.length > 0 && !held("right")}
+          sides={(["left", "right"] as const)
+            .filter((location) => groups[location].length > 0 && !held(location))
+            .map((location) => ({
+              location,
+              shown: sideShown(location),
+              collapsed: state.sideCollapsed[location],
+            }))}
           {...(slots ? { slots } : {})}
-          state={state}
-          update={update}
+          onToggleSide={({ location, collapsed, shown }) =>
+            collapsed
+              ? setOpened(shown ? null : location)
+              : setSideCollapsed(location, true)
+          }
+          onDockSide={(location) => setSideCollapsed(location, false)}
           maximizable={maximizable}
           maximized={maximized}
-          onMaximizedChange={setMaximized}
+          onMaximizedChange={(next) => {
+            setOpened(null);
+            setMaximized(next);
+          }}
           onReserve={setTopRightReserve}
         />
         <WorkspaceSideRegion
           location="left"
           panes={groups.left}
           arrangement={sideArrangement?.left ?? "stack"}
+          overlay={overlay === "left"}
           state={shown}
           update={update}
         />
@@ -362,12 +424,13 @@ export function Workspace(props: WorkspaceProps) {
           pane={groups.center}
           state={state}
           update={update}
-          reserveTopRight={rightShown ? "stacked" : "always"}
+          reserveTopRight={rightDocked ? "stacked" : "always"}
         />
         <WorkspaceSideRegion
           location="right"
           panes={groups.right}
           arrangement={sideArrangement?.right ?? "stack"}
+          overlay={overlay === "right"}
           state={shown}
           update={update}
           reserveTopRight="wide"

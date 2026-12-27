@@ -6,7 +6,7 @@ import { TreeNode, type TreeKey, type TreeNodeProps } from "./TreeNode";
 
 export type TreeProps<T> = Omit<
   TreeNodeProps<T>,
-  "node" | "depth" | "expandAll" | "forcedOpenKeys" | "revealPath" | "revealOverrides" | "onRevealToggle"
+  "node" | "depth" | "indentLevel" | "expandAll" | "forcedOpenKeys" | "revealPath" | "revealOverrides" | "onRevealToggle"
 > & {
   /** Root nodes to render. */
   roots: T[];
