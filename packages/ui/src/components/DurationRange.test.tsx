@@ -4,6 +4,10 @@ import { DurationRange, type DurationRangeProps } from "./DurationRange";
 import { formatDurationExpr, parseDuration, parseDurationExpr } from "./duration-expr";
 
 describe("duration expressions", () => {
+  it("rejects an invalid suffix after a long numeric component", () => {
+    expect(parseDuration("1m" + "0".repeat(10000) + "x")).toBeUndefined();
+  });
+
   it.each([
     [">=100ms", ">=100ms"],
     ["<5s, >100", ">100ms,<5s"],
