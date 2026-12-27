@@ -177,8 +177,6 @@ export function OperationCatalog(props: OperationCatalogProps) {
   }
   if (isLoading || (showTable && list.isPending && list.response == null)) {
     return (
-      // Without the filters: the table that replaces this one is a different
-      // element, and would drop whatever had been typed into them.
       <OperationResultView
         response={null}
         loading

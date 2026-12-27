@@ -745,10 +745,9 @@ export type {
 
 export * from "./data/traces";
 export * from "./data/charts";
-export { triggerDownload } from "./data/clicky-download";
+export { downloadFollowed } from "./data/clicky-download";
 export {
   FollowDownloadContext,
-  followDownload,
   type DownloadStatus,
   type FollowDownload,
 } from "./data/clicky-download-status";

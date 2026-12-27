@@ -158,7 +158,9 @@ export function WorkloadPicker({
     if (!value) setSelectedNamespace(namespace ?? "");
   }, [allowNamespaceSelection, namespace, value]);
 
+  // By content, so a caller's inline array does not reload on every render.
   const kindsKey = kinds.join(",");
+  const requestedKinds = useMemo(() => kindsKey.split(",").filter(Boolean) as WorkloadKind[], [kindsKey]);
   useEffect(() => {
     if (allowNamespaceSelection && !effectiveNamespace) {
       setByKind({});
@@ -168,8 +170,8 @@ export function WorkloadPicker({
     let cancelled = false;
     setLoading(true);
     const request = effectiveNamespace
-      ? loadWorkloads(kinds, effectiveNamespace)
-      : loadWorkloads(kinds);
+      ? loadWorkloads(requestedKinds, effectiveNamespace)
+      : loadWorkloads(requestedKinds);
     request
       .then((res) => {
         if (!cancelled) setByKind(res);
@@ -180,10 +182,8 @@ export function WorkloadPicker({
     return () => {
       cancelled = true;
     };
-    // loadWorkloads is expected to be stable (memoized by the consumer); kindsKey
-    // is the joined `kinds` so a changed selection reloads without depending on
-    // the array's identity.
-  }, [allowNamespaceSelection, effectiveNamespace, loadWorkloads, kindsKey]);
+    // loadWorkloads is expected to be stable (memoized by the consumer).
+  }, [allowNamespaceSelection, effectiveNamespace, loadWorkloads, requestedKinds]);
 
   const search = useRemoteSearch({
     search: searchWorkloads
@@ -195,7 +195,7 @@ export function WorkloadPicker({
     none: NO_WORKLOADS,
     scope: `${effectiveNamespace ?? ""}:${kindsKey}`,
   });
-  const listed = search.query ? search.found : byKind;
+  const listed = searchWorkloads && search.query ? search.found : byKind;
 
   // The workload half of the value. A `namespace/` key names a namespace with
   // nothing picked in it, so every question the workload combobox asks of the

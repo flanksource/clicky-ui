@@ -160,6 +160,8 @@ export function ConnectionQueryWorkspace({
   // host also stores — cannot resync the browser out from under the author.
   const [picked, setPicked] = useState<Record<string, unknown>>();
   // What the browser last reported, so a pick keeps the author's other edits.
+  /** The search the rows shown came from, for an export after the form has moved on. */
+  const shownSearch = useRef<{ search: EsSearch | undefined }>(undefined);
   const edited = useRef(options);
   const seed = useRef(options);
   if (seed.current !== options) {
@@ -312,13 +314,18 @@ export function ConnectionQueryWorkspace({
           </div>
         )
       }
-      execute={(request) =>
-        execute(specMode ? structuredSearchRequest(request, search) : request)
-      }
+      execute={async (request) => {
+        const result = await execute(specMode ? structuredSearchRequest(request, search) : request);
+        shownSearch.current = specMode ? { search } : undefined;
+        return result;
+      }}
       {...(onExport
         ? {
             onExport: (request, onProgress) =>
-              onExport(specMode ? structuredSearchRequest(request, search) : request, onProgress),
+              onExport(
+                shownSearch.current ? structuredSearchRequest(request, shownSearch.current.search) : request,
+                onProgress,
+              ),
           }
         : {})}
       {...(lookupFilterValues

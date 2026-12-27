@@ -78,25 +78,18 @@ import {
   type TagsValue,
 } from "./cells/tag-utils";
 import { parseClickyData, type ParsedClicky } from "./clicky-parse";
-import { FollowDownloadContext } from "./clicky-download-status";
-import { ExportProgress } from "./clicky-export/ExportProgress";
-import { useClickyTableMenu } from "./useClickyTableMenu";
+import { useClickyDownload, useClickyTableMenu } from "./useClickyTableMenu";
 import {
   CLICKY_OVERFLOW_VIEW_FORMATS,
   CLICKY_PRIMARY_VIEW_FORMATS,
   buildFormatUrl,
-  exportFormatOptions,
-  exportScopeOptions,
   getDownloadFormats,
   getRemoteFormatMeta,
-  runClickyDownload,
   type ClickyDownloadOptions,
-  type ClickyDownloadScope,
   type ClickyOverflowViewFormat,
   type ClickyPrimaryViewFormat,
   type ClickyRemoteFormat,
 } from "./clicky-download";
-import { ClickyExportDialog } from "./clicky-export/ClickyExportDialog";
 import type { SortState } from "../hooks/use-sort";
 
 export type {
@@ -1235,15 +1228,8 @@ function ClickyExportButton({
   url: string;
   download?: ClickyDownloadOptions | undefined;
 }) {
-  const [open, setOpen] = useState(false);
-  const formats = useMemo(
-    () => exportFormatOptions({ url, download }),
-    [download, url],
-  );
-  const scopes = useMemo(() => exportScopeOptions(download), [download]);
-  const follow = useContext(FollowDownloadContext);
-  const [exportedRows, setExportedRows] = useState(0);
-  if (formats.length === 0) return null;
+  const { action, dialog } = useClickyDownload({ url, download });
+  if (!action) return dialog;
 
   return (
     <>
@@ -1251,34 +1237,12 @@ function ClickyExportButton({
         type="button"
         aria-label={download?.label ? `Export ${download.label}` : "Export"}
         className="inline-flex items-center gap-2 rounded-md border border-input bg-background px-3 py-1.5 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        onClick={() => setOpen(true)}
+        onClick={() => action.onSelect?.()}
       >
         <Icon icon={UiCloudDownload} className="text-sm" />
         <span>Export</span>
       </button>
-      <ClickyExportDialog
-        open={open}
-        onClose={() => setOpen(false)}
-        formats={formats}
-        scopes={scopes}
-        onDownload={({
-          format,
-          scope,
-        }: {
-          format: string;
-          scope: string | undefined;
-        }) =>
-          runClickyDownload({
-            url,
-            format: format as ClickyRemoteFormat,
-            scope: scope as ClickyDownloadScope | undefined,
-            ...(download ? { download } : {}),
-            follow,
-            onProgress: setExportedRows,
-          })
-        }
-        {...(follow ? { pendingContent: <ExportProgress rows={exportedRows} /> } : {})}
-      />
+      {dialog}
     </>
   );
 }

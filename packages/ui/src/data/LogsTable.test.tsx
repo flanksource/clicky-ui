@@ -174,6 +174,22 @@ describe("LogsTable", () => {
     expect(screen.getByText("namespace")).toBeInTheDocument();
   });
 
+  it("filters a field by the text it shows, and reads a label named constructor as any other", () => {
+    const onCellFilterChange = vi.fn();
+    render(
+      <LogsTable
+        logs={[{ timestamp: "2026-05-28T12:00:00Z", labels: { constructor: "api" }, customer: "outer", line: JSON.stringify({ message: "ready", customer: "inner" }) }]}
+        autoFilter={false}
+        cellFilters={{ customer: {} }}
+        onCellFilterChange={onCellFilterChange}
+      />,
+    );
+    fireEvent.click(screen.getByText("ready"));
+    fireEvent.click(screen.getByRole("button", { name: /^include customer$/i }));
+    expect(onCellFilterChange).toHaveBeenCalledWith({ key: "customer", value: "inner", mode: "include" });
+    expect(screen.queryByRole("button", { name: /include constructor=api/i })).toBeNull();
+  });
+
   it("filters rows when a tag include action is clicked in the row detail", () => {
     render(<LogsTable logs={[envelopeLine, otherEnvelopeLine]} />);
 

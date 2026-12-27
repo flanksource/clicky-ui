@@ -102,7 +102,7 @@ export function ClickyExportDialog({
           <Button
             onClick={() => void download()}
             loading={pending}
-            disabled={!format}
+            disabled={!format || formats.length === 0}
           >
             Download
           </Button>

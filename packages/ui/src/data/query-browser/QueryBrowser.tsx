@@ -108,6 +108,8 @@ export function QueryBrowser({
     filters?: DataTableFilterSelection;
     columns?: DataTableServerColumn[];
   } | null>(null);
+  /** The run the rows shown came from, which a run still pending has not replaced. */
+  const shownRun = useRef<typeof lastRun.current>(null);
   const executedFilters = useRef<DataTableFilterSelection>(NO_FILTERS);
 
   // Every run goes through here so the record a filter re-runs from is refreshed
@@ -130,6 +132,7 @@ export function QueryBrowser({
           ...(request.filters ? { filters: request.filters } : {}),
           ...(next.columns ? { columns: next.columns } : {}),
         };
+        shownRun.current = lastRun.current;
       } catch (err) {
         setError({
           message: err instanceof Error ? err.message : String(err),
@@ -392,7 +395,7 @@ export function QueryBrowser({
   }, [rerunAt, result?.pagination]);
   const [exportedRows, setExportedRows] = useState(0);
   const exportRows = async ({ format, scope }: { format: string; scope: string | undefined }) => {
-    const previous = lastRun.current;
+    const previous = shownRun.current;
     if (!previous || !onExport)
       throw new Error("QueryBrowser: an export ran before any query had");
     const page = result?.pagination;

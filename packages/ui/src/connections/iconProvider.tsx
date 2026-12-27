@@ -26,6 +26,6 @@ export function ConnectionTypeIcon({
   icon?: string | undefined;
   className?: string;
 }) {
-  const Glyph = icons[icon ?? type] ?? Database;
+  const Glyph = (icon ? icons[icon] : undefined) ?? icons[type] ?? Database;
   return <Glyph className={className} width={16} height={16} />;
 }

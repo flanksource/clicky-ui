@@ -59,11 +59,11 @@ export function LogDetails({
   ): { actions: TagActionsContextValue; token: string } | undefined => {
     const key = fieldColumnKey(path);
     if (!key) return undefined;
-    const actions = filterActions[key];
+    const actions = ownActions(filterActions, key);
     if (!actions) return undefined;
     // A field need not be a column for the server to filter on it.
     const column = columnByKey.get(key);
-    const token = column ? getFilterTokens(row, column)[0] : rawText(row, key);
+    const token = column ? getFilterTokens(row, column)[0] : shownText(details, path, key);
     return token ? { actions, token } : undefined;
   };
 
@@ -177,16 +177,22 @@ export function LogDetails({
   );
 }
 
-function rawText(row: LogsTableRow, key: string): string | undefined {
-  const value = asRecord(row.raw)?.[key];
+/** The text a field shows, which a JSON message may have set over the stored one. */
+function shownText(details: Record<string, unknown>, path: string, key: string): string | undefined {
+  const fields = path.startsWith("details.attributes.") ? asRecord(details.attributes) : details;
+  const value = fields?.[key];
   return typeof value === "string" ? value : undefined;
 }
+
+/** Log fields name anything, "constructor" included. */
+const ownActions = (filterActions: Record<string, TagActionsContextValue>, key: string) =>
+  Object.hasOwn(filterActions, key) ? filterActions[key] : undefined;
 
 /** Filters a `key=value` tag through the filter named by its key. */
 function tagActionsByKey(filterActions: Record<string, TagActionsContextValue>): TagActionsContextValue {
   const find = (token: string) => {
     const { key, value } = splitTagToken(token);
-    return { actions: filterActions[key], value };
+    return { actions: ownActions(filterActions, key), value };
   };
   return {
     canFilter: (token) => find(token).actions !== undefined,

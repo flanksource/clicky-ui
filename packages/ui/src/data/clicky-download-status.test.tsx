@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { exportScopeOptions } from "./clicky-download";
+import { downloadFollowed, exportScopeOptions } from "./clicky-download";
 import { FollowDownloadContext, type FollowDownload } from "./clicky-download-status";
 import { useClickyTableMenu } from "./useClickyTableMenu";
 
@@ -44,9 +44,20 @@ describe("followed downloads", () => {
     download();
 
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("5,000 rows so far"));
-    expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("stops after 9,000 rows");
     const id = new URL(frame(), "http://localhost").searchParams.get("id");
+    expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("stops after 9,000 rows");
     expect(fetcher).toHaveBeenCalledWith(`/status/${id}`);
+    expect(frame()).toBe("");
+  });
+
+  it("gives downloads at the same time a frame each", async () => {
+    let state = "running";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ state, rows: 1 }))));
+    const downloads = ["/a", "/b"].map((url) => downloadFollowed({ url, statusUrl: `${url}/status` }));
+    expect([...document.querySelectorAll("iframe")].map((each) => each.getAttribute("src"))).toEqual(["/a", "/b"]);
+    state = "done";
+    await Promise.all(downloads);
+    expect(document.querySelector("iframe")).toBeNull();
   });
 
   it("settles as it starts a download the server does not follow", async () => {

@@ -319,6 +319,7 @@ function TimeRangeRow({ timeRange }: { timeRange: FilterBarRangeProps }) {
           from={timeRange.from ?? ""}
           to={timeRange.to ?? ""}
           onApply={timeRange.onApply}
+          {...(timeRange.disabled !== undefined ? { disabled: timeRange.disabled } : {})}
           {...(timeRange.presets ? { presets: timeRange.presets } : {})}
           {...(timeRange.timeEnabled !== undefined
             ? { timeEnabled: timeRange.timeEnabled }

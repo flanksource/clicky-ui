@@ -132,7 +132,7 @@ export function OtelTraceBrowser({ baseUrl, sources, defaults = NONE, pinned = N
     onSelectSpan={id => navigate(hrefFor(state.values, { trace, span: id }), { replace: true })}
   />;
 
-  return <OtelTraceSearch
+  return <OtelTraceSearch key={baseUrl}
     value={values} lookup={lookup} sources={sources} allowRecords={allowRecords} pinned={pinned}
     exportUrl={(format, search) => `${baseUrl}?${searchParams(search)}&__export=${format}`}
     {...(search.data ? { result: search.data } : {})} loading={search.isFetching} continuation={search.continuation} scroll={search.scroll} {...(search.error ? { error: search.error.message } : {})}

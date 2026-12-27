@@ -227,8 +227,24 @@ export async function runClickyDownload({
     download?.recorded,
   );
   const followed = follow?.(target, randomUUID());
-  triggerDownload(followed?.url ?? target);
-  if (followed) await followDownload(followed.statusUrl, onProgress);
+  if (followed) await downloadFollowed(followed, onProgress);
+  else triggerDownload(target);
+}
+
+/**
+ * Downloads url and settles once its file is written, as statusUrl answers. Each has a frame of its own:
+ * a second download would otherwise replace one the server has not begun to answer.
+ */
+export async function downloadFollowed(
+  { url, statusUrl }: { url: string; statusUrl: string },
+  onProgress?: (rows: number) => void,
+): Promise<void> {
+  const frame = triggerDownload(url, `${CLICKY_DOWNLOAD_FRAME_ID}-${randomUUID()}`);
+  try {
+    await followDownload(statusUrl, onProgress);
+  } finally {
+    frame.remove();
+  }
 }
 
 export function getRemoteFormatMeta(format: ClickyRemoteFormat): {
@@ -438,16 +454,12 @@ function downloadExtension(format: ClickyRemoteFormat) {
 const CLICKY_DOWNLOAD_FRAME_ID = "clicky-download-frame";
 
 /** Starts a native browser download of url, in a frame so that a refusal does not leave the page. */
-export function triggerDownload(url: string) {
-  if (typeof document === "undefined") return;
-
-  let frame = document.getElementById(
-    CLICKY_DOWNLOAD_FRAME_ID,
-  ) as HTMLIFrameElement | null;
+function triggerDownload(url: string, id = CLICKY_DOWNLOAD_FRAME_ID): HTMLIFrameElement {
+  let frame = document.getElementById(id) as HTMLIFrameElement | null;
   if (!frame) {
     frame = document.createElement("iframe");
-    frame.id = CLICKY_DOWNLOAD_FRAME_ID;
-    frame.name = CLICKY_DOWNLOAD_FRAME_ID;
+    frame.id = id;
+    frame.name = id;
     frame.title = "Clicky download target";
     frame.setAttribute("aria-hidden", "true");
     frame.tabIndex = -1;
@@ -456,6 +468,7 @@ export function triggerDownload(url: string) {
   }
 
   frame.src = url;
+  return frame;
 }
 
 function isAbsoluteUrl(url: string) {

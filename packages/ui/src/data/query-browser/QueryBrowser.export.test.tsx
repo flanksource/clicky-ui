@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryBrowser } from "./QueryBrowser";
 import type { QueryBrowserExport, QueryBrowserResult } from "./QueryBrowser.types";
@@ -44,6 +44,31 @@ describe("QueryBrowser export", () => {
         pagination: { limit: 50, offset: 100 },
       }, expect.any(Function)),
     );
+  });
+
+  it("exports the run whose rows are shown while another is pending, and reports it once those are gone", async () => {
+    let answer!: (result: QueryBrowserResult) => void;
+    let fail!: (reason: Error) => void;
+    const execute = vi.fn()
+      .mockResolvedValueOnce({ rows: [{ id: 1 }], columns: [{ name: "id" }] })
+      .mockReturnValueOnce(new Promise<QueryBrowserResult>((resolve) => { answer = resolve; }));
+    const onExport = vi.fn(() => new Promise<void>((_, reject) => { fail = reject; }));
+    const browser = (options: Record<string, unknown>) => (
+      <QueryBrowser id="db-pending" initialQuery="SELECT id FROM t" language="sql" execute={execute} onExport={onExport} initialOptions={options} />
+    );
+    render(browser({ database: "a" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await openExport();
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    // The run still pending has no columns yet; the one shown does.
+    expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ columns: [{ name: "id" }] }), expect.any(Function));
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue in background" }));
+    await act(async () => answer({ rows: [] }));
+    await act(async () => fail(new Error("disk full")));
+    expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
   });
 
   it("offers no ranges for a result without pages, and keeps the dialog open on a failure", async () => {
