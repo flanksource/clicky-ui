@@ -1,9 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ParameterGrid } from "./FilterFormFields";
 
 describe("ParameterGrid bounded filters", () => {
   it("renders number and duration filters as editable bounded controls", () => {
+    const changeElapsed = vi.fn();
     render(
       <ParameterGrid
         autoSubmit
@@ -25,7 +26,7 @@ describe("ParameterGrid bounded filters", () => {
             label: "Elapsed",
             unit: "ms",
             value: { max: "2", maxOperator: "<=", maxUnit: "m" },
-            onChange: vi.fn(),
+            onChange: changeElapsed,
           },
         ]}
       />,
@@ -33,7 +34,10 @@ describe("ParameterGrid bounded filters", () => {
 
     expect(screen.getByLabelText("Amount minimum")).toHaveValue(100);
     expect(screen.getAllByText("USD")).toHaveLength(2);
-    expect(screen.getByLabelText("Elapsed maximum")).toHaveValue(2);
-    expect(screen.getByLabelText("Elapsed maximum unit")).toHaveValue("m");
+    const maximum = screen.getByLabelText("Elapsed maximum");
+    expect(maximum).toHaveValue("2m");
+    fireEvent.change(maximum, { target: { value: "30s" } });
+    fireEvent.blur(maximum);
+    expect(changeElapsed).toHaveBeenCalledWith({ max: "30", maxOperator: "<=", maxUnit: "s" });
   });
 });
