@@ -52,9 +52,9 @@ async function openSourceOptions(name: string): Promise<string[]> {
 }
 
 describe("connectionSecretSources", () => {
-  it("defaults to every source for secrets and every source but serviceaccount for urls when the schema carries no hints", () => {
+  it("defaults to every source for secrets and every source but serviceaccount and oidc for urls when the schema carries no hints", () => {
     expect(connectionSecretSources(credentialSchema())).toEqual({
-      secretSources: ["secret", "configmap", "helm", "serviceaccount", "onepassword", "value"],
+      secretSources: ["secret", "configmap", "helm", "serviceaccount", "oidc", "onepassword", "value"],
       urlSources: ["secret", "configmap", "helm", "onepassword", "value"],
     });
   });
@@ -77,7 +77,7 @@ describe("connectionSecretSources", () => {
     expect(
       connectionSecretSources(credentialSchema({ "x-clicky-url-sources": ["secret", "value"] })),
     ).toEqual({
-      secretSources: ["secret", "configmap", "helm", "serviceaccount", "onepassword", "value"],
+      secretSources: ["secret", "configmap", "helm", "serviceaccount", "oidc", "onepassword", "value"],
       urlSources: ["secret", "value"],
     });
   });
@@ -308,6 +308,7 @@ describe("connectionSchemaFormExtensions", () => {
       "ConfigMap",
       "Helm",
       "Service Account",
+      "OIDC",
       "1Password",
       "Value",
     ]);

@@ -15,6 +15,7 @@ import {
   SecretKeySelector,
   type SecretKeyValue,
 } from "./SecretKeySelector";
+import { NEW_OIDC_REFERENCE } from "./OidcReference.model";
 import type { FieldControl } from "./json-schema-form-types";
 import type { SecretFormExtensionOptions } from "./secret-form-extension";
 
@@ -34,6 +35,8 @@ function defaultSecretValue(source: unknown): SecretKeyValue | undefined {
       return { kind: "onepassword", ref: "" };
     case "serviceaccount":
       return { kind: "serviceaccount", name: "" };
+    case "oidc":
+      return { kind: "oidc", ref: NEW_OIDC_REFERENCE };
     case "secret":
     case "configmap":
     case "helm":

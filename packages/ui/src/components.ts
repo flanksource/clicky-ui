@@ -271,6 +271,7 @@ export {
   serializeSecretRef,
   parseSecretRef,
 } from "./components/SecretKeySelector.model";
+export { type OidcSource } from "./components/OidcReference.model";
 export {
   OnePasswordSelector,
   type OnePasswordSelectorProps,

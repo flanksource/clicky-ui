@@ -25,6 +25,20 @@ describe("env-model", () => {
     expect(secretValueFromEnvVar({ name: "EMPTY" })).toBeUndefined();
   });
 
+  it("keeps an oidc reference as it is, readable or not", () => {
+    for (const valueFrom of [
+      "oidc://gcp?target=gcp",
+      "oidc://substrate?target=gcp",
+    ]) {
+      const value = secretValueFromEnvVar({ valueFrom });
+      expect(value).toEqual({ kind: "oidc", ref: valueFrom });
+      expect(envVarFromSecretValue("TOKEN", value)).toEqual({
+        name: "TOKEN",
+        valueFrom,
+      });
+    }
+  });
+
   it("round-trips selector values back into env vars", () => {
     expect(
       envVarFromSecretValue("TOKEN", {

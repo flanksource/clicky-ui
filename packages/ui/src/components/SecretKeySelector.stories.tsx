@@ -71,6 +71,7 @@ const ALL_SOURCES: SecretValueSource[] = [
   "configmap",
   "helm",
   "serviceaccount",
+  "oidc",
   "onepassword",
   "value",
 ];
@@ -115,7 +116,7 @@ function Playground({
         allowLiteral={allowLiteral}
         sources={sources}
       />
-      <div className="rounded-md border border-border bg-muted/30 px-3 py-2 font-mono text-xs">
+      <div className="break-all rounded-md border border-border bg-muted/30 px-3 py-2 font-mono text-xs">
         value={JSON.stringify(value)}
       </div>
     </div>
@@ -207,6 +208,63 @@ export const OnePassword: Story = {
     <Playground
       sources={ALL_SOURCES}
       initial={{ kind: "onepassword", ref: "op://prod/postgres/password" }}
+    />
+  ),
+};
+
+export const OidcTokenExchange: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The **OIDC** source exchanges the identity a workload already has for an access token. It emits an `oidc://<identity>?target=…` reference; the client secret is chosen as a Secret name and key, never typed as a literal.",
+      },
+    },
+  },
+  render: () => (
+    <Playground
+      className="w-[48rem] max-w-full"
+      sources={ALL_SOURCES}
+      initial={{
+        kind: "oidc",
+        ref: "oidc://serviceaccount?client_id=orders&client_secret=secret%3A%2F%2Fdb%2Fpassword&identity_audience=https%3A%2F%2Fsts.acme.dev&issuer=https%3A%2F%2Fsts.acme.dev&name=deployer&scope=read+write&target=exchange",
+      }}
+    />
+  ),
+};
+
+export const OidcIncomplete: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Missing and mutually exclusive fields are flagged as the backend would reject them.",
+      },
+    },
+  },
+  render: () => (
+    <Playground
+      className="w-[48rem] max-w-full"
+      sources={ALL_SOURCES}
+      initial={{ kind: "oidc", ref: "oidc://azure?target=gcp" }}
+    />
+  ),
+};
+
+export const OidcUnreadable: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "A reference that cannot be read is kept as text, with the reason, until it is corrected.",
+      },
+    },
+  },
+  render: () => (
+    <Playground
+      className="w-[48rem] max-w-full"
+      sources={ALL_SOURCES}
+      initial={{ kind: "oidc", ref: "oidc://substrate?target=gcp" }}
     />
   ),
 };

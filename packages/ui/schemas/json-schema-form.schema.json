@@ -294,7 +294,7 @@
     },
     "x-clicky-default-source": {
       "description": "Opt-in, with `x-clicky-component`. The source a new, empty secret reference starts on.",
-      "enum": ["value", "secret", "configmap", "helm", "onepassword", "serviceaccount"]
+      "enum": ["value", "secret", "configmap", "helm", "onepassword", "serviceaccount", "oidc"]
     }
   },
   "$defs": {

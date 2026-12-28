@@ -207,6 +207,49 @@ describe("buildAISpecRuntimePayload", () => {
     });
   });
 
+  it("emits an oidc reference as the structured valueFrom, and keeps one that is already structured", () => {
+    const oidc = {
+      identity: { audience: "https://sts.acme.dev", gcp: {} },
+      exchange: { issuer: "https://sts.acme.dev", scopes: ["read", "write"] },
+    };
+    const emitted = {
+      spec: { setup: { envVars: [{ name: "TOKEN", valueFrom: { oidc } }] } },
+    };
+    expect(
+      buildAISpecRuntimePayload({
+        setup: {
+          envVars: [
+            {
+              name: "TOKEN",
+              valueFrom:
+                "oidc://gcp?identity_audience=https%3A%2F%2Fsts.acme.dev&issuer=https%3A%2F%2Fsts.acme.dev&scope=read+write&target=exchange",
+            },
+          ],
+        },
+      }),
+    ).toEqual(emitted);
+    expect(
+      buildAISpecRuntimePayload({
+        setup: { envVars: [{ name: "TOKEN", valueFrom: { oidc } }] },
+      }),
+    ).toEqual(emitted);
+  });
+
+  it("drops an incomplete oidc reference, as it does an incomplete secret one", () => {
+    expect(
+      buildAISpecRuntimePayload({
+        setup: {
+          envVars: [
+            {
+              name: "TOKEN",
+              valueFrom: "oidc://serviceaccount?target=exchange",
+            },
+          ],
+        },
+      }),
+    ).toEqual({});
+  });
+
   it("only emits keep for new worktrees", () => {
     expect(
       buildAISpecRuntimePayload({
