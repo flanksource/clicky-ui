@@ -195,7 +195,7 @@ function comboboxMenuStyle(
     maxWidth: menuPos.maxWidth,
     maxHeight: menuPos.maxHeight,
     zIndex: mobile ? undefined : floatingZ,
-    pointerEvents: mobile ? "auto" : undefined,
+    pointerEvents: "auto",
   };
 }
 
