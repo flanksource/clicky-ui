@@ -3,7 +3,7 @@ import { size, type UseInteractionsReturn } from "@floating-ui/react";
 
 // Shared popover shell class so the root menu and every flyout submenu match.
 export const MENU_POPOVER_CLASS =
-  "min-w-[8rem] overflow-y-auto rounded-md border border-border bg-popover py-1 shadow-md";
+  "pointer-events-auto min-w-[8rem] overflow-y-auto rounded-md border border-border bg-popover py-1 shadow-md";
 
 export const menuViewportSize = size({
   padding: 8,
