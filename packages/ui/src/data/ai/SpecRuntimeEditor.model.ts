@@ -1,5 +1,9 @@
 import type { ChatBudgetConfig } from "../chat/types";
 import {
+  oidcSourceFromReference,
+  type OidcSource,
+} from "../../components/OidcReference.model";
+import {
   normalizeToolPolicyRules,
   type PermissionPolicy,
 } from "../chat/tool-policy";
@@ -215,6 +219,7 @@ export type AISpecRuntimeEnvVarSource = {
   serviceAccount?: string;
   helmRef?: { name?: string; key?: string };
   onePassword?: string;
+  oidc?: OidcSource;
 };
 
 export type AISpecRuntimeEnvVar = {
@@ -653,6 +658,10 @@ function compactEnvVarSource(
   if (kind === "serviceaccount") return { serviceAccount: name };
   if (kind === "helm" && key) return { helmRef: { name, key } };
   if (kind === "op" && rest) return { onePassword: source };
+  if (kind === "oidc") {
+    const oidc = oidcSourceFromReference(source);
+    return oidc ? { oidc } : undefined;
+  }
   return undefined;
 }
 
@@ -677,6 +686,7 @@ function compactStructuredEnvVarSource(
   if (helmName && helmKey) source.helmRef = { name: helmName, key: helmKey };
   const onePassword = cleanString(value.onePassword);
   if (onePassword) source.onePassword = onePassword;
+  if (value.oidc) source.oidc = value.oidc;
   return hasKeys(source) ? source : undefined;
 }
 

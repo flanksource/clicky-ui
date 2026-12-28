@@ -40,11 +40,13 @@ const ALL_SECRET_SOURCES: readonly SecretValueSource[] = [
   "configmap",
   "helm",
   "serviceaccount",
+  "oidc",
   "onepassword",
   "value",
 ];
+// A URL is not a token, so the sources that give one are not offered for it.
 const DEFAULT_URL_SOURCES = ALL_SECRET_SOURCES.filter(
-  (source) => source !== "serviceaccount",
+  (source) => source !== "serviceaccount" && source !== "oidc",
 );
 
 /** Fetches `url` and returns its JSON body, rejecting on a non-2xx answer. */
@@ -113,7 +115,7 @@ function sourcesHint(
  * The value sources a connection form offers, read from the schema's root
  * `x-clicky-secret-sources` / `x-clicky-url-sources` hints (the per-app policy
  * commons-db serves). A hint the schema omits falls back to every source, and
- * for URLs to every source but `serviceaccount`.
+ * for URLs to every source but `serviceaccount` and `oidc`.
  */
 export function connectionSecretSources(
   schema: JsonSchemaObject,

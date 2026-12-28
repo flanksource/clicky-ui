@@ -10,20 +10,29 @@ import {
 } from "@flanksource/icons/mi";
 import { type StaticIconComponent } from "../data/Icon";
 import { cn } from "../lib/utils";
-import { UiEdit } from "../icons";
+import { UiEdit, UiKey } from "../icons";
 import { Combobox, type ComboboxOption } from "./Combobox";
 import { IconMenuPicker, type IconMenuOption } from "./icon-menu-picker";
-import { JSONPathField } from "./JSONPathField";
 import { OnePasswordSelector } from "./OnePasswordSelector";
 import type { OnePasswordLoaders } from "./OnePasswordSelector.model";
+import { NEW_OIDC_REFERENCE } from "./OidcReference.model";
+import {
+  OidcReferenceFields,
+  type OidcReferenceFieldsProps,
+} from "./OidcReferenceFields";
+import {
+  SecretReferenceFields,
+  SHRINKABLE_FIELD,
+} from "./SecretReferenceFields";
 
 // SecretKeySelector picks how a credential is sourced and lowers the choice into
 // a single reference string the consumer persists. It supports Kubernetes
 // Secrets and ConfigMaps (name + key), Helm release values (name + jsonpath
-// key), a service-account token (name only), a 1Password reference
-// (op://vault/item/field), and a static inline "Value". It is presentational:
-// it fetches nothing — the consumer supplies async `loadResources` /
-// `loadKeyPreview` (for keyed kinds) and optional `loadServiceAccounts` getters.
+// key), a service-account token (name only), an OIDC token exchange
+// (oidc://identity?target=…), a 1Password reference (op://vault/item/field), and
+// a static inline "Value". It is presentational: it fetches nothing — the
+// consumer supplies async `loadResources` / `loadKeyPreview` (for keyed kinds)
+// and optional `loadServiceAccounts` getters.
 
 /** Kinds that reference a named resource plus one of its keys. */
 export type SecretKind = "secret" | "configmap" | "helm";
@@ -32,6 +41,7 @@ export type SecretKind = "secret" | "configmap" | "helm";
 export type SecretValueSource =
   | SecretKind
   | "serviceaccount"
+  | "oidc"
   | "onepassword"
   | "value";
 
@@ -40,12 +50,13 @@ export type KeyPreview = { key: string; value: string };
 
 /**
  * The selector's value: a {kind,name,key} reference into a Secret / ConfigMap /
- * Helm release, a service-account token by name, a 1Password op:// reference, or
- * a static inline literal.
+ * Helm release, a service-account token by name, an oidc:// token exchange, a
+ * 1Password op:// reference, or a static inline literal.
  */
 export type SecretKeyValue =
   | { kind: SecretKind; name: string; key: string }
   | { kind: "serviceaccount"; name: string }
+  | { kind: "oidc"; ref: string }
   | { kind: "onepassword"; ref: string }
   | { kind: "value"; value: string };
 
@@ -66,8 +77,9 @@ export type SecretKeySelectorProps = {
    */
   loadHelmValues?: (name: string) => Promise<unknown>;
   /**
-   * Loads the service-account names (no keys) for the "serviceaccount" source.
-   * When omitted, that source's name field accepts freeform entry only.
+   * Loads the service-account names (no keys) for the "serviceaccount" source
+   * and for the service account identity of "oidc". When omitted, those name
+   * fields accept freeform entry only.
    */
   loadServiceAccounts?: () => Promise<SecretResource[]>;
   /** Optional metadata for cascading vault, item, and field pickers; otherwise accepts an op:// reference. */
@@ -75,7 +87,8 @@ export type SecretKeySelectorProps = {
   /**
    * The sources offered in the picker, in order. Defaults to
    * `["secret", "configmap", "value"]` (or drops "value" when `allowLiteral` is
-   * false). Pass an explicit list to offer helm / serviceaccount / onepassword.
+   * false). Pass an explicit list to offer helm / serviceaccount / oidc /
+   * onepassword.
    */
   sources?: SecretValueSource[];
   /**
@@ -96,10 +109,7 @@ export type SecretKeySelectorProps = {
 
 const DEFAULT_SOURCES: SecretValueSource[] = ["secret", "configmap", "value"];
 
-const SHRINKABLE_FIELD = "max-w-full min-w-0 shrink";
 const SOURCE_FIELD = `${SHRINKABLE_FIELD} basis-40 grow-0`;
-const RESOURCE_FIELD = `${SHRINKABLE_FIELD} w-full basis-auto grow-0 @min-[22rem]/secret:basis-40`;
-const KEY_FIELD = `${SHRINKABLE_FIELD} w-full basis-auto grow @min-[22rem]/secret:basis-72`;
 const VALUE_FIELD = `${SHRINKABLE_FIELD} basis-64 grow`;
 
 export function SecretKeySelector({
@@ -141,6 +151,8 @@ export function SecretKeySelector({
   const selectedKey = value && isRefKind(value) ? value.key : "";
   const literalValue = value && value.kind === "value" ? value.value : "";
   const opRef = value && value.kind === "onepassword" ? value.ref : "";
+  const oidcRef =
+    value && value.kind === "oidc" ? value.ref : NEW_OIDC_REFERENCE;
 
   const options = useSecretOptions({
     source,
@@ -164,6 +176,11 @@ export function SecretKeySelector({
         return onChange({ kind: "onepassword", ref: "" });
       case "serviceaccount":
         return onChange({ kind: "serviceaccount", name: "" });
+      case "oidc":
+        // Picking it again would throw away a whole configured reference.
+        return value?.kind === "oidc"
+          ? undefined
+          : onChange({ kind: "oidc", ref: NEW_OIDC_REFERENCE });
       default:
         return onChange({ kind: next, name: "", key: "" });
     }
@@ -181,6 +198,7 @@ export function SecretKeySelector({
       : undefined;
   const setLiteral = (v: string) => onChange({ kind: "value", value: v });
   const setOpRef = (ref: string) => onChange({ kind: "onepassword", ref });
+  const setOidcRef = (ref: string) => onChange({ kind: "oidc", ref });
 
   const sourceOptions = useMemo<ComboboxOption[]>(
     () =>
@@ -207,7 +225,11 @@ export function SecretKeySelector({
       className={cn("@container/secret w-full min-w-0", className)}
     >
       <div
-        className="flex w-full max-w-full min-w-0 flex-nowrap items-center gap-2"
+        className={cn(
+          "flex w-full max-w-full min-w-0 flex-nowrap gap-2",
+          // The oidc source is a form of its own, so the picker stays at its top.
+          source === "oidc" ? "items-start" : "items-center",
+        )}
         data-slot="secret-fields"
       >
         <div
@@ -245,6 +267,14 @@ export function SecretKeySelector({
           literalLabel={literalLabel}
           opRef={opRef}
           onePassword={onePassword}
+          oidc={{
+            value: oidcRef,
+            onChange: setOidcRef,
+            strict,
+            ...(loadResources ? { loadResources } : {}),
+            ...(loadKeyPreview ? { loadKeyPreview } : {}),
+            ...(loadServiceAccounts ? { loadServiceAccounts } : {}),
+          }}
           options={options}
           setLiteral={setLiteral}
           setOpRef={setOpRef}
@@ -266,6 +296,7 @@ function SecretSourceFields({
   literalLabel,
   opRef,
   onePassword,
+  oidc,
   options,
   setLiteral,
   setOpRef,
@@ -281,22 +312,14 @@ function SecretSourceFields({
   literalLabel: string;
   opRef: string;
   onePassword: SecretKeySelectorProps["onePassword"];
+  oidc: OidcReferenceFieldsProps;
   options: ReturnType<typeof useSecretOptions>;
   setLiteral: (value: string) => void;
   setOpRef: (value: string) => void;
   setName: (value: string) => void;
   setKey: (value: string) => void;
 }) {
-  const {
-    nameOptions,
-    keyOptions,
-    resourcesLoading,
-    previewLoading,
-    nameInvalid,
-    keyInvalid,
-    helmValues,
-    helmValuesError,
-  } = options;
+  const { nameOptions, resourcesLoading, nameInvalid } = options;
   switch (source) {
     case "value":
       return (
@@ -340,52 +363,22 @@ function SecretSourceFields({
           />
         </div>
       );
+    case "oidc":
+      return (
+        <div className={VALUE_FIELD} data-slot="secret-oidc-fields">
+          <OidcReferenceFields {...oidc} />
+        </div>
+      );
     default:
       return (
-        <div
-          className={cn(
-            "flex flex-col items-center gap-2 @min-[22rem]/secret:flex-row",
-            SHRINKABLE_FIELD,
-            "grow",
-          )}
-          data-slot="secret-reference-fields"
-        >
-          <div className={RESOURCE_FIELD} data-slot="secret-resource-field">
-            <Combobox
-              options={nameOptions}
-              value={selectedName}
-              onChange={setName}
-              allowCustomValue
-              loading={resourcesLoading}
-              invalid={nameInvalid}
-              placeholder={`Select ${refKind}…`}
-            />
-          </div>
-          <div className={KEY_FIELD} data-slot="secret-key-field">
-            {refKind === "helm" ? (
-              <JSONPathField
-                aria-label="Helm value JSONPath"
-                value={selectedKey}
-                onChange={setKey}
-                disabled={!selectedName}
-                invalid={keyInvalid || !!helmValuesError}
-                title={helmValuesError}
-                placeholder={selectedName ? keyPlaceholder(refKind) : "—"}
-                {...(helmValues === undefined ? {} : { json: helmValues })}
-              />
-            ) : (
-              <Combobox
-                options={keyOptions}
-                value={selectedKey}
-                onChange={setKey}
-                allowCustomValue
-                loading={previewLoading}
-                invalid={keyInvalid}
-                placeholder={selectedName ? keyPlaceholder(refKind) : "—"}
-              />
-            )}
-          </div>
-        </div>
+        <SecretReferenceFields
+          refKind={refKind}
+          selectedName={selectedName}
+          selectedKey={selectedKey}
+          options={options}
+          setName={setName}
+          setKey={setKey}
+        />
       );
   }
 }
@@ -428,12 +421,6 @@ function isRefKind(
   return v.kind === "secret" || v.kind === "configmap" || v.kind === "helm";
 }
 
-// keyPlaceholder hints the key field: helm keys are jsonpath expressions into
-// the merged release values, the others are literal data keys.
-function keyPlaceholder(kind: SecretKind): string {
-  return kind === "helm" ? "jsonpath…" : "Key…";
-}
-
 // Each source's leading glyph. The flanksource FCs carry static metadata that
 // doesn't unify with ComponentType, so type the slot as a plain render function.
 const SOURCE_ICON: Record<SecretValueSource, StaticIconComponent> = {
@@ -441,6 +428,7 @@ const SOURCE_ICON: Record<SecretValueSource, StaticIconComponent> = {
   configmap: K8SConfigmap,
   helm: Helm,
   serviceaccount: K8SServiceaccount,
+  oidc: UiKey,
   onepassword: Vault,
   value: UiEdit,
 };
@@ -450,6 +438,7 @@ const SOURCE_LABEL: Record<SecretValueSource, string> = {
   configmap: "ConfigMap",
   helm: "Helm",
   serviceaccount: "Service Account",
+  oidc: "OIDC",
   onepassword: "1Password",
   value: "Value",
 };

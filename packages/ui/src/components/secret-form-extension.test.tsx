@@ -44,6 +44,7 @@ function Form() {
       "configmap",
       "helm",
       "serviceaccount",
+      "oidc",
       "onepassword",
       "value",
     ],
@@ -79,11 +80,28 @@ describe("createSecretFormExtensions", () => {
     expect(screen.queryByRole("combobox", { name: "Secret value source" })).not.toBeInTheDocument();
   });
 
+  it("starts an empty field on the oidc source when the schema says so", () => {
+    const extensions = createSecretFormExtensions({ loaders });
+    const oidcDefault: JsonSchemaObject = {
+      type: "object",
+      properties: {
+        password: {
+          type: "string",
+          "x-clicky-component": "k8s-secret-selector",
+          "x-clicky-default-source": "oidc",
+        },
+      },
+    };
+    render(<JsonSchemaForm schema={oidcDefault} value={{}} onChange={() => {}} post={extensions.post} />);
+    expect(screen.getByRole("combobox", { name: "Identity" })).toHaveValue("Service account");
+  });
+
   it.each([
     ["Value", "textbox", "password", undefined],
     ["ConfigMap", "placeholder", "Select configmap…", "configmap-resource"],
     ["Helm", "placeholder", "Select helm…", "helm-resource"],
     ["Service Account", "placeholder", "Service account…", "reader"],
+    ["OIDC", "combobox", "Service account", "reader"],
     ["1Password", "combobox", "1Password vault", "Production"],
   ])("retains an incomplete %s choice after the form commits an empty string", async (source, controlKind, control, loadedOption) => {
     render(<Form />);
