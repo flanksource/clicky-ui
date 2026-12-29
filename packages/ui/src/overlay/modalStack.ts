@@ -154,6 +154,12 @@ export function useTourLayer(active: boolean): void {
   }, [active]);
 }
 
+/** Whether any modal is on screen. */
+export function useModalOpen(): boolean {
+  useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return stack.length > 0;
+}
+
 /**
  * z-index a floating layer (dropdown / combobox / tooltip / popover) should use
  * so it renders above any open modal — and below the next nested modal — or at

@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../lib/utils";
+import { LoadingDots } from "../components/loading";
 import { Icon } from "../data/Icon";
 import { UiClose } from "../icons";
+import { useModalOpen } from "./modalStack";
+import { settleSubmission, submissionError, type ModalSubmissionResult } from "./submission";
 import {
   ToastContext,
+  type ToastContextValue,
   type ToastEntry,
   type ToastOptions,
   type ToastTone,
+  type TrackOptions,
 } from "./toast-context";
 import { zIndex } from "./zIndex";
 
 const DEFAULT_DURATION_MS = 2200;
+// Long enough to read the message, decide and reach the button.
+const ACTION_DURATION_MS = 8000;
 
 const DOT_TONE: Record<ToastTone, string> = {
   success: "bg-emerald-500",
@@ -27,6 +34,9 @@ export type ToastProviderProps = {
   durationMs?: number;
 };
 
+const normalize = (options: ToastOptions | string): ToastOptions =>
+  typeof options === "string" ? { message: options } : options;
+
 /**
  * Provides the imperative toast API and renders the bottom-center stack into a
  * portal (the Gavel `PRDetail` confirmation toast — a tone dot plus a transient
@@ -37,31 +47,61 @@ export function ToastProvider({ children, durationMs = DEFAULT_DURATION_MS }: To
   const [toasts, setToasts] = useState<ToastEntry[]>([]);
   const idRef = useRef(0);
   const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+  const modalOpen = useModalOpen();
 
-  const dismiss = useCallback((id: number) => {
-    setToasts((cur) => cur.filter((t) => t.id !== id));
-    const handle = timers.current.get(id);
-    if (handle !== undefined) {
-      clearTimeout(handle);
-      timers.current.delete(id);
-    }
+  const stopTimer = useCallback((id: number) => {
+    clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
   }, []);
+
+  const dismiss = useCallback(
+    (id: number) => {
+      setToasts((cur) => cur.filter((t) => t.id !== id));
+      stopTimer(id);
+    },
+    [stopTimer],
+  );
+
+  const startTimer = useCallback(
+    (id: number, options: ToastOptions) => {
+      stopTimer(id);
+      const fallback = options.pending ? 0 : options.action ? Math.max(ACTION_DURATION_MS, durationMs) : durationMs;
+      const ttl = options.durationMs ?? fallback;
+      if (ttl > 0) timers.current.set(id, setTimeout(() => dismiss(id), ttl));
+    },
+    [dismiss, durationMs, stopTimer],
+  );
 
   const toast = useCallback(
     (options: ToastOptions | string) => {
-      const normalized: ToastOptions = typeof options === "string" ? { message: options } : options;
+      const normalized = normalize(options);
       const id = (idRef.current += 1);
       setToasts((cur) => [...cur, { tone: "neutral", ...normalized, id }]);
-      const ttl = normalized.durationMs ?? durationMs;
-      if (ttl > 0) {
-        timers.current.set(
-          id,
-          setTimeout(() => dismiss(id), ttl),
-        );
-      }
+      startTimer(id, normalized);
       return id;
     },
-    [dismiss, durationMs],
+    [startTimer],
+  );
+
+  const update = useCallback(
+    (id: number, options: ToastOptions | string) => {
+      const normalized = normalize(options);
+      setToasts((cur) => cur.map((t) => (t.id === id ? { tone: "neutral", ...normalized, id } : t)));
+      startTimer(id, normalized);
+    },
+    [startTimer],
+  );
+
+  const track = useCallback(
+    async <T,>({ pending, request, success, onFailure }: TrackOptions<T>): Promise<ModalSubmissionResult<T>> => {
+      const id = toast({ message: pending, pending: true });
+      const result = await settleSubmission(request, (message) => update(id, { message, pending: true }));
+      if (result.status === "success") update(id, success(result.value));
+      else if (onFailure?.(result)) dismiss(id);
+      else update(id, { message: submissionError(result), tone: "danger", durationMs: 0 });
+      return result;
+    },
+    [dismiss, toast, update],
   );
 
   useEffect(() => {
@@ -72,7 +112,10 @@ export function ToastProvider({ children, durationMs = DEFAULT_DURATION_MS }: To
     };
   }, []);
 
-  const value = useMemo(() => ({ toast, dismiss }), [toast, dismiss]);
+  const value = useMemo<ToastContextValue>(
+    () => ({ toast, update, dismiss, track }),
+    [toast, update, dismiss, track],
+  );
 
   return (
     <ToastContext.Provider value={value}>
@@ -80,7 +123,11 @@ export function ToastProvider({ children, durationMs = DEFAULT_DURATION_MS }: To
       {typeof document !== "undefined" &&
         createPortal(
           <div
-            className="pointer-events-none fixed inset-x-0 bottom-6 flex flex-col items-center gap-density-2"
+            className={cn(
+              "pointer-events-none fixed inset-x-0 bottom-6 flex flex-col items-center gap-density-2 px-density-4",
+              // A phone's dialog fills the screen and keeps its buttons at the bottom.
+              modalOpen && "max-sm:top-16 max-sm:bottom-auto",
+            )}
             style={{ zIndex: zIndex.toast }}
           >
             {toasts.map((entry) => (
@@ -94,24 +141,46 @@ export function ToastProvider({ children, durationMs = DEFAULT_DURATION_MS }: To
 }
 
 function ToastView({ entry, onDismiss }: { entry: ToastEntry; onDismiss: () => void }) {
+  const { message, tone = "neutral", action, pending } = entry;
+  const role = tone === "danger" ? "alert" : "status";
   return (
     <div
-      role="status"
+      // A role that changes on the same element is not announced.
+      key={role}
+      role={role}
       className={cn(
-        "pointer-events-auto flex items-center gap-density-2 rounded-md border border-border",
+        "pointer-events-auto flex max-w-full items-center gap-density-2 rounded-md border border-border sm:max-w-lg",
         "bg-popover px-density-3 py-density-2 text-sm font-medium text-popover-foreground shadow-lg",
       )}
     >
-      <span className={cn("h-2 w-2 shrink-0 rounded-full", DOT_TONE[entry.tone ?? "neutral"])} />
-      <span>{entry.message}</span>
-      <button
-        type="button"
-        onClick={onDismiss}
-        aria-label="Dismiss"
-        className="ml-1 text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <Icon icon={UiClose} className="h-3 w-3" />
-      </button>
+      {pending ? (
+        <LoadingDots className="size-4 shrink-0" />
+      ) : (
+        <span className={cn("h-2 w-2 shrink-0 rounded-full", DOT_TONE[tone])} />
+      )}
+      <span className="min-w-0 wrap-break-word">{message}</span>
+      {action && (
+        <button
+          type="button"
+          onClick={() => {
+            onDismiss();
+            action.onClick();
+          }}
+          className="ml-1 shrink-0 text-primary underline-offset-2 hover:underline"
+        >
+          {action.label}
+        </button>
+      )}
+      {!pending && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss"
+          className="ml-1 shrink-0 text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <Icon icon={UiClose} className="h-3 w-3" />
+        </button>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -15,7 +16,6 @@ import {
   type ModalDraft,
   type ModalFormDefinition,
   type ModalSubmission,
-  type ModalSubmissionResult,
 } from "./modal-context";
 import {
   listModalDraftKeys,
@@ -24,6 +24,14 @@ import {
   recordModalRejection,
   saveModalDraft,
 } from "./modal-draft-storage";
+import {
+  rejectedError,
+  settleSubmission,
+  submissionError,
+  unknownError,
+  unknownOutcome,
+} from "./submission";
+import { ToastContext } from "./toast-context";
 import { zIndex } from "./zIndex";
 
 export type ModalProviderProps = {
@@ -41,14 +49,12 @@ type HostedModal = {
   state: "open" | "pending" | "recoverable";
   storageKey?: string;
   error?: string;
+  /** A toast shows the pending state, so no card does. */
+  toasted?: boolean;
 };
 
 type RecoveryNotice = { message: string; storageKey?: string };
 
-const unknownOutcome = "Submission outcome unknown";
-const unknownError = `${unknownOutcome}. Check whether the change was applied before retrying.`;
-const rejectedError =
-  "The previous submission was rejected. Review your saved values and try again.";
 const cardShapeClass =
   "w-full rounded-lg border px-density-3 py-density-2 text-sm shadow-lg";
 const cardClass = `${cardShapeClass} border-border bg-popover text-popover-foreground`;
@@ -64,6 +70,7 @@ function ModalScope({ scope, forms, children }: ModalProviderProps) {
   const prefix = modalDraftPrefix(scope);
   const formRegistry = useRef(forms);
   useLayoutEffect(() => { formRegistry.current = forms; }, [forms]);
+  const toasts = useContext(ToastContext);
   const active = useRef(false);
   const modals = useRef(new Map<string, HostedModal>());
   const [entries, setEntries] = useState<HostedModal[]>([]);
@@ -152,13 +159,15 @@ function ModalScope({ scope, forms, children }: ModalProviderProps) {
 
   async function submit<T>(
     id: string,
-    { draft, request, onSuccess }: ModalSubmission<T>,
+    { draft, request, toast, onSuccess }: ModalSubmission<T>,
   ) {
     const entry = modals.current.get(id);
     if (!active.current || entry?.state !== "open") return;
+    if (toast && !toasts)
+      throw new Error("A submission with a toast needs a <ToastProvider> above the <ModalProvider>");
     const { error: _error, ...fields } = entry;
     const { form, formKey } = fields;
-    const pending: HostedModal = { ...fields, state: "pending" };
+    const pending: HostedModal = { ...fields, state: "pending", toasted: Boolean(toast) };
     if (form.recovery) {
       try {
         saveModalDraft(id, {
@@ -177,23 +186,19 @@ function ModalScope({ scope, forms, children }: ModalProviderProps) {
     }
 
     show(pending);
-    let result: ModalSubmissionResult<T> | undefined;
-    try {
-      result = await request();
-    } catch {
-      // The server may already have committed a write whose response was lost.
-    }
+    const result = toast && toasts
+      ? // Once this provider is gone there is no form to reopen, so the toast tells.
+        await toasts.track({ ...toast, request, onFailure: () => active.current })
+      : await settleSubmission(request);
     if (!active.current) return;
-    if (result?.status === "success") {
+    if (result.status === "success") {
       close(pending);
       await onSuccess?.(result.value);
       return;
     }
 
-    let error = result?.status === "rejected"
-      ? result.error || rejectedError
-      : result?.error ? `${unknownError} ${result.error}` : unknownError;
-    if (pending.storageKey && result?.status === "rejected") {
+    let error = submissionError(result);
+    if (pending.storageKey && result.status === "rejected") {
       try {
         recordModalRejection(pending.storageKey);
       } catch {
@@ -234,7 +239,8 @@ function ModalScope({ scope, forms, children }: ModalProviderProps) {
           >
             {entries.map(
               (entry) =>
-                entry.state !== "open" && (
+                entry.state !== "open" &&
+                !(entry.state === "pending" && entry.toasted) && (
                   <SubmissionCard
                     key={entry.id}
                     entry={entry}

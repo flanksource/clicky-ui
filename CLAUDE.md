@@ -56,7 +56,7 @@ pnpm --filter @flanksource/clicky-ui build:icons
 
 - `components/` → `@flanksource/clicky-ui/components` — interactive form/control primitives (Button, Select, Combobox, MultiSelect, pickers, `JsonSchemaForm`, FilterBar, date/time fields).
 - `data/` → `@flanksource/clicky-ui/data` — display/visualization components (DataTable, Badge, Properties, Tree, Gauge, Timeseries*, LogsTable, JsonView, Markdown, CodeBlock, Timeline, TaskManager). The largest area.
-- `layout/`, `overlay/` — AppShell/Panel/Section/SplitPane/Tabs and Modal/Toast/DropdownMenu/HoverCard. Overlay z-index is centralized in `overlay/zIndex.ts`.
+- `layout/`, `overlay/` — AppShell/Panel/Section/SplitPane/Tabs and Modal/Toast/DropdownMenu/HoverCard. Overlay z-index is centralized in `overlay/zIndex.ts`. For a save that should not hold its form open, host the form in `ModalProvider` and give the submission a `toast`; with no form, use `useToast().track`.
 - `hooks/` → `/hooks` — `ThemeProvider`/`useTheme`, `DensityProvider`/`useDensity`, sort/history hooks.
 - `lib/` → `/utils` — pure, React-free helpers: `cn()` (clsx + tailwind-merge), `format.ts` (Grafana-style unit/byte formatting), color/palette.
 - `clicky.ts` → `/clicky` — the **Clicky AST renderer**: `<Clicky data={...}>` takes a `ClickyDocument` (or JSON string) and renders a tagged `html-react` AST (trees, tables, code blocks, collapsed sections, buttons) produced by the sibling `clicky` Go repo. Parsing/normalization in `data/clicky-parse.ts`.
