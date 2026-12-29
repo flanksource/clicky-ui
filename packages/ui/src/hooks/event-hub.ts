@@ -131,6 +131,10 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
   let subCounter = 0;
   const subs = new Map<string, Sub>();
   let teardownTimer: ReturnType<typeof setTimeout> | null = null;
+  // Releases the pagehide/pageshow listeners. The grace timer can outlive the
+  // window globals (a test environment torn down after unmount), so teardown
+  // must not look any of them up.
+  let pageListeners: AbortController | null = null;
   // Guards against a reload loop within one page load: once triggered, further
   // __hello frames (e.g. after the reload's own new connection reconnects
   // mid-flight) never trigger a second one.
@@ -376,8 +380,8 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
       teardownTimer = null;
       if (subs.size > 0) return; // something re-subscribed during the grace window
       disconnect();
-      window.removeEventListener("pagehide", suspend);
-      window.removeEventListener("pageshow", restore);
+      pageListeners?.abort();
+      pageListeners = null;
       suspended = false;
     }, TEARDOWN_GRACE_MS);
   }
@@ -408,9 +412,10 @@ export function createEventHub(options: EventHubOptions = {}): EventSourceFactor
   const hooks = { route: routeName, close: closeSub };
 
   return (url) => {
-    if (!subs.size) {
-      window.addEventListener("pagehide", suspend);
-      window.addEventListener("pageshow", restore);
+    if (!pageListeners) {
+      pageListeners = new AbortController();
+      window.addEventListener("pagehide", suspend, { signal: pageListeners.signal });
+      window.addEventListener("pageshow", restore, { signal: pageListeners.signal });
     }
     const sub = new Sub(`s${++subCounter}`, url, options.terminalEvents?.(url) ?? [], hooks);
     subs.set(sub.id, sub);
