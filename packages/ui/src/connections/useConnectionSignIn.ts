@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 /** The login a connection uses, as the connections service answers it (`GET {apiBase}/connections/signin`). */
 export type ConnectionSignInStatus = {
@@ -28,98 +28,108 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-// openTab opens the sign-in's tab while the click still allows it, before its
-// address is known. Null when the browser refuses: the link is then the way in.
+async function fetchStatus(base: string, connection: string): Promise<ConnectionSignInStatus> {
+  try {
+    return await request<ConnectionSignInStatus>(`${base}?ref=${encodeURIComponent(connection)}`);
+  } catch (error) {
+    // A service from before sign-in has no such route.
+    const missing = (error as { status?: number }).status === 404;
+    return missing ? { state: "unsupported" } : { state: "unknown", message: messageOf(error) };
+  }
+}
+
+async function pollSignIn(base: string, connection: string, id: string): Promise<ConnectionSignInStatus> {
+  try {
+    return await request<ConnectionSignInStatus>(`${base}/${encodeURIComponent(id)}?ref=${encodeURIComponent(connection)}`);
+  } catch (error) {
+    return { state: "failed", message: messageOf(error) };
+  }
+}
+
+// openTab opens the sign-in's tab before its address is known. It must be called
+// by the click itself, or the browser refuses it: null, and the link is the way in.
 function openTab(): Window | null {
   const tab = window.open("about:blank", "_blank");
   if (tab) tab.opener = null;
   return tab;
 }
 
+async function startSignIn(base: string, connection: string, tab: Window | null): Promise<StartedSignIn> {
+  try {
+    const started = await request<StartedSignIn>(base, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: connection }),
+    });
+    if (tab) tab.location.href = started.url;
+    return started;
+  } catch (error) {
+    tab?.close();
+    throw error;
+  }
+}
+
+/** The service can be on this machine, so a browser that says it is offline still asks. */
+const LOCAL = { networkMode: "always", retry: false } as const;
+
 /**
- * Checks the login the connection `ref` names uses, on mount and whenever `ref`
- * changes, and signs in again. `view` is undefined until the first answer, and
- * for a connection that uses no login.
+ * Checks the login `connection` uses when it is picked, and signs in again.
+ * `view` is undefined until the first answer, and for a connection that uses no
+ * login. Needs a react-query QueryClientProvider, and a `key` per connection: a
+ * sign-in under way belongs to the one it was started for.
  */
-export function useConnectionSignIn(apiBase: string, ref: string) {
-  const [answer, setAnswer] = useState<{ ref: string; view: ConnectionSignInView }>();
-  const [pending, setPending] = useState<{ ref: string; id: string; url: string }>();
-  // The ref on screen: an answer for an earlier one is dropped.
-  const current = useRef(ref);
-  current.current = ref;
+export function useConnectionSignIn(apiBase: string, connection: string) {
+  const client = useQueryClient();
   const base = `${apiBase}/connections/signin`;
-
-  const show = useCallback((forRef: string, view: ConnectionSignInView) => {
-    if (current.current === forRef) setAnswer({ ref: forRef, view });
-  }, []);
-
-  const check = useCallback(async () => {
-    try {
-      show(ref, await request<ConnectionSignInStatus>(`${base}?ref=${encodeURIComponent(ref)}`));
-    } catch (error) {
-      // A service from before sign-in has no such route.
-      const missing = (error as { status?: number }).status === 404;
-      show(ref, missing ? { state: "unsupported" } : { state: "unknown", message: messageOf(error) });
-    }
-  }, [base, ref, show]);
-
-  useEffect(() => {
-    setPending(undefined);
-    if (ref) void check();
-  }, [check, ref]);
-
-  useEffect(() => {
-    if (!pending) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      let status: ConnectionSignInStatus;
-      try {
-        status = await request(`${base}/${encodeURIComponent(pending.id)}?ref=${encodeURIComponent(pending.ref)}`);
-      } catch (error) {
-        status = { state: "failed", message: messageOf(error) };
-      }
-      if (stopped) return;
-      if (status.state === "pending") {
-        timer = setTimeout(() => void poll(), SIGN_IN_POLL_MS);
-        return;
-      }
-      setPending(undefined);
-      show(pending.ref, status);
+  const statusKey = ["connection-sign-in", base, connection];
+  const status = useQuery({
+    ...LOCAL,
+    queryKey: statusKey,
+    queryFn: () => fetchStatus(base, connection),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const start = useMutation({ ...LOCAL, mutationFn: (tab: Window | null) => startSignIn(base, connection, tab) });
+  const id = start.data?.id;
+  const poll = useQuery({
+    ...LOCAL,
+    queryKey: [...statusKey, "poll", id],
+    enabled: id !== undefined,
+    queryFn: async () => {
+      const polled = await pollSignIn(base, connection, id ?? "");
       // Only a check says who signed in.
-      if (status.state === "signed_in") void check();
-    };
-    timer = setTimeout(() => void poll(), SIGN_IN_POLL_MS);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [base, check, pending, show]);
+      if (polled.state === "signed_in") await client.invalidateQueries({ queryKey: statusKey, exact: true });
+      return polled;
+    },
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    // The person is in the other tab until it is finished.
+    refetchIntervalInBackground: true,
+    refetchInterval: (query) => (!query.state.data || query.state.data.state === "pending" ? SIGN_IN_POLL_MS : false),
+  });
 
-  const signIn = useCallback(async () => {
-    const tab = openTab();
-    try {
-      const started = await request<StartedSignIn>(base, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ref }),
-      });
-      if (current.current !== ref) {
-        tab?.close();
-        return;
-      }
-      if (tab) tab.location.href = started.url;
-      setPending({ ref, ...started });
-    } catch (error) {
-      tab?.close();
-      show(ref, { state: "failed", message: messageOf(error) });
-    }
-  }, [base, ref, show]);
+  return {
+    view: signInView({ status: status.data, started: start.data, polled: poll.data, error: start.error }),
+    check: () => void status.refetch(),
+    signIn: () => start.mutate(openTab()),
+    cancel: start.reset,
+  };
+}
 
-  const cancel = useCallback(() => setPending(undefined), []);
-
-  let view: ConnectionSignInView | undefined;
-  if (pending?.ref === ref) view = { state: "pending", url: pending.url };
-  else if (answer?.ref === ref && answer.view.state !== "unsupported") view = answer.view;
-  return { view, check, signIn, cancel };
+function signInView({
+  status,
+  started,
+  polled,
+  error,
+}: {
+  status: ConnectionSignInStatus | undefined;
+  started: StartedSignIn | undefined;
+  polled: ConnectionSignInStatus | undefined;
+  error: unknown;
+}): ConnectionSignInView | undefined {
+  if (error) return { state: "failed", message: messageOf(error) };
+  if (started && (!polled || polled.state === "pending")) return { state: "pending", url: started.url };
+  if (started && polled?.state === "failed") return polled;
+  return status?.state === "unsupported" ? undefined : status;
 }

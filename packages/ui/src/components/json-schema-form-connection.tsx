@@ -1,5 +1,4 @@
-import { QueryClient, QueryClientContext, QueryClientProvider } from "@tanstack/react-query";
-import { Suspense, useContext, useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { ConnectionPicker, type ConnectionCreateRequest } from "../connections/ConnectionPicker";
 import { ConnectionSignIn } from "../connections/ConnectionSignIn";
 import { ErrorDetails } from "../data/diagnostics/ErrorDetails";
@@ -9,6 +8,7 @@ import { useConnectionApiBase, useConnectionCreateDialog } from "./form-connecti
 import type { FieldControl, FieldOption } from "./json-schema-form-types";
 import { comboboxAriaProps, toText } from "./json-schema-form-utils";
 import type { FormSize } from "./json-schema-form-size";
+import { QueryClientFallback } from "./query-client-fallback";
 
 // connectionTypes reads `x-connection-types` off a `format: "connection"`
 // property: absent means any type, present must be a non-empty list of names.
@@ -101,9 +101,7 @@ export function ConnectionLookupControl({
 // a boundary that shows a dialog failure as a closable error instead of
 // unmounting the form around it.
 function CreateConnectionHost({ onClose, children }: { onClose: () => void; children: ReactNode }) {
-  const hostClient = useContext(QueryClientContext);
-  const [ownClient] = useState(() => (hostClient ? undefined : new QueryClient()));
-  const dialog = (
+  return (
     <ErrorWrapper
       renderFallback={({ diagnostics }) => (
         <Modal open onClose={onClose} title="New connection failed" size="lg">
@@ -111,8 +109,9 @@ function CreateConnectionHost({ onClose, children }: { onClose: () => void; chil
         </Modal>
       )}
     >
-      <Suspense fallback={null}>{children}</Suspense>
+      <QueryClientFallback>
+        <Suspense fallback={null}>{children}</Suspense>
+      </QueryClientFallback>
     </ErrorWrapper>
   );
-  return ownClient ? <QueryClientProvider client={ownClient}>{dialog}</QueryClientProvider> : dialog;
 }

@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { Combobox } from "../components/Combobox";
 import type { ComboboxSingleProps } from "../components/combobox-types";
 import type { FieldOption } from "../components/json-schema-form-types";
@@ -6,6 +6,7 @@ import { fieldOptionToComboboxOption } from "../components/lookup-option-view";
 import { Icon } from "../data/Icon";
 import { UiAdd } from "../icons";
 import { connectionTypeLabel, connectionTypeOfIcon } from "./connectionTypes";
+import { useConnectionTypeMark } from "./useConnectionTypeMark";
 
 /** The connection a picker's footer asks to create; `type` is absent for an any-type picker. */
 export type ConnectionCreateRequest = { type?: string };
@@ -67,12 +68,7 @@ export function ConnectionPicker({
   ...combobox
 }: ConnectionPickerProps) {
   const type = types?.length === 1 ? types[0] : undefined;
-  // Kept while a search matches nothing, so the control does not change its name.
-  const listed = useRef<{ type: string | undefined; option: FieldOption } | undefined>(undefined);
-  if (options[0]) listed.current = { type, option: options[0] };
-  const sample = type && listed.current?.type === type ? listed.current.option : undefined;
-  const typeLabel = type ? (typeLabels?.[type] ?? sample?.group ?? connectionTypeLabel(type)) : undefined;
-  const sampleIcon = typeof sample?.icon === "string" ? sample.icon : undefined;
+  const mark = useConnectionTypeMark({ type, options, typeIcons, typeLabels });
   const comboboxOptions = useMemo(() => {
     const grouped = options.map((option) => {
       const optionType = connectionTypeOfIcon(option.icon, typeIcons);
@@ -95,7 +91,7 @@ export function ConnectionPicker({
   const unlisted = value !== "" && !options.some((option) => option.value === value);
   const rows = unlisted ? [{ value, label: value, selectedLabel: value }, ...comboboxOptions] : comboboxOptions;
 
-  const noun = typeLabel ? `${typeLabel} connection` : "connection";
+  const noun = mark ? `${mark.label} connection` : "connection";
   const footer = onCreate ? (
     <button
       type="button"
@@ -116,9 +112,9 @@ export function ConnectionPicker({
       onChange={onChange}
       allowCustomValue={false}
       placeholder={`Select a ${noun}`}
-      ariaLabel={typeLabel ? noun : "Connection"}
+      ariaLabel={mark ? noun : "Connection"}
       menuWidth={540}
-      {...(type ? { prefix: <Icon name={typeIcons?.[type] ?? sampleIcon ?? type} className="text-base" /> } : {})}
+      {...(mark ? { prefix: <Icon name={mark.icon} className="text-base" /> } : {})}
       {...(footer ? { footer } : {})}
     />
   );
