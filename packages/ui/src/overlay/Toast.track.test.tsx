@@ -48,6 +48,27 @@ describe("updating a toast", () => {
     expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   });
 
+  it("drops the delay it had before", () => {
+    vi.useFakeTimers();
+    const { toast, update } = setup();
+    let id = 0;
+    act(() => {
+      id = toast({ message: "First", durationMs: 5000 });
+    });
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    act(() => update(id, { message: "Second", durationMs: 3000 }));
+    act(() => {
+      vi.advanceTimersByTime(1100);
+    });
+    expect(screen.getByText("Second")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.queryByText("Second")).not.toBeInTheDocument();
+  });
+
   it("leaves a toast that is already gone alone", () => {
     const { toast, update, dismiss } = setup();
     let id = 0;
@@ -93,7 +114,92 @@ it("stacks above an open dialog", () => {
   expect(layer(screen.getByRole("status"))).toBeGreaterThan(layer(screen.getByRole("dialog")));
 });
 
+it("is reached with Tab from an open dialog, and gives the focus back", () => {
+  const { toast } = setup();
+  const undo = vi.fn();
+  render(
+    <Modal open onClose={() => {}} title="Next line" footer={<button type="button">Post</button>}>
+      body
+    </Modal>,
+  );
+  act(() => {
+    toast({ message: "Posted", action: { label: "Undo", onClick: undo } });
+  });
+  const tab = (shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey });
+  const post = screen.getByRole("button", { name: "Post" });
+  const undoButton = screen.getByRole("button", { name: "Undo" });
+  post.focus();
+  tab();
+  expect(undoButton).toHaveFocus();
+  tab(true);
+  expect(post).toHaveFocus();
+  tab();
+  screen.getByRole("button", { name: "Dismiss" }).focus();
+  tab();
+  expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+  expect(post).not.toHaveFocus();
+
+  post.focus();
+  tab();
+  fireEvent.click(undoButton);
+  expect(undo).toHaveBeenCalledTimes(1);
+  expect(post).toHaveFocus();
+});
+
 describe("tracking a request", () => {
+  it("ignores progress that is reported after the end", async () => {
+    const { track } = setup();
+    let report = (_message: string) => {};
+    await act(async () => {
+      await track<string>({
+        pending: "Posting…",
+        request: async (progress) => {
+          report = progress;
+          return { status: "rejected", error: "the year is locked" };
+        },
+        success: () => "Posted",
+      });
+    });
+    act(() => report("Posting, 2 of 2…"));
+    expect(screen.getByRole("alert")).toHaveTextContent("the year is locked");
+  });
+
+  it("stays a success when its message cannot be made", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { track } = setup();
+    let outcome: Result | undefined;
+    await act(async () => {
+      outcome = await track<string>({
+        pending: "Posting…",
+        request: async () => ({ status: "success", value: "2 lines" }),
+        success: () => {
+          throw new Error("no name");
+        },
+      });
+    });
+    expect(outcome).toEqual({ status: "success", value: "2 lines" });
+    expect(screen.getByRole("status")).toHaveTextContent("Done");
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+  });
+
+  it("shows the failure when its handler throws, and passes the error on", async () => {
+    const { track } = setup();
+    await act(async () => {
+      await expect(
+        track<string>({
+          pending: "Posting…",
+          request: async () => ({ status: "rejected", error: "the year is locked" }),
+          success: () => "Posted",
+          onFailure: () => {
+            throw new Error("broken handler");
+          },
+        }),
+      ).rejects.toThrow("broken handler");
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("the year is locked");
+  });
+
   it("shows progress, then the result, in one toast", async () => {
     const { track } = setup();
     const answer = Promise.withResolvers<Result>();

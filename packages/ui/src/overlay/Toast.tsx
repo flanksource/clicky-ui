@@ -6,6 +6,7 @@ import { Icon } from "../data/Icon";
 import { UiClose } from "../icons";
 import { useModalOpen } from "./modalStack";
 import { settleSubmission, submissionError, type ModalSubmissionResult } from "./submission";
+import { loopTab } from "./tabLoop";
 import {
   ToastContext,
   type ToastContextValue,
@@ -37,6 +38,16 @@ export type ToastProviderProps = {
 const normalize = (options: ToastOptions | string): ToastOptions =>
   typeof options === "string" ? { message: options } : options;
 
+/** The write is done, so a broken description must not make it look unfinished. */
+function describeSuccess<T>(success: TrackOptions<T>["success"], value: T): ToastOptions {
+  try {
+    return normalize(success(value));
+  } catch (error) {
+    console.error("The success toast could not be described", error);
+    return { message: "Done", tone: "success" };
+  }
+}
+
 /**
  * Provides the imperative toast API and renders the bottom-center stack into a
  * portal (the Gavel `PRDetail` confirmation toast — a tone dot plus a transient
@@ -48,6 +59,9 @@ export function ToastProvider({ children, durationMs = DEFAULT_DURATION_MS }: To
   const idRef = useRef(0);
   const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
   const modalOpen = useModalOpen();
+  const stack = useRef<HTMLDivElement>(null);
+  // The control that had the focus before a toast did.
+  const cameFrom = useRef<HTMLElement | null>(null);
 
   const stopTimer = useCallback((id: number) => {
     clearTimeout(timers.current.get(id));
@@ -56,6 +70,8 @@ export function ToastProvider({ children, durationMs = DEFAULT_DURATION_MS }: To
 
   const dismiss = useCallback(
     (id: number) => {
+      const leaving = stack.current?.querySelector(`[data-toast='${id}']`);
+      if (leaving?.contains(document.activeElement)) cameFrom.current?.focus({ preventScroll: true });
       setToasts((cur) => cur.filter((t) => t.id !== id));
       stopTimer(id);
     },
@@ -95,14 +111,43 @@ export function ToastProvider({ children, durationMs = DEFAULT_DURATION_MS }: To
   const track = useCallback(
     async <T,>({ pending, request, success, onFailure }: TrackOptions<T>): Promise<ModalSubmissionResult<T>> => {
       const id = toast({ message: pending, pending: true });
-      const result = await settleSubmission(request, (message) => update(id, { message, pending: true }));
-      if (result.status === "success") update(id, success(result.value));
-      else if (onFailure?.(result)) dismiss(id);
-      else update(id, { message: submissionError(result), tone: "danger", durationMs: 0 });
+      let settled = false;
+      const result = await settleSubmission(request, (message) => {
+        if (!settled) update(id, { message, pending: true });
+      });
+      settled = true;
+      if (result.status === "success") {
+        update(id, describeSuccess(success, result.value));
+        return result;
+      }
+      let handled = false;
+      try {
+        handled = onFailure?.(result) ?? false;
+      } finally {
+        if (handled) dismiss(id);
+        else update(id, { message: submissionError(result), tone: "danger", durationMs: 0 });
+      }
       return result;
     },
     [dismiss, toast, update],
   );
+
+  // A dialog keeps Tab to itself, so an action like Undo could not be reached
+  // before the toast is gone. Captured, to come before the dialog.
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const focused = document.activeElement;
+      if (event.key !== "Tab" || !stack.current || !focused) return;
+      const origin = stack.current.contains(focused) ? cameFrom.current : focused;
+      const dialog = origin?.closest<HTMLElement>("[role='alertdialog'], [role='dialog']");
+      if (!dialog?.isConnected || !loopTab(dialog, stack.current, event.shiftKey)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [modalOpen]);
 
   useEffect(() => {
     const pending = timers.current;
@@ -123,6 +168,11 @@ export function ToastProvider({ children, durationMs = DEFAULT_DURATION_MS }: To
       {typeof document !== "undefined" &&
         createPortal(
           <div
+            ref={stack}
+            data-slot="toast-stack"
+            onFocus={({ relatedTarget, currentTarget }) => {
+              if (relatedTarget instanceof HTMLElement && !currentTarget.contains(relatedTarget)) cameFrom.current = relatedTarget;
+            }}
             className={cn(
               "pointer-events-none fixed inset-x-0 bottom-6 flex flex-col items-center gap-density-2 px-density-4",
               // A phone's dialog fills the screen and keeps its buttons at the bottom.
@@ -148,6 +198,7 @@ function ToastView({ entry, onDismiss }: { entry: ToastEntry; onDismiss: () => v
       // A role that changes on the same element is not announced.
       key={role}
       role={role}
+      data-toast={entry.id}
       className={cn(
         "pointer-events-auto flex max-w-full items-center gap-density-2 rounded-md border border-border sm:max-w-lg",
         "bg-popover px-density-3 py-density-2 text-sm font-medium text-popover-foreground shadow-lg",

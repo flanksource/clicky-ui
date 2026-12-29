@@ -1,7 +1,6 @@
 import {
   useCallback,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -62,19 +61,50 @@ const cardClass = `${cardShapeClass} border-border bg-popover text-popover-foreg
 // with the primary colour rather than blending in with the page like a popover.
 const pendingCardClass = `${cardShapeClass} border-primary bg-primary text-primary-foreground`;
 
+/** The drafts that an earlier load of the page left in this tab. */
+function recoverDrafts(prefix: string, forms: ModalProviderProps["forms"]) {
+  const modals = new Map<string, HostedModal>();
+  const notices: RecoveryNotice[] = [];
+  try {
+    for (const storageKey of listModalDraftKeys(prefix)) {
+      try {
+        const { form, record, draft } = readModalDraft(storageKey, forms);
+        modals.set(storageKey, {
+          id: storageKey,
+          storageKey,
+          formKey: record.formKey,
+          form,
+          initialDraft: draft,
+          state: "recoverable",
+          error: record.status === "pending" ? unknownError : rejectedError,
+        });
+      } catch {
+        notices.push({
+          storageKey,
+          message: "Could not restore a saved draft.",
+        });
+      }
+    }
+  } catch {
+    if (Object.values(forms).some((form) => form.recovery)) {
+      notices.push({ message: "Could not read saved drafts from this tab." });
+    }
+  }
+  return { modals, entries: Array.from(modals.values()), notices };
+}
+
 export function ModalProvider(props: ModalProviderProps) {
   return <ModalScope key={props.scope} {...props} />;
 }
 
 function ModalScope({ scope, forms, children }: ModalProviderProps) {
   const prefix = modalDraftPrefix(scope);
-  const formRegistry = useRef(forms);
-  useLayoutEffect(() => { formRegistry.current = forms; }, [forms]);
   const toasts = useContext(ToastContext);
   const active = useRef(false);
-  const modals = useRef(new Map<string, HostedModal>());
-  const [entries, setEntries] = useState<HostedModal[]>([]);
-  const [notices, setNotices] = useState<RecoveryNotice[]>([]);
+  const [saved] = useState(() => recoverDrafts(prefix, forms));
+  const modals = useRef(saved.modals);
+  const [entries, setEntries] = useState(saved.entries);
+  const [notices, setNotices] = useState(saved.notices);
 
   const show = useCallback((entry: HostedModal) => {
     modals.current.set(entry.id, entry);
@@ -87,41 +117,6 @@ function ModalScope({ scope, forms, children }: ModalProviderProps) {
       active.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    const recoveryNotices: RecoveryNotice[] = [];
-    try {
-      for (const storageKey of listModalDraftKeys(prefix)) {
-        try {
-          const { form, record, draft } = readModalDraft(
-            storageKey,
-            formRegistry.current,
-          );
-          show({
-            id: storageKey,
-            storageKey,
-            formKey: record.formKey,
-            form,
-            initialDraft: draft,
-            state: "recoverable",
-            error: record.status === "pending" ? unknownError : rejectedError,
-          });
-        } catch {
-          recoveryNotices.push({
-            storageKey,
-            message: "Could not restore a saved draft.",
-          });
-        }
-      }
-    } catch {
-      if (Object.values(formRegistry.current).some((form) => form.recovery)) {
-        recoveryNotices.push({
-          message: "Could not read saved drafts from this tab.",
-        });
-      }
-    }
-    setNotices(recoveryNotices);
-  }, [prefix, show]);
 
   const openModal = useCallback(
     (formKey: string, initialDraft: ModalDraft) => {
