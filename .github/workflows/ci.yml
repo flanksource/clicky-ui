@@ -9,6 +9,9 @@ permissions:
   contents: read
 
 env:
+  # Where gavel sends its results. A fork's pull request gets no OIDC token, which the
+  # upload needs, so it sends none.
+  GAVEL_RESULTS_SERVER: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'https://gavel-beta.flanksource.com' || '' }}
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
 
 jobs:
@@ -52,6 +55,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      id-token: write # gavel's upload
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,6 +79,7 @@ jobs:
           args: test --framework vitest --concurrency 1 --test-timeout 10m --timeout 15m
           comment-header: gavel-test
           artifact-name: gavel-test-results
+          gavel-server: ${{ env.GAVEL_RESULTS_SERVER }}
 
   lint:
     runs-on: ubuntu-latest
@@ -82,6 +87,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      id-token: write # gavel's upload
     steps:
       - uses: actions/checkout@v4
         with:
@@ -107,6 +113,7 @@ jobs:
           args: ${{ github.event_name == 'pull_request' && 'lint --changed' || 'lint' }}
           comment-header: gavel-lint
           artifact-name: gavel-lint-results
+          gavel-server: ${{ env.GAVEL_RESULTS_SERVER }}
 
   build:
     runs-on: ubuntu-latest
@@ -159,6 +166,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      id-token: write # gavel's upload
     steps:
       - uses: actions/checkout@v4
         with:
@@ -186,6 +194,7 @@ jobs:
           args: test --framework playwright --test-timeout 10m --timeout 15m
           comment-header: gavel-e2e
           artifact-name: gavel-e2e-results
+          gavel-server: ${{ env.GAVEL_RESULTS_SERVER }}
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v4
