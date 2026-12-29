@@ -565,6 +565,24 @@ describe("createEventHub", () => {
     expect(real.close).not.toHaveBeenCalled();
     expect(FakeRealEventSource.instances).toHaveLength(1);
   });
+
+  it("releases its socket and page listeners when the grace period ends after the window globals are gone", async () => {
+    vi.useFakeTimers();
+    const page = window;
+    const open = createEventHub();
+    open("/api/prs/stream").close();
+    // vitest's jsdom teardown deletes these; its `window` is globalThis, so a saved reference loses them too.
+    vi.stubGlobal("window", undefined);
+    vi.stubGlobal("removeEventListener", undefined);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeRealEventSource.instances[0].close).toHaveBeenCalledOnce();
+
+    // A pagehide listener left behind would suspend the idle hub and block the next open.
+    vi.stubGlobal("window", page);
+    page.dispatchEvent(new Event("pagehide"));
+    open("/api/prs/stream");
+    expect(FakeRealEventSource.instances).toHaveLength(2);
+  });
 });
 
 describe("createEventHub build-mismatch reload", () => {
