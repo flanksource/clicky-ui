@@ -129,6 +129,28 @@ describe("a format: connection lookup field", () => {
     expect(onChange).toHaveBeenLastCalledWith({ db: MAIN });
   });
 
+  it("checks the login of the connection picked, and only with a connectionApiBase", async () => {
+    const status = `${API_BASE}/connections/signin?ref=${encodeURIComponent(MAIN)}`;
+    const asked = vi.fn(async (input: RequestInfo | URL) => {
+      expect(String(input)).toBe(status);
+      return new Response(JSON.stringify({ state: "required", message: "Your login has expired" }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", asked);
+    const { unmount } = render(<Harness schema={schemaFor()} onChange={vi.fn()} />);
+    fireEvent.focus(screen.getByRole("combobox"));
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /main/ }));
+    unmount();
+    expect(asked).not.toHaveBeenCalled();
+
+    render(<Harness schema={schemaFor()} connectionApiBase={API_BASE} onChange={vi.fn()} />);
+    fireEvent.focus(screen.getByRole("combobox"));
+    const main = await screen.findByRole("option", { name: /main/ });
+    expect(asked).not.toHaveBeenCalled();
+    fireEvent.mouseDown(main);
+    expect(await screen.findByText(/Your login has expired/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+  });
+
   it("offers no create footer unless the form was given a connectionApiBase", async () => {
     render(<Harness schema={schemaFor(["postgres"])} onChange={vi.fn()} />);
     fireEvent.focus(screen.getByRole("combobox"));

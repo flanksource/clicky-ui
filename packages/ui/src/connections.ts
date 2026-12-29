@@ -24,7 +24,9 @@
  *   form takes the dialog from `ConnectionCreateDialogProvider` (exported by
  *   `/components`, which never imports Monaco): wrap the form in
  *   `<ConnectionCreateDialogProvider dialog={CreateConnectionDialog}>`. Without
- *   one the "New connection…" action is hidden.
+ *   one the "New connection…" action is hidden. A picked connection whose
+ *   plugin has a login shows it, and signs in again (`ConnectionSignIn`),
+ *   through `{apiBase}/connections/signin`.
  */
 export * from "./connections/ConnectionsPage";
 export {
@@ -38,6 +40,7 @@ export {
   type ConnectionCreateRequest,
   type ConnectionPickerProps,
 } from "./connections/ConnectionPicker";
+export { ConnectionSignIn } from "./connections/ConnectionSignIn";
 export {
   CreateConnectionDialog,
   type CreateConnectionDialogProps,

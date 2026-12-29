@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { Combobox } from "../components/Combobox";
 import type { ComboboxSingleProps } from "../components/combobox-types";
 import type { FieldOption } from "../components/json-schema-form-types";
@@ -40,9 +40,12 @@ export type ConnectionPickerProps = Pick<
    * and the footer creates that type. Otherwise rows group under a type header.
    */
   types?: string[];
-  /** Runtime icon name per type (the connection schema's `x-enum-icons`). A type without one uses its own name. */
+  /**
+   * Runtime icon name per type (the connection schema's `x-enum-icons`). A type
+   * without one, such as a plugin's, uses its options' icon, else its own name.
+   */
   typeIcons?: Record<string, string>;
-  /** Display label per type (the schema's `x-enum-labels`); an absent type is title-cased. */
+  /** Display label per type (the schema's `x-enum-labels`). An absent type uses its options' `group`, else is title-cased. */
   typeLabels?: Record<string, string>;
   /** Shows the "New {type} connection…" footer and is called when it is clicked. Omit where connections cannot be created. */
   onCreate?: (request: ConnectionCreateRequest) => void;
@@ -64,6 +67,12 @@ export function ConnectionPicker({
   ...combobox
 }: ConnectionPickerProps) {
   const type = types?.length === 1 ? types[0] : undefined;
+  // Kept while a search matches nothing, so the control does not change its name.
+  const listed = useRef<{ type: string | undefined; option: FieldOption } | undefined>(undefined);
+  if (options[0]) listed.current = { type, option: options[0] };
+  const sample = type && listed.current?.type === type ? listed.current.option : undefined;
+  const typeLabel = type ? (typeLabels?.[type] ?? sample?.group ?? connectionTypeLabel(type)) : undefined;
+  const sampleIcon = typeof sample?.icon === "string" ? sample.icon : undefined;
   const comboboxOptions = useMemo(() => {
     const grouped = options.map((option) => {
       const optionType = connectionTypeOfIcon(option.icon, typeIcons);
@@ -86,7 +95,7 @@ export function ConnectionPicker({
   const unlisted = value !== "" && !options.some((option) => option.value === value);
   const rows = unlisted ? [{ value, label: value, selectedLabel: value }, ...comboboxOptions] : comboboxOptions;
 
-  const noun = type ? `${connectionTypeLabel(type, typeLabels)} connection` : "connection";
+  const noun = typeLabel ? `${typeLabel} connection` : "connection";
   const footer = onCreate ? (
     <button
       type="button"
@@ -107,9 +116,9 @@ export function ConnectionPicker({
       onChange={onChange}
       allowCustomValue={false}
       placeholder={`Select a ${noun}`}
-      ariaLabel={type ? `${connectionTypeLabel(type, typeLabels)} connection` : "Connection"}
+      ariaLabel={typeLabel ? noun : "Connection"}
       menuWidth={540}
-      {...(type ? { prefix: <Icon name={typeIcons?.[type] ?? type} className="text-base" /> } : {})}
+      {...(type ? { prefix: <Icon name={typeIcons?.[type] ?? sampleIcon ?? type} className="text-base" /> } : {})}
       {...(footer ? { footer } : {})}
     />
   );

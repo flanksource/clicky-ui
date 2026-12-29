@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { FieldOption } from "../components/json-schema-form-types";
+import { setFallbackIconProvider } from "../data/icon-fallback";
 import { ConnectionPicker } from "./ConnectionPicker";
 
 const TYPE_ICONS = { postgres: "pg-mark", redis: "redis-mark", sql_server: "mssql-mark" };
@@ -67,6 +68,19 @@ describe("ConnectionPicker", () => {
     expect(screen.queryByText("Postgres")).toBeNull();
     expect(screen.getAllByRole("option")).toHaveLength(2);
     expect(screen.getByRole("combobox", { name: "Postgres connection" })).toBeInTheDocument();
+  });
+
+  it("names and marks a type the schema does not know as its options do, also once a search leaves none", () => {
+    setFallbackIconProvider(({ name }) => <i data-testid="mark">{name}</i>);
+    const beta: FieldOption = { value: "connection://acme/beta", label: "beta", icon: "acme-mark", group: "Acme Cloud" };
+    const typed = (options: FieldOption[]) => <ConnectionPicker options={options} value="" onChange={vi.fn()} types={["acme"]} />;
+    const { rerender } = render(typed([beta]));
+    for (const options of [[beta], []]) {
+      rerender(typed(options));
+      expect(screen.getByRole("combobox", { name: "Acme Cloud connection" })).toBeInTheDocument();
+      expect(screen.getByTestId("mark")).toHaveTextContent("acme-mark");
+    }
+    setFallbackIconProvider(null);
   });
 
   it("commits the connection:// ref, not the label", () => {

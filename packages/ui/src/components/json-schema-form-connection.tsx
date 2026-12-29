@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientContext, QueryClientProvider } from "@tanstack/react-query";
 import { Suspense, useContext, useState, type ReactNode } from "react";
 import { ConnectionPicker, type ConnectionCreateRequest } from "../connections/ConnectionPicker";
+import { ConnectionSignIn } from "../connections/ConnectionSignIn";
 import { ErrorDetails } from "../data/diagnostics/ErrorDetails";
 import { Modal } from "../overlay/Modal";
 import { ErrorWrapper } from "./ErrorWrapper";
@@ -30,6 +31,9 @@ function connectionTypes(field: FieldControl): string[] | undefined {
 // dialog is the host's, supplied by ConnectionCreateDialogProvider: it renders
 // the whole schema form with its Monaco YAML view, which this module must not
 // import (statically or lazily) or every form's bundle carries Monaco.
+//
+// With a `connectionApiBase` the picked connection's login is shown beneath it,
+// with a way to sign in again (ConnectionSignIn).
 export function ConnectionLookupControl({
   field,
   fieldId,
@@ -52,13 +56,14 @@ export function ConnectionLookupControl({
   const [creating, setCreating] = useState<ConnectionCreateRequest>();
   const types = connectionTypes(field);
   const canCreate = Boolean(apiBase && CreateDialog);
+  const picked = toText(field.value);
 
   return (
     <>
       <ConnectionPicker
         id={fieldId}
         options={options}
-        value={toText(field.value)}
+        value={picked}
         onChange={(ref) => field.onChange(ref)}
         disabled={readOnly}
         size={size}
@@ -71,6 +76,7 @@ export function ConnectionLookupControl({
           : {})}
         {...comboboxAriaProps(field, fieldId)}
       />
+      {apiBase && picked && !readOnly ? <ConnectionSignIn apiBase={apiBase} connection={picked} /> : null}
       {creating && apiBase && CreateDialog ? (
         <CreateConnectionHost onClose={() => setCreating(undefined)}>
           <CreateDialog
