@@ -58,6 +58,55 @@ export const Default: Story = {
   ),
 };
 
+function PostLine() {
+  const { toast, track } = useToast();
+  return (
+    <Button
+      onClick={() =>
+        void track<string>({
+          pending: "Posting to 5200 Groceries…",
+          request: () =>
+            new Promise((resolve) => {
+              setTimeout(resolve, 600, { status: "success", value: "5200 Groceries" });
+            }),
+          success: (account) => ({
+            message: `Posted to ${account}`,
+            tone: "success",
+            action: { label: "Undo", onClick: () => toast("Back in review") },
+          }),
+        })
+      }
+    >
+      Post line
+    </Button>
+  );
+}
+
+/** `track` runs a request behind one toast: pending, then its result with something to do about it. */
+export const TracksARequest: Story = {
+  render: () => (
+    <ToastProvider>
+      <PostLine />
+    </ToastProvider>
+  ),
+  play: async ({ canvasElement, step }) => {
+    const body = within(document.body);
+
+    await step("the pending toast turns into the result", async () => {
+      await userEvent.click(within(canvasElement).getByRole("button", { name: "Post line" }));
+      await expect(await body.findByText("Posting to 5200 Groceries…")).toBeInTheDocument();
+      await expect(await body.findByText("Posted to 5200 Groceries")).toBeInTheDocument();
+      await expect(body.queryByText("Posting to 5200 Groceries…")).not.toBeInTheDocument();
+    });
+
+    await step("its action runs and closes it", async () => {
+      await userEvent.click(body.getByRole("button", { name: "Undo" }));
+      await expect(body.queryByText("Posted to 5200 Groceries")).not.toBeInTheDocument();
+      await expect(body.getByText("Back in review")).toBeInTheDocument();
+    });
+  },
+};
+
 export const AppearsAndAutoDismisses: Story = {
   render: () => (
     <ToastProvider durationMs={800}>

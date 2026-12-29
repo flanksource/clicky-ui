@@ -4,6 +4,7 @@ import { Button } from "../components/button";
 import { InputField } from "../components/InputField";
 import { Modal } from "./Modal";
 import { ModalProvider } from "./ModalProvider";
+import { ToastProvider } from "./Toast";
 import {
   useModal,
   type HostedModalProps,
@@ -304,6 +305,14 @@ function RenameReportForm({ modalProps, initialDraft, submit }: HostedModalProps
           const draft = { name: name.trim() };
           void submit({
             draft,
+            ...(initialDraft.toast
+              ? {
+                  toast: {
+                    pending: `Renaming to ${draft.name}…`,
+                    success: (saved: string) => ({ message: `Renamed to ${saved}`, tone: "success" as const }),
+                  },
+                }
+              : {}),
             request: () => new Promise<ModalSubmissionResult<string>>((resolve) => {
               window.setTimeout(() => {
                 resolve(draft.name.toLowerCase() === "taken"
@@ -384,4 +393,34 @@ export const OptimisticSubmission: Story = {
       </ModalProvider>
     );
   },
+};
+
+function RenameWithToast() {
+  const { openModal } = useModal();
+  return (
+    <Button
+      type="button"
+      onClick={() => openModal("renameReport", { name: "Weekly report", toast: true })}
+    >
+      Rename report
+    </Button>
+  );
+}
+
+export const DialogToToast: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Give a submission a `toast` and put a `ToastProvider` above the `ModalProvider`: the dialog becomes a toast that turns into the result. A failure reopens the dialog with its draft. Use the name `Taken` to see that.",
+      },
+    },
+  },
+  render: () => (
+    <ToastProvider>
+      <ModalProvider scope="storybook:demo:toast-reports" forms={reportForms}>
+        <RenameWithToast />
+      </ModalProvider>
+    </ToastProvider>
+  ),
 };

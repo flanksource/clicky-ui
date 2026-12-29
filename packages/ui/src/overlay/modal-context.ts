@@ -1,5 +1,9 @@
 import { createContext, useContext, type ComponentType } from "react";
 import type { ModalProps } from "./Modal";
+import type { SubmissionRequest } from "./submission";
+import type { SubmissionToast } from "./toast-context";
+
+export type { ModalSubmissionResult } from "./submission";
 
 export type ModalDraft = Record<string, unknown>;
 
@@ -11,15 +15,16 @@ type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
-export type ModalSubmissionResult<T> =
-  | { status: "success"; value: T }
-  | { status: "rejected"; error: string }
-  | { status: "unknown"; error?: string };
-
 export type ModalSubmission<T> = {
   draft: ModalDraft;
   /** Return a rejection when the server confirms the write failed. A throw leaves the outcome unknown. */
-  request: () => Promise<ModalSubmissionResult<T>>;
+  request: SubmissionRequest<T>;
+  /**
+   * Shows the submission as a toast that turns into its result, instead of the
+   * pending card. Needs a `ToastProvider` above the `ModalProvider`. A failure
+   * reopens the form either way.
+   */
+  toast?: SubmissionToast<T>;
   /** Runs after success. Handle callback errors independently from the mutation. */
   onSuccess?: (value: T) => void | Promise<void>;
 };
