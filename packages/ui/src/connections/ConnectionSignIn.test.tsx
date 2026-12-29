@@ -63,7 +63,7 @@ describe("ConnectionSignIn", () => {
     expect(tab.location.href).toBe(LOGIN);
     expect(screen.getByRole("link", { name: "open the sign-in page" })).toHaveAttribute("href", LOGIN);
 
-    await settle(SIGN_IN_POLL_MS);
+    await settle(SIGN_IN_POLL_MS / 2);
     expect(screen.getByRole("status")).toHaveTextContent("Finish signing in");
     await settle(SIGN_IN_POLL_MS);
     expect(screen.getByRole("status")).toHaveTextContent("Signed in as ada@example.com");
@@ -134,10 +134,13 @@ describe("ConnectionSignIn", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await settle();
+    const polls = () => requests.filter((asked) => asked === at(BETA, "/s1")).length;
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await settle();
+    const before = polls();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
     await settle(SIGN_IN_POLL_MS * 2);
-    expect(requests).not.toContain(at(BETA, "/s1"));
+    expect(polls()).toBe(before);
 
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await settle(SIGN_IN_POLL_MS);

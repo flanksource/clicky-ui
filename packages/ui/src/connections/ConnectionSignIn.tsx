@@ -1,4 +1,5 @@
 import { Button } from "../components/button";
+import { QueryClientFallback } from "../components/query-client-fallback";
 import { UiCheckFilled, UiWarningCircleFilled } from "../icons";
 import { useConnectionSignIn, type ConnectionSignInView } from "./useConnectionSignIn";
 
@@ -8,9 +9,17 @@ import { useConnectionSignIn, type ConnectionSignInView } from "./useConnectionS
  * uses no login.
  */
 export function ConnectionSignIn({ apiBase, connection }: { apiBase: string; connection: string }) {
+  return (
+    <QueryClientFallback>
+      <PickedConnectionSignIn key={connection} apiBase={apiBase} connection={connection} />
+    </QueryClientFallback>
+  );
+}
+
+function PickedConnectionSignIn({ apiBase, connection }: { apiBase: string; connection: string }) {
   const { view, check, signIn, cancel } = useConnectionSignIn(apiBase, connection);
   if (!view) return null;
-  return <ConnectionSignInStatusView view={view} onSignIn={() => void signIn()} onCheck={() => void check()} onCancel={cancel} />;
+  return <ConnectionSignInStatusView view={view} onSignIn={signIn} onCheck={check} onCancel={cancel} />;
 }
 
 export type ConnectionSignInStatusViewProps = {
