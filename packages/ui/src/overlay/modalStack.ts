@@ -112,11 +112,11 @@ export function useModalStack(open: boolean): ModalStackPosition {
 export function useEscapeLayer(open: boolean, onEscape: () => void, enabled = true) {
   const id = useId();
   const onEscapeRef = useRef(onEscape);
-  onEscapeRef.current = onEscape;
   const entryRef = useRef<EscapeLayer | null>(null);
 
   // A dismissed layer that re-rendered without closing owns Escape again.
   useEffect(() => {
+    onEscapeRef.current = onEscape;
     if (entryRef.current) entryRef.current.dismissed = false;
   });
 
