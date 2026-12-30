@@ -216,12 +216,17 @@ function AccordionItemSummary({
   return (
     <>
       {summary.glyph ? <ItemGlyph glyph={summary.glyph} /> : <ItemIcon icon={icon} />}
-      <span className={cn("shrink-0 font-medium", labelSizeClass[size])}>{summary.title}</span>
-      <ItemBadge badge={summary.badge} compact={compact} />
-      <ItemBadges badges={summary.badges} compact={compact} />
+      {/* A narrow row gives up the summary and badges before the title. */}
+      <span className={cn("min-w-0 truncate font-medium", labelSizeClass[size])}>{summary.title}</span>
+      {(summary.badge || !!summary.badges?.length) && (
+        <span className="flex min-w-0 shrink-[999] items-center gap-1.5 overflow-hidden">
+          <ItemBadge badge={summary.badge} compact={compact} />
+          <ItemBadges badges={summary.badges} compact={compact} />
+        </span>
+      )}
       {summary.flagged && <RequiredMark />}
       {summary.summary && (
-        <code className="truncate font-mono text-xs text-muted-foreground">
+        <code className="min-w-0 shrink-[999] truncate font-mono text-xs text-muted-foreground">
           {summary.summary}
         </code>
       )}
