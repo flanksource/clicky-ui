@@ -234,7 +234,12 @@ export function QuestionDecisionControls({
       {questions.map((question) => (
         <fieldset key={question.id} className="space-y-1.5">
           <legend className="text-sm font-medium text-foreground">
-            {question.text}
+            {question.context && (
+              <span className="block text-[11px] uppercase text-muted-foreground">
+                {question.context}
+              </span>
+            )}
+            <span className="block whitespace-pre-wrap break-words">{question.text}</span>
           </legend>
           {question.options.map((option) =>
             question.multiSelect ? (

@@ -283,6 +283,7 @@ describe("SessionViewer", () => {
               questions: [
                 {
                   id: "scope",
+                  header: "Scope",
                   question: "Which scope?",
                   options: [{ label: "Project", value: "project" }],
                 },
@@ -294,6 +295,10 @@ describe("SessionViewer", () => {
       />,
     );
 
+    // Asked once, in the form that answers it.
+    expect(screen.getByText("Which scope?")).toBeInTheDocument();
+    expect(screen.getByText("Scope")).toBeInTheDocument();
+    expect(screen.getByText("Project")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Send answer/ })).toBeDisabled();
     expect(
       screen.queryByLabelText("Which scope? additional details"),
