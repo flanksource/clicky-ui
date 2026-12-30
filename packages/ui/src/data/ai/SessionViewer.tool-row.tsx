@@ -327,6 +327,7 @@ function QuestionToolBody({
     ? questionsFromApproval(typedQuestions)
     : questionsFromToolInput(event.toolInput);
   const answers = answersFromToolResponse(event.toolResponse, questions);
+  const answerable = event.pending ? onDecision : undefined;
   const summary = summarizeToolInput(
     event.tool ?? "",
     event.toolInput,
@@ -365,7 +366,8 @@ function QuestionToolBody({
       {open && (
         <div className="mt-1.5 space-y-1.5">
           {questions.length > 0 ? (
-            questions.map((question, index) => (
+            // The form asks the questions itself.
+            !answerable && questions.map((question, index) => (
               <QuestionCard
                 key={`${question.id}-${index}`}
                 question={question}
@@ -387,12 +389,12 @@ function QuestionToolBody({
               <ResponseBlock response={event.toolResponse} />
             </div>
           )}
-          {event.pending && onDecision && (
+          {answerable && (
             <QuestionDecisionControls
               event={event}
               request={event.approvalRequest}
               questions={questions}
-              onDecision={onDecision}
+              onDecision={answerable}
             />
           )}
           {costFooter}
