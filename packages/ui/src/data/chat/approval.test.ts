@@ -82,6 +82,18 @@ describe("Captain chat sessions", () => {
     );
   });
 
+  it("sends the person's answers with the approval", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(session));
+    const updatedInput = { answers: { "1": "Savings" } };
+
+    await postToolApproval(
+      { sessionsApi: "/api/chat/sessions", sessionId: "s-1", approvalId: "a-1", approved: true, updatedInput },
+      fetchMock,
+    );
+
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({ approved: true, updatedInput });
+  });
+
   it("forks the encoded Captain session identity", async () => {
     const fork = { id: "fork-1", forkedFrom: "session/1", messages: [] };
     const fetchMock = vi

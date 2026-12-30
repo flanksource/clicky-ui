@@ -376,3 +376,12 @@ export interface ToolResultRenderArgs {
 }
 
 export type ToolResultRenderer = (args: ToolResultRenderArgs) => ReactNode;
+
+/** Answers a tool approval. `updatedInput` carries what the person supplied with
+ *  an approval, such as the answers to a question. */
+export type ToolApprovalHandler = (
+  approvalId: string,
+  approved: boolean,
+  reason?: string,
+  updatedInput?: Record<string, unknown>,
+) => void | Promise<unknown>;

@@ -160,6 +160,7 @@ export function useChatSession(options: SessionOptions) {
     id: string,
     approved: boolean,
     reason?: string,
+    updatedInput?: Record<string, unknown>,
   ) => {
     const approvalThreadId = threadId;
     setApprovalError(undefined);
@@ -181,6 +182,7 @@ export function useChatSession(options: SessionOptions) {
         approvalId: id,
         approved,
         ...(reason ? { reason } : {}),
+        ...(updatedInput ? { updatedInput } : {}),
       });
       if (activeThreadRef.current !== approvalThreadId) return;
       if (session.id !== approvalThreadId) {

@@ -19,7 +19,14 @@ const FILE_EDIT_TOOLS = new Set([
   "apply_patch",
 ]);
 const PLAN_TOOLS = new Set(["TodoWrite", "Plan", "update_plan"]);
-const QUESTION_TOOLS = new Set(["AskUserQuestion", "request_user_input"]);
+/** Tools an agent asks a person questions with: `ask_user` is Captain chat's,
+ *  `todo_ask` is Gavel's. */
+export const QUESTION_TOOLS = new Set([
+  "AskUserQuestion",
+  "request_user_input",
+  "ask_user",
+  "todo_ask",
+]);
 const TEXT_OUTPUT_TOOLS = new Set([
   "Grep",
   "Glob",

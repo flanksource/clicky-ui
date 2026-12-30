@@ -10,8 +10,11 @@ import {
   UiClock,
   UiWrench,
 } from "../../icons";
-import type { AnyToolPart, ToolMeta, ToolResultRenderer } from "./types";
+import type { AnyToolPart, ToolApprovalHandler, ToolMeta, ToolResultRenderer } from "./types";
 import { toolPartName } from "./types";
+import type { SessionQuestion } from "../ai/SessionViewer.input";
+import { pendingQuestions } from "./pending-questions";
+import { ToolQuestion } from "./ToolQuestion";
 import { normalizeToolOutput } from "./tool-render/normalize";
 import { useToolRenderRegistry } from "./tool-render/context";
 import {
@@ -29,9 +32,7 @@ export type ToolCallProps = {
   /** Respond to an approval request (only used when state is
    *  `approval-requested`). Receives the approval id, the decision, and an
    *  optional reason. */
-  onApprove?:
-    | ((approvalId: string, approved: boolean, reason?: string) => void | Promise<unknown>)
-    | undefined;
+  onApprove?: ToolApprovalHandler | undefined;
   renderToolResult?: ToolResultRenderer;
   /** Catalog entry for this tool. Defaults to the registry's catalog lookup. */
   tool?: ToolMeta | undefined;
@@ -94,6 +95,7 @@ export function ToolCall({
   className,
 }: ToolCallProps) {
   const needsApproval = part.state === "approval-requested";
+  const questions = pendingQuestions(part, onApprove !== undefined);
   const [userOpen, setOpen] = useState(defaultOpen || needsApproval);
   // A nested approval must stay reachable, so it holds its parent open.
   const open =
@@ -120,7 +122,6 @@ export function ToolCall({
     options: registry.options,
   };
 
-  const inputView = defaultToolInputView(base);
   // The header keeps the tool name in its own element; a summary renders beside
   // it (ToolCall.test.tsx matches the name by exact text).
   const summary = registry.resolveSummary({ ...base, defaultView: null });
@@ -138,7 +139,7 @@ export function ToolCall({
           <span className="truncate font-mono text-xs">{name}</span>
           <Icon
             icon={status.icon}
-            title={STATUS_LABEL[part.state]}
+            title={statusLabel(part.state, questions)}
             className={cn("size-3 shrink-0", status.className)}
           />
           {subcalls.length > 0 ? (
@@ -161,8 +162,7 @@ export function ToolCall({
         <div data-slot="tool-call-details" className="space-y-1 pl-4 pt-0.5">
           {/* An approval-requested call force-opens, so this params table is
               what the user reads before approving a write. */}
-          {registry.resolveInput({ ...base, defaultView: inputView }) ??
-            inputView}
+          <ToolInput base={base} registry={registry} questions={questions} />
           <ToolOutput
             part={part}
             base={base}
@@ -191,9 +191,30 @@ export function ToolCall({
         </div>
       )}
 
-      {needsApproval && <ApprovalControls part={part} onApprove={onApprove} />}
+      {needsApproval && (
+        <ApprovalControls part={part} questions={questions} onApprove={onApprove} />
+      )}
     </div>
   );
+}
+
+function statusLabel(state: ToolState, questions: SessionQuestion[]): string {
+  return questions.length > 0 ? "Awaiting answer" : STATUS_LABEL[state];
+}
+
+/** The input surface. The answer form already shows a pending question. */
+function ToolInput({
+  base,
+  registry,
+  questions,
+}: {
+  base: ToolRenderBaseContext;
+  registry: ToolRenderRegistry;
+  questions: SessionQuestion[];
+}) {
+  if (questions.length > 0) return null;
+  const inputView = defaultToolInputView(base);
+  return registry.resolveInput({ ...base, defaultView: inputView }) ?? inputView;
 }
 
 function hasPendingApproval(
@@ -214,21 +235,27 @@ function subcallsLabel(subcalls: AnyToolPart[]): string {
   return running > 0 ? `${count} · ${running} running` : count;
 }
 
-/** Approve/Deny controls shown while a tool call awaits human approval. The
+/** Approve/Deny controls shown while a tool call awaits human approval, or the
+ *  answer form when it asked questions. The
  *  approval id comes from the part's `approval` envelope (AI SDK v6). While a
  *  returned decision promise is in flight the clicked button shows progress
  *  and both are disabled. */
 function ApprovalControls({
   part,
+  questions,
   onApprove,
 }: {
   part: AnyToolPart;
+  questions: SessionQuestion[];
   onApprove: ToolCallProps["onApprove"];
 }) {
   const [pending, setPending] = useState<"approve" | "deny">();
   const [error, setError] = useState<string>();
   const approval = "approval" in part ? part.approval : undefined;
   if (!approval || !onApprove) return null;
+  if (questions.length > 0) {
+    return <ToolQuestion part={part} questions={questions} onApprove={onApprove} />;
+  }
   const decide = async (approved: boolean) => {
     setPending(approved ? "approve" : "deny");
     setError(undefined);
