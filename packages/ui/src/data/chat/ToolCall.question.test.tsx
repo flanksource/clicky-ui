@@ -77,6 +77,18 @@ describe("ToolCall questions", () => {
     );
   });
 
+  it.each([
+    { first: "shared", second: "shared" },
+    { first: "2", second: undefined },
+  ])("keeps approval controls for colliding question IDs $first and $second", ({ first, second }) => {
+    const questions = [{ id: first, text: "Account?" }, { id: second, text: "Reason?" }];
+    render(<ToolCall part={{ ...asking, input: { questions } } as DynamicToolUIPart} onApprove={vi.fn()} />);
+
+    expect(screen.queryByRole("button", { name: "Send answer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deny" })).toBeInTheDocument();
+  });
+
   it("falls back to approve and deny when the questions cannot be read", () => {
     render(<ToolCall part={{ ...asking, input: {} } as DynamicToolUIPart} onApprove={vi.fn()} />);
 

@@ -93,6 +93,24 @@ describe("SessionApprovalsPanel", () => {
     expect(screen.getByText("Needs manual review")).toBeInTheDocument();
   });
 
+  it("forwards answers from a question without a typed request to onResolve", async () => {
+    const onResolve = vi.fn();
+    const request = pendingRequest({
+      tool: "ask_user",
+      input: { questions: [{ id: "account", text: "Which account?" }] },
+    });
+    render(<SessionApprovalsPanel approvals={undefined} requests={[request]} onResolve={onResolve} />);
+
+    fireEvent.change(screen.getByLabelText("Which account? answer"), { target: { value: "Savings" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+
+    await vi.waitFor(() =>
+      expect(onResolve).toHaveBeenCalledExactlyOnceWith("approval-1", "approve", undefined, {
+        answers: { account: "Savings" },
+      }),
+    );
+  });
+
   it("invokes onResolve with the approval id and approve action", async () => {
     const onResolve = vi.fn().mockResolvedValue(undefined);
     render(

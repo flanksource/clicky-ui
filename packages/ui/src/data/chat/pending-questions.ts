@@ -6,7 +6,9 @@ import { toolPartName, type AnyToolPart } from "./types";
  *  call, for one whose questions cannot be read, and where nobody can answer. */
 export function pendingQuestions(part: AnyToolPart, answerable: boolean): SessionQuestion[] {
   if (!answerable || part.state !== "approval-requested" || !QUESTION_TOOLS.has(toolPartName(part))) return [];
-  return questionsFromToolInput(part.input as Record<string, unknown> | undefined).map((question) => ({
+  const questions = questionsFromToolInput(part.input as Record<string, unknown> | undefined);
+  if (new Set(questions.map(({ id }) => id)).size !== questions.length) return [];
+  return questions.map((question) => ({
     ...question,
     text: question.context ? `${question.text} (${question.context})` : question.text,
     isOther: true,
