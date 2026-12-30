@@ -475,6 +475,10 @@ export interface FieldControl {
   // sibling `input[data-jsf-input]`. Set by a pre-extension; clicky-ui only
   // positions it — the consumer owns the node.
   prefix?: ReactNode;
+  // A small control beside the label, for a field whose control has no input to
+  // hold a `prefix`. Where the label is not drawn (a list item, a table cell) it
+  // sits beside the control. Set by a pre-extension.
+  labelAction?: ReactNode;
 
   // number
   minimum?: number;

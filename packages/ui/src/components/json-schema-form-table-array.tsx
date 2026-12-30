@@ -156,10 +156,11 @@ export function TableArray({
       ...(ctx.rootValue ? { rootValue: ctx.rootValue } : {}),
       ...(ctx.onRootChange ? { onRootChange: ctx.onRootChange } : {}),
     };
-    let column: FieldControl | null = resolveControl({ key: col, prop, required: false, value: undefined, onChange: () => {} });
+    const resolve = (schema: JsonSchemaProperty) => resolveControl({ key: col, prop: schema, required: false, value: undefined, onChange: () => {}, extensions: ctx.extensions });
+    let column: FieldControl | null = resolve(prop);
     for (const ext of ctx.pre) {
       if (!column) break;
-      column = ext(column, { key: col, prop, value: undefined, ...roots });
+      column = ext(column, { key: col, prop, value: undefined, resolve, ...roots });
     }
     if (!column) return header;
     return applyPostExtensions(column, { label: header, value: null }, ctx.post, roots).label;

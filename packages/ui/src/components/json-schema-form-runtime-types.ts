@@ -106,6 +106,14 @@ export interface PreExtensionContext {
   onRootChange?: (next: Record<string, unknown>) => void;
   /** The object holding the field, when the field is one of an object's properties. */
   parent?: FieldParent;
+  /** The control the form would draw for this field if it had another schema. */
+  resolve: (prop: JsonSchemaProperty) => FieldControl;
+  /** RFC 6901 pointer to the field; unset for a table column, which names no single value. */
+  instancePath?: string;
+  /** Whether the form, or the object holding the field, takes no edits. */
+  readOnly?: boolean;
+  /** The extensions' own notes, kept for as long as the form is mounted. Written in event handlers only. */
+  memory?: Map<string, unknown>;
 }
 
 export type PreExtension = (
@@ -204,6 +212,8 @@ export interface RenderContext extends FormErrorContext {
   // has no first item to seed, so an empty one stays visible only while its path
   // is here.
   revealedLists: { paths: ReadonlySet<string>; reveal: (path: string) => void };
+  // See PreExtensionContext.memory.
+  memory: Map<string, unknown>;
   // Resolved form layout (mode + inline width caps); see FormLayout.
   layout: FormLayout;
   // Form-wide size token scaling inputs and labels; see FormSize.

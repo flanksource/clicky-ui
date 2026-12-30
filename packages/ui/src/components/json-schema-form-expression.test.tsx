@@ -1,0 +1,161 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { JsonSchemaForm } from "./JsonSchemaForm";
+import { defineFormExtension, type FormExtension } from "./json-schema-form-extension-api";
+import { expressionExtension, type TryExpressionProps } from "./json-schema-form-expression";
+import type { JsonSchemaObject, JsonSchemaProperty } from "./json-schema-form-types";
+
+const CEL = { type: "object", required: ["$cel"], properties: { $cel: { type: "string" } }, additionalProperties: false } as JsonSchemaProperty;
+const FILE = { type: "object", required: ["$file"], properties: { $file: { type: "string" } }, additionalProperties: false } as JsonSchemaProperty;
+const or = (title: string, ...branches: JsonSchemaProperty[]) => ({ title, oneOf: [...branches, CEL] }) as JsonSchemaProperty;
+
+const file = {
+  id: "file",
+  label: "File",
+  owns: (branch: JsonSchemaProperty) => branch.properties?.$file !== undefined,
+  matches: (value: unknown) => typeof value === "object" && value !== null && "$file" in value,
+  seed: () => ({ $file: "" }),
+  render: ({ field, value, onChange, fieldId }: Parameters<NonNullable<FormExtension["formats"]>[string]>[0]) => (
+    <span>{field.prefix}<input id={fieldId} value={(value as { $file: string }).$file} onChange={(event) => onChange({ $file: event.target.value })} /></span>
+  ),
+};
+
+function Harness({ properties, initial = {}, onChange, extension = expressionExtension({ sources: [file] }), readOnly = false, required = [], mode = "inline" }: {
+  properties: Record<string, JsonSchemaProperty>; initial?: Record<string, unknown>; onChange?: (next: Record<string, unknown>) => void;
+  extension?: FormExtension | null; readOnly?: boolean; required?: string[];
+}) {
+  const [value, setValue] = useState(initial);
+  const [extensions] = useState(() => (extension ? [extension] : []));
+  return (
+    <>
+      <JsonSchemaForm schema={{ type: "object", properties, required } as JsonSchemaObject} value={value} extensions={extensions} readOnly={readOnly} layout={{ mode }} showPreferencesMenu={false}
+        onChange={(next) => { setValue(next); onChange?.(next); }} />
+      <button type="button" onClick={() => setValue({ list: [...(value.list as unknown[])].reverse() })}>Reverse</button>
+      <output>{JSON.stringify(value)}</output>
+    </>
+  );
+}
+
+const written = () => JSON.parse(screen.getByRole("status").textContent!) as Record<string, unknown>;
+const toggle = (name: string) => screen.getByRole("button", { name });
+const inInput = (button: HTMLElement) => button.closest("[data-jsf-control]") !== null;
+const inLabel = (button: HTMLElement) => button.closest("[data-jsf-label]") !== null;
+
+describe("expressionExtension", () => {
+  it.each([
+    ["text", or("Field", { type: "string" }), "textbox", "input"],
+    ["number", or("Field", { type: "number" }), "textbox", "input"],
+    ["enum", or("Field", { type: "string", enum: ["a", "b"] }), "combobox", "input"],
+    ["boolean", or("Field", { type: "boolean" }), "switch", "label"],
+    ["segmented enum", or("Field", { type: "string", enum: ["a", "b"], "x-enum-display": "segmented" }), "radiogroup", "label"],
+  ])("draws a %s field as itself with the icon in the %s", (_kind, prop, role, place) => {
+    render(<Harness properties={{ field: prop }} />);
+    const button = toggle("Use CEL for Field");
+    expect({ control: screen.getAllByRole(role).length, input: inInput(button), label: inLabel(button), formats: screen.queryByRole("radiogroup", { name: "Field format" }) })
+      .toEqual({ control: 1, input: place === "input", label: place === "label", formats: null });
+  });
+
+  it.each([
+    ["list", or("Field", { type: "array", items: { type: "string" } })],
+    ["object", or("Field", { type: "object", properties: { name: { type: "string", title: "Name" } } })],
+  ])("puts the icon beside the label of a %s", (_kind, prop) => {
+    render(<Harness properties={{ field: prop }} />);
+    expect(inLabel(toggle("Use CEL for Field"))).toBe(true);
+  });
+
+  it("switches to an expression and back, keeping what each held", () => {
+    render(<Harness properties={{ name: or("Name", { type: "string" }) }} initial={{ name: "hi" }} />);
+    fireEvent.click(toggle("Use CEL for Name"));
+    expect(written()).toEqual({ name: { $cel: "" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "build.stdout" } });
+    expect(written()).toEqual({ name: { $cel: "build.stdout" } });
+    fireEvent.click(toggle("Use a plain value for Name"));
+    expect(written()).toEqual({ name: "hi" });
+    fireEvent.click(toggle("Use CEL for Name"));
+    expect(written()).toEqual({ name: { $cel: "build.stdout" } });
+  });
+
+  it("keeps the keyboard on the icon across a switch", async () => {
+    render(<Harness properties={{ name: or("Name", { type: "string" }) }} />);
+    toggle("Use CEL for Name").focus();
+    fireEvent.click(toggle("Use CEL for Name"));
+    await waitFor(() => expect(document.activeElement).toBe(toggle("Use a plain value for Name")));
+  });
+
+  it("leaves an optional field out when it goes back to nothing, and seeds a required one", () => {
+    render(<Harness properties={{ a: or("A", { type: "string" }), b: or("B", { type: "string" }) }} required={["b"]} initial={{ a: { $cel: "x" }, b: { $cel: "y" } }} />);
+    fireEvent.click(toggle("Use a plain value for A"));
+    fireEvent.click(toggle("Use a plain value for B"));
+    expect(written()).toEqual({ b: "" });
+    fireEvent.change(screen.getByRole("textbox", { name: "A" }), { target: { value: "x" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "A" }), { target: { value: "" } });
+    expect(written()).toEqual({ b: "" });
+  });
+
+  it("offers a menu when there are more than two ways to give the value", async () => {
+    render(<Harness properties={{ input: or("Input", { type: "string" }, FILE) }} initial={{ input: "hi" }} />);
+    fireEvent.click(toggle("How Input is given: Plain"));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Plain", "CEL", "File"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "File" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Input" }), { target: { value: "a.json" } });
+    expect(written()).toEqual({ input: { $file: "a.json" } });
+    fireEvent.click(toggle("How Input is given: File"));
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Plain" }));
+    expect(written()).toEqual({ input: "hi" });
+  });
+
+  it("keeps the choice between the other branches", () => {
+    render(<Harness properties={{ field: or("Field", { type: "string", title: "One" }, { type: "array", title: "Pairs", items: { type: "object", properties: { a: { type: "string" } } } }) }} />);
+    expect({ formats: within(screen.getByRole("radiogroup", { name: "Field format" })).getAllByRole("radio").map((radio) => radio.textContent), label: inLabel(toggle("Use CEL for Field")) })
+      .toEqual({ formats: ["One", "Pairs"], label: true });
+  });
+
+  it("does not bring a value back in another item's row once the list is reordered", () => {
+    render(<Harness properties={{ list: { type: "array", title: "List", items: or("", { type: "string" }) } }} initial={{ list: ["one", "two"] }} />);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Use CEL/ })[0]!);
+    expect(written()).toEqual({ list: [{ $cel: "" }, "two"] });
+    fireEvent.click(screen.getByRole("button", { name: "Reverse" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Use a plain value/ }));
+    expect(written()).toEqual({ list: ["two", ""] });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Use CEL/ })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: /^Use a plain value/ }));
+    expect(written()).toEqual({ list: ["two", ""] });
+  });
+
+  it("puts the icon beside a control whose label is not drawn", () => {
+    render(<Harness properties={{ list: { type: "array", title: "List", "x-layout": "table", items: { type: "object", properties: { on: or("On", { type: "boolean" }) } } } as JsonSchemaProperty }} initial={{ list: [{ on: true }] }} />);
+    fireEvent.click(toggle("Use CEL for On"));
+    expect(written()).toEqual({ list: [{ on: { $cel: "" } }] });
+  });
+
+  it("draws an always-CEL field with a fixed icon and the host's try button", () => {
+    const TryIt = ({ value, always, onChange }: TryExpressionProps) => <button type="button" onClick={() => onChange("true")}>{`Try ${value} ${String(always)}`}</button>;
+    const Host = expressionExtension({ TryIt });
+    render(<Harness extension={Host} properties={{ if: { type: "string", format: "cel", title: "If" }, name: or("Name", { type: "string" }) }} initial={{ if: "a\nb", name: { $cel: "c" } }} />);
+    expect({ rows: (screen.getByRole("textbox", { name: "If" }) as HTMLTextAreaElement).rows, toggles: screen.queryByRole("button", { name: /for If$/ }) }).toEqual({ rows: 2, toggles: null });
+    fireEvent.click(screen.getByRole("button", { name: /^Try a/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Try c false" }));
+    expect(written()).toEqual({ if: "true", name: { $cel: "true" } });
+  });
+
+  it("shows no buttons in a read-only form", () => {
+    render(<Harness readOnly properties={{ name: or("Name", { type: "string" }), on: or("On", { type: "boolean" }) }} initial={{ name: { $cel: "build.stdout" }, on: true }} />);
+    expect({ shown: screen.getByText("build.stdout").tagName !== "TEXTAREA", buttons: screen.queryAllByRole("button", { name: /CEL|plain/ }) }).toEqual({ shown: true, buttons: [] });
+  });
+
+  it("previews an expression as its text in the properties layout", () => {
+    render(<Harness mode="properties" properties={{ if: { type: "string", format: "cel", title: "If" }, name: or("Name", { type: "string" }) }} initial={{ if: "a == b", name: { $cel: "build.stdout" } }} />);
+    expect([screen.queryByText("a == b") !== null, screen.queryByText("build.stdout") !== null, screen.queryByText("$cel")]).toEqual([true, true, null]);
+  });
+
+  it("leaves a host's own format, and a form without it, alone", () => {
+    const own = defineFormExtension({ name: "own", formats: { own: ({ field }) => <span>own {field.label}</span> } });
+    const { rerender } = render(<Harness key="own" extension={{ ...own, pre: expressionExtension().pre! }} properties={{ url: { ...or("Url", { type: "string" }), format: "own" } }} />);
+    expect([screen.queryByText("own Url") !== null, screen.queryByRole("button", { name: /CEL/ })]).toEqual([true, null]);
+    const onChange = vi.fn();
+    rerender(<Harness key="none" extension={null} onChange={onChange} properties={{ name: or("Name", { type: "string" }) }} />);
+    expect([screen.queryByRole("radiogroup", { name: "Name format" }) !== null, screen.queryByRole("button", { name: /CEL/ }), onChange.mock.calls]).toEqual([true, null, []]);
+  });
+});

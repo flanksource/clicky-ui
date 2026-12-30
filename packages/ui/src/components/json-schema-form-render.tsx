@@ -177,6 +177,18 @@ function ownsReadOnlyRendering(kind: FieldControl["kind"]): boolean {
   );
 }
 
+function resolveWithIcon(args: FieldArgs, ctx: RenderContext): FieldControl {
+  const base = resolveControl({ ...args, extensions: ctx.extensions });
+  if (ctx.showTypeIcons && base.labelIcon == null) {
+    const icons = { string: UiText, textarea: UiText, markdown: UiText, date: UiCalendar, boolean: UiToggleOff, number: UiListNumbers, array: UiArray, object: UiCode2, "string-map": UiCode2, enum: UiListDashes };
+    if (base.kind in icons) {
+      const Glyph = icons[base.kind as keyof typeof icons];
+      base.labelIcon = <Glyph />;
+    }
+  }
+  return base;
+}
+
 // buildField resolves a control, applies the pre-extensions (any returning
 // null drops the field), renders the value node, then applies the
 // post-extensions to the {label, value} node pair.
@@ -204,14 +216,9 @@ function buildField(
   // A const already holding its value is a fixed discriminator (the union
   // selector chose it); there is nothing to edit, so it is not shown.
   if (args.prop.const !== undefined && args.prop["x-hidden"] !== false && args.value === args.prop.const && hide("hidden: const discriminator")) return null;
-  const base = resolveControl({ ...args, extensions: ctx.extensions });
-  if (ctx.showTypeIcons && base.labelIcon == null) {
-    const icons = { string: UiText, textarea: UiText, markdown: UiText, date: UiCalendar, boolean: UiToggleOff, number: UiListNumbers, array: UiArray, object: UiCode2, "string-map": UiCode2, enum: UiListDashes };
-    if (base.kind in icons) {
-      const Glyph = icons[base.kind as keyof typeof icons];
-      base.labelIcon = <Glyph />;
-    }
-  }
+  const resolve = (prop: JsonSchemaProperty) => resolveWithIcon({ ...args, prop }, ctx);
+  const instancePath = args.instancePath ?? appendInstancePath(ctx.instancePath, args.key);
+  const base = resolve(args.prop);
   let field: FieldControl | null = base;
   let beforeDrop: FieldControl = base;
   for (const ext of ctx.pre) {
@@ -224,6 +231,10 @@ function buildField(
       ...(ctx.rootValue ? { rootValue: ctx.rootValue } : {}),
       ...(ctx.onRootChange ? { onRootChange: ctx.onRootChange } : {}),
       ...(args.parent ? { parent: args.parent } : {}),
+      resolve,
+      instancePath,
+      readOnly: ctx.readOnly,
+      memory: ctx.memory,
     });
   }
   // Debug mode keeps a dropped field for inspection, as its control alone: the
@@ -247,7 +258,6 @@ function buildField(
   const view = field.readOnly === true;
   if (ctx.presentation) field = { ...field, readOnly: true };
 
-  const instancePath = args.instancePath ?? appendInstancePath(ctx.instancePath, args.key);
   const fieldId = fieldInputId(instancePath, ctx.idPrefix);
   // Resolve this field's errors before rendering its control, so the control can
   // carry aria-invalid / aria-describedby rather than leaving the error text
@@ -358,16 +368,23 @@ export function renderFieldNodes(
   const built = buildField(args, ctx);
   if (!built) return null;
   const FieldError = ctx.extensions.slots.FieldError ?? FieldErrorText;
+  // Callers draw the value alone, so what sits beside the label goes with it.
+  const value = built.field.labelAction ? (
+    <div className="flex min-w-0 items-start gap-1">
+      <span className="inline-flex h-control-h shrink-0 items-center">{built.field.labelAction}</span>
+      <div className="min-w-0 flex-1">{built.value}</div>
+    </div>
+  ) : built.value;
   return {
     label: built.label,
     value:
       built.messages.length > 0 ? (
         <div className="flex min-w-0 flex-col gap-0.5">
-          {built.value}
+          {value}
           <FieldError id={fieldErrorId(built.fieldId)} errors={built.messages} />
         </div>
       ) : (
-        built.value
+        value
       ),
   };
 }
@@ -451,7 +468,7 @@ export function renderFieldRow(
     return <div className="col-span-full">{built.value}</div>;
   }
   const label = opts?.labelNode !== undefined ? opts.labelNode : opts?.labelOverride ? (
-    <label htmlFor={built.fieldId} className={cn("flex items-center gap-2 whitespace-nowrap font-medium", labelSizeClass[ctx.size])}>
+    <label data-jsf-label htmlFor={built.fieldId} className={cn("flex items-center gap-2 whitespace-nowrap font-medium", labelSizeClass[ctx.size])}>
       <LabelIcon icon={field.labelIcon} className="text-[15px] text-muted-foreground" />
       <span>{opts.labelOverride}</span>
       {field.required && <span className="text-destructive">*</span>}
@@ -466,6 +483,7 @@ export function renderFieldRow(
       {built.help === "hover" && hasFormHelp(field) && (
         <HelpHint label={opts.labelOverride} helper={<FormHelp field={field} />} />
       )}
+      {field.labelAction}
     </label>
   ) : (
     built.label
