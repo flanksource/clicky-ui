@@ -3,7 +3,7 @@ import { splitOnComboboxSeparators } from "../lib/combobox-values";
 import { moveInTree, type MenuOption } from "./combobox-tree";
 import type { ComboboxOption, ComboboxProps } from "./combobox-types";
 import type { ComboboxMenuState } from "./useComboboxMenuState";
-import type { ComboboxChoices } from "./useComboboxOptions";
+import { matchingOptions, type ComboboxChoices } from "./useComboboxOptions";
 import type { ComboboxSelection } from "./useComboboxSelection";
 
 export type ComboboxParts = {
@@ -158,11 +158,21 @@ function handleArrow(e: KeyboardEvent<HTMLInputElement>, { menu, choices, listRe
   return true;
 }
 
-function handleEnter(e: KeyboardEvent<HTMLInputElement>, { props, menuSearch, selection, menu, choices }: ComboboxParts, commands: ComboboxCommands) {
+// With no custom values to commit, Enter takes the first match instead of
+// discarding the query. Matched against the query itself, so a stale or pinned
+// row from `onSearch` is never picked.
+function firstMatch({ props, selection, menu }: ComboboxParts) {
+  const text = menu.query.trim().toLowerCase();
+  if (selection.multiple || (props.allowCustomValue ?? true) || !text) return undefined;
+  return matchingOptions(props.options, text).find((option) => !option.disabled);
+}
+
+function handleEnter(e: KeyboardEvent<HTMLInputElement>, parts: ComboboxParts, commands: ComboboxCommands) {
+  const { props, menuSearch, selection, menu, choices } = parts;
   if (menuSearch) e.preventDefault();
   const highlighted = choices.navOptions[menu.highlighted];
   const custom = selection.multiple || menuSearch ? choices.customEntry : null;
-  const chosen = highlighted && !highlighted.disabled ? highlighted : custom;
+  const chosen = highlighted && !highlighted.disabled ? highlighted : (custom ?? firstMatch(parts));
   if (menu.open && chosen) {
     e.preventDefault();
     commands.selectOption(chosen);

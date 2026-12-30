@@ -168,8 +168,85 @@ describe("Combobox strict mode (allowCustomValue=false)", () => {
     render(<Combobox value="" onChange={onChange} options={OPTIONS} allowCustomValue={false} />);
     const input = screen.getByRole("combobox");
     fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "Arch" } });
+    fireEvent.change(input, { target: { value: "zzz" } });
     fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  function typeAndEnter(input: HTMLElement, query: string) {
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: query } });
+    fireEvent.keyDown(input, { key: "Enter" });
+  }
+
+  it("selects the first match on Enter when nothing is highlighted", () => {
+    const onChange = vi.fn();
+    render(<Combobox value="" onChange={onChange} options={OPTIONS} allowCustomValue={false} />);
+    const input = screen.getByRole("combobox");
+    typeAndEnter(input, "arch");
+    expect(onChange.mock.calls).toEqual([["ArchiveDB"]]);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("skips disabled matches", () => {
+    const onChange = vi.fn();
+    const options = [
+      { value: "PrimaryDB", label: "PrimaryDB", disabled: true },
+      { value: "ArchiveDB", label: "ArchiveDB" },
+    ];
+    render(<Combobox value="" onChange={onChange} options={options} allowCustomValue={false} />);
+    typeAndEnter(screen.getByRole("combobox"), "db");
+    expect(onChange.mock.calls).toEqual([["ArchiveDB"]]);
+  });
+
+  it("selects nothing on Enter when every match is disabled", () => {
+    const onChange = vi.fn();
+    const options = [{ value: "PrimaryDB", label: "PrimaryDB", disabled: true }];
+    render(<Combobox value="" onChange={onChange} options={options} allowCustomValue={false} />);
+    typeAndEnter(screen.getByRole("combobox"), "primary");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("selects nothing on Enter for a blank query", () => {
+    const onChange = vi.fn();
+    render(<Combobox value="" onChange={onChange} options={OPTIONS} allowCustomValue={false} />);
+    typeAndEnter(screen.getByRole("combobox"), "  ");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("prefers the highlighted row over the first match", () => {
+    const onChange = vi.fn();
+    render(<Combobox value="" onChange={onChange} options={OPTIONS} allowCustomValue={false} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "db" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange.mock.calls).toEqual([["ArchiveDB"]]);
+  });
+
+  it("never picks a remote result that does not match the typed query", () => {
+    const onChange = vi.fn();
+    const props = { value: "IVS", onChange, onSearch: vi.fn(), allowCustomValue: false };
+    const { rerender } = render(<Combobox {...props} options={OPTIONS.slice(0, 2)} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "ledger" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+
+    rerender(<Combobox {...props} options={[{ value: "Ledger", label: "Ledger" }]} />);
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "ledger" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange.mock.calls).toEqual([["Ledger"]]);
+  });
+
+  it("leaves a multi-selection unchanged on Enter with nothing highlighted", () => {
+    const onChange = vi.fn();
+    render(<Combobox multiple value={[]} onChange={onChange} options={OPTIONS} allowCustomValue={false} />);
+    typeAndEnter(screen.getByRole("combobox"), "arch");
     expect(onChange).not.toHaveBeenCalled();
   });
 
