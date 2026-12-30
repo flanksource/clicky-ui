@@ -36,6 +36,7 @@ export function useRuntimeBarActions({
     specSections,
     specTabs,
     advancedLabel = "Advanced",
+    hideSource = false,
   } = props;
   const spec = value.spec ?? {};
   const visibleSections = specSections && new Set(specSections);
@@ -64,6 +65,9 @@ export function useRuntimeBarActions({
       effectiveModel: runRuntime.model,
       onChange: (next) => onChange({ ...value, spec: next }),
     }).filter((field) => {
+      if (hideSource && field.id === "setup.checkout.worktree.mode") {
+        return false;
+      }
       const section =
         field.id === "permissions.mode"
           ? "permissions"

@@ -45,7 +45,7 @@ export function RuntimeSegment({
       {...(header ? { header } : {})}
       menuClassName="max-h-[70vh] min-w-56 max-w-80 overflow-y-auto"
       className={cn(
-        "h-control-h min-w-0 border-l border-border first:border-l-0 [&>span]:min-w-0 [&>span]:w-full",
+        "h-control-h min-w-0 border-l border-border first:border-l-0 pointer-coarse:h-11 [&>span]:min-w-0 [&>span]:w-full",
         className,
       )}
       trigger={

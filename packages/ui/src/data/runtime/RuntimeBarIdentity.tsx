@@ -51,7 +51,7 @@ export function RuntimeBarIdentity({
   return (
     <div
       data-runtime-bar-section={measure ? undefined : "identity"}
-      className="flex h-control-h min-w-0 items-stretch"
+      className="flex h-control-h min-w-0 items-stretch pointer-coarse:h-11"
     >
       {measure ? (
         <IdentityMeasure>{modeCaption}</IdentityMeasure>
@@ -74,7 +74,7 @@ export function RuntimeBarIdentity({
         </RuntimeSegment>
       )}
       {measure ? (
-        <IdentityMeasure model>
+        <IdentityMeasure model picker={props.showModel}>
           <ModelCaption {...props} />
         </IdentityMeasure>
       ) : (
@@ -86,9 +86,12 @@ export function RuntimeBarIdentity({
 
 function IdentityMeasure({
   model = false,
+  picker = false,
   children,
 }: {
   model?: boolean;
+  /** The model picker draws its chevron in `pr-7`, outside the flow. */
+  picker?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -96,20 +99,28 @@ function IdentityMeasure({
       className={cn(
         "flex h-control-h items-center gap-1.5 border-l border-border px-density-2 first:border-l-0",
         model && "max-w-56 min-w-0",
+        picker && "pr-7",
       )}
     >
-      <RuntimeSegmentCaption>{children}</RuntimeSegmentCaption>
+      <RuntimeSegmentCaption hideChevron={picker}>
+        {children}
+      </RuntimeSegmentCaption>
     </div>
   );
 }
 
 function ModelCaption(props: RuntimeBarIdentityProps) {
   const brand = runtimeFamilyBrand(props.family);
-  const label = props.showModel
-    ? props.unavailable
+  const chosen = props.selectedModel?.label ?? props.model;
+  const inherited =
+    props.showModel && !props.unavailable && !chosen
+      ? props.inheritedModelLabel?.trim()
+      : undefined;
+  const label = !props.showModel
+    ? props.family.label
+    : props.unavailable
       ? "Unavailable selection"
-      : (props.selectedModel?.label ?? props.model ?? UNSPECIFIED_LABEL)
-    : props.family.label;
+      : chosen || inherited;
   return (
     <>
       {props.showModel && (
@@ -122,8 +133,16 @@ function ModelCaption(props: RuntimeBarIdentityProps) {
         />
       )}
       <span className="min-w-0 truncate font-mono text-xs font-semibold text-foreground">
-        {shortContextModelName(label)}
+        {label ? shortContextModelName(label) : "Choose a model"}
       </span>
+      {inherited && (
+        <>
+          {" "}
+          <span className="shrink-0 text-[11px] text-muted-foreground">
+            default
+          </span>
+        </>
+      )}
     </>
   );
 }
@@ -189,7 +208,7 @@ function RuntimeModelPicker(props: RuntimeBarIdentityProps) {
         props.unavailable ? "" : (props.selectedModel?.id ?? props.model ?? "")
       }
       options={options}
-      className="h-control-h min-w-0 max-w-56 flex-1 border-l border-border first:border-l-0"
+      className="h-control-h min-w-0 max-w-56 flex-1 border-l border-border first:border-l-0 pointer-coarse:h-11"
       triggerClassName="h-full rounded-none border-0 px-density-2 focus-visible:ring-inset aria-expanded:bg-muted"
       triggerContent={<ModelCaption {...props} />}
       onNew={(value) => ({ value, label: `Use custom: ${value}` })}

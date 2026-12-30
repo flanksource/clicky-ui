@@ -40,6 +40,11 @@ export type PromptRunEditorProps = {
   sandboxCatalog?: SpecRuntimeSandboxCatalog | undefined;
   /** Runtime bar offers only API modes and the catalog's substrate workspaces. */
   hosted?: boolean | undefined;
+  /**
+   * Drops the runtime bar's Source (worktree) setting, for a host that edits
+   * `spec.setup` with its own control. The value is left as it is.
+   */
+  hideSource?: boolean | undefined;
   /** Host-owned sandbox creation and credential-reference adapter. */
   sandboxCreate?: SpecRuntimeSandboxCreateConfig | undefined;
   reasoningEfforts?: string[] | undefined;

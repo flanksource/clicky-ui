@@ -80,8 +80,8 @@ export function RuntimeBarActions({
       className={cn(
         "flex h-control-h shrink-0 items-stretch",
         standalone
-          ? "w-fit overflow-hidden rounded-md border border-input bg-background"
-          : "border-l border-border",
+          ? "w-fit overflow-hidden rounded-md border border-input bg-background pointer-coarse:h-auto"
+          : "border-l border-border pointer-coarse:h-11",
         className,
       )}
     >
@@ -102,6 +102,7 @@ export function RuntimeBarActions({
           title={menuLabel}
           items={menuItems}
           hideChevron
+          className="pointer-coarse:min-w-11 pointer-coarse:[&>button]:justify-center"
         >
           <Icon
             icon={UiDotsVertical}
