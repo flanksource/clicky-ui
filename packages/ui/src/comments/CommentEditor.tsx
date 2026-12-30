@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { PlainTextPlugin } from "@lexical/react/LexicalPlainTextPlugin";
@@ -128,7 +128,7 @@ function EditorBehavior(props: Props) {
     });
   }), [editor, props.onChange, refs]);
 
-  function choose(index: number) {
+  const choose = useCallback((index: number) => {
     const choice = results[index];
     if (!choice || query === null) return;
     editor.update(() => {
@@ -147,7 +147,7 @@ function EditorBehavior(props: Props) {
         insertion.insertText(`@${choice.query}`);
       }
     });
-  }
+  }, [editor, query, results, props.onMentionSelect]);
   useEffect(() => editor.registerCommand(KEY_DOWN_COMMAND, event => {
     if (event.isComposing) return false;
     if (open) {
@@ -165,7 +165,7 @@ function EditorBehavior(props: Props) {
     if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); props.onSubmit?.(); return true; }
     if (event.key === "Escape") { event.preventDefault(); props.onCancel?.(); return true; }
     return false;
-  }, COMMAND_PRIORITY_HIGH), [editor, open, activeIndex, query, results, props.onSubmit, props.onCancel]);
+  }, COMMAND_PRIORITY_HIGH), [editor, open, activeIndex, choose, results.length, props.onSubmit, props.onCancel]);
   useEffect(() => {
     const root = editor.getRootElement();
     root?.setAttribute("aria-expanded", String(open));
@@ -179,7 +179,11 @@ function EditorBehavior(props: Props) {
   return open && createPortal(<div ref={refs.setFloating} style={{ ...floatingStyles, zIndex: floatingZ }} className="flex max-h-80 w-[min(36rem,calc(100vw-1rem))] overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg" onMouseDown={event => event.preventDefault()}>
     <div role="listbox" aria-label="Vocabulary and mentions" id={listId} className="min-w-0 flex-1 overflow-auto p-1">
       {results.length === 0 && <p role="status" className="p-2 text-xs">No matching items</p>}
-      {results.map((choice, index) => <button key={`${choice.label}-${index}`} id={`${listId}-${index}`} role="option" aria-selected={index === activeIndex} type="button" onMouseEnter={() => setActiveIndex(index)} onClick={() => choose(index)} className={`block w-full rounded px-2 py-1.5 text-left text-xs ${index === activeIndex ? "bg-accent text-accent-foreground" : ""}`}>{choice.label}</button>)}
+      {results.map((choice, index) => {
+        const key = "person" in choice ? `mention:${choice.person.id}`
+          : choice.item ? vocabularyHref(choice.item) : `query:${choice.query}`;
+        return <button key={key} id={`${listId}-${index}`} role="option" aria-selected={index === activeIndex} type="button" onMouseEnter={() => setActiveIndex(index)} onClick={() => choose(index)} className={`block w-full rounded px-2 py-1.5 text-left text-xs ${index === activeIndex ? "bg-accent text-accent-foreground" : ""}`}>{choice.label}</button>;
+      })}
     </div>
     {selected && <div className="w-1/2 overflow-auto border-l border-border p-3 text-xs"><div className="overflow-hidden">{props.vocabulary?.renderPreview(selected)}</div><p className="mt-2">{selected.description}</p></div>}
   </div>, document.body);

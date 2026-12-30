@@ -38,6 +38,33 @@ describe("CommentEditor", () => {
     fireEvent.keyDown(editor, { key: "Enter" });
     expect(submit).toHaveBeenCalledOnce();
   });
+  it("uses the latest mention handler when Enter selects an open result", async () => {
+    const person = { id: "alex", name: "Alex", kind: "user" } as const;
+    const props = { value: "", onChange: vi.fn(), mentionables: [person] };
+    const previous = vi.fn();
+    const current = vi.fn();
+    const { rerender } = render(<CommentEditor {...props} onMentionSelect={previous} />);
+    const editor = screen.getByRole("textbox");
+    setCommentDraft(editor, "@al");
+    rerender(<CommentEditor {...props} onMentionSelect={current} />);
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(props.onChange).toHaveBeenLastCalledWith("@Alex "));
+    expect(current).toHaveBeenCalledWith(person);
+    expect(previous).not.toHaveBeenCalled();
+  });
+
+  it("preserves the matching option when filtering moves it to the first position", () => {
+    render(<CommentEditor value="" onChange={vi.fn()} mentionables={[
+      { id: "sam", name: "Sam", kind: "user" },
+      { id: "alex", name: "Alex", kind: "user" },
+    ]} />);
+    const editor = screen.getByRole("textbox");
+    setCommentDraft(editor, "@");
+    const option = screen.getByRole("option", { name: "@Alex" });
+    setCommentDraft(editor, "@al");
+    expect(screen.getByRole("option", { name: "@Alex" })).toBe(option);
+  });
+
   it("dismisses the picker before cancelling the composer", () => {
     const cancel = vi.fn();
     render(<CommentEditor value="" onChange={() => {}} vocabulary={vocabulary} mentionables={[]} onCancel={cancel} />);
