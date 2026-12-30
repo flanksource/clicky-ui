@@ -16,7 +16,7 @@ import { appendInstancePath } from "./json-schema-form-errors";
 import { itemMatchesFilter } from "./json-schema-form-filter";
 import { applyChangeEffects } from "./json-schema-form-listeners";
 import { tableColumnOptions, tableLayout } from "./json-schema-form-array-view";
-import { useArrayRows } from "./json-schema-form-array-rows";
+import type { useArrayRows } from "./json-schema-form-array-rows";
 import {
   arrayValue,
   canAddItem,
@@ -38,7 +38,9 @@ export function TableArray({
   ctx,
   readOnly,
   toolbar,
+  rowState,
 }: {
+  rowState: ReturnType<typeof useArrayRows>;
   field: FieldControl;
   ctx: RenderContext;
   readOnly: boolean;
@@ -46,7 +48,7 @@ export function TableArray({
   toolbar?: ReactNode;
 }) {
   const items = Array.isArray(field.value) ? field.value : [];
-  const { rows: itemRows, rememberRows } = useArrayRows(field.value);
+  const { rows: itemRows, rememberRows } = rowState;
   const itemSchema = field.itemSchema ?? { type: "object" };
   // A table read-only as a whole — a view (the form's `readOnly` prop or a
   // readOnly ancestor; see RenderContext.viewOnly) or the array's own

@@ -34,7 +34,8 @@ describe("JsonSchemaForm authoritative errors", () => {
       value={{}} onChange={vi.fn()} instancePath="/settings"
       pre={[(field, ctx) => ctx.instancePath === "/settings/a~1b" ? null : field]}
       errors={[{ instancePath: "/settings/a~1b", message: "Missing setting" }]} />);
-    expect(screen.getByText(/Missing setting/)).toBeVisible();
+    expect(screen.getByRole("alert", { name: "Form errors" })).toHaveTextContent("Missing setting");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
   it("renders every exact field error below the control and suppresses its soft hint", () => {

@@ -4,6 +4,7 @@ import { useSectionActionsSlot } from "./json-schema-form-section-actions";
 import { UiCheck, UiDotsVertical } from "../icons";
 import { DropdownMenu } from "../overlay/DropdownMenu";
 import { AccordionArray } from "./json-schema-form-accordion-array";
+import { useArrayRows } from "./json-schema-form-array-rows";
 import { arrayViewOptions, defaultArrayView, type ArrayView } from "./json-schema-form-array-view";
 import { TableArray } from "./json-schema-form-table-array";
 import type { FieldControl, RenderContext } from "./json-schema-form-types";
@@ -32,6 +33,7 @@ export function ObjectArrayView({
   readOnly: boolean;
 }) {
   const [view, setView] = useState<ArrayView>(() => defaultArrayView(field, arrayViewOptions(field, ctx)));
+  const rowState = useArrayRows(field.value);
   // The menu sits in the header row of the section this array heads; without one it stays on the summary line.
   const headerSlot = useSectionActionsSlot(ctx.instancePath ?? "");
   const menu = ctx.presentation ? undefined : (
@@ -42,13 +44,13 @@ export function ObjectArrayView({
   const portal = menu && headerSlot ? createPortal(menu, headerSlot) : null;
   const toolbarProp = toolbar === undefined ? {} : { toolbar };
   if (view === "grid") {
-    return <>{portal}<TableArray field={field} ctx={ctx} readOnly={readOnly} {...toolbarProp} /></>;
+    return <>{portal}<TableArray field={field} ctx={ctx} readOnly={readOnly} rowState={rowState} {...toolbarProp} /></>;
   }
   const itemCtx: RenderContext = {
     ...ctx,
     layout: { ...ctx.layout, mode: view === "stack" ? "stacked" : "inline" },
   };
-  return <>{portal}<AccordionArray field={field} ctx={itemCtx} readOnly={readOnly} {...toolbarProp} /></>;
+  return <>{portal}<AccordionArray field={field} ctx={itemCtx} readOnly={readOnly} rowState={rowState} {...toolbarProp} /></>;
 }
 
 // ArrayViewMenu is the ⋮ view switch on an object array's summary line.

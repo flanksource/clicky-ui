@@ -44,6 +44,63 @@ const inInput = (button: HTMLElement) => button.closest("[data-jsf-control]") !=
 const inLabel = (button: HTMLElement) => button.closest("[data-jsf-label]") !== null;
 
 describe("expressionExtension", () => {
+  it("keeps a row's plain value when switching from grid to inline form", () => {
+    const items = { type: "object", properties: { name: or("Name", { type: "string" }) } };
+    render(<Harness properties={{ list: { type: "array", title: "List", "x-layout": "table", items } as JsonSchemaProperty }} initial={{ list: [{ name: "hi" }] }} />);
+    fireEvent.click(toggle("Use CEL for Name"));
+    fireEvent.click(toggle("View options for List"));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Inline form/ }));
+    const row = document.querySelector<HTMLElement>("[data-accordion-row]")!;
+    fireEvent.click(within(row).getByRole("button", { expanded: false }));
+    fireEvent.click(toggle("Use a plain value for Name"));
+    expect(written()).toEqual({ list: [{ name: "hi" }] });
+  });
+
+  it("discards expression history when an ordinary edit matches a displaced value", () => {
+    const props = { schema: { type: "object", properties: { name: or("Name", { type: "string" }) } } as JsonSchemaObject,
+      extensions: [expressionExtension()], onChange: vi.fn() };
+    const form = (name: unknown) => <JsonSchemaForm {...props} value={{ name }} />;
+    const { rerender } = render(form("original"));
+    fireEvent.click(toggle("Use CEL for Name"));
+    rerender(form({ $cel: "" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "old expression" } });
+    rerender(form({ $cel: "old expression" }));
+    fireEvent.click(toggle("Use a plain value for Name"));
+    rerender(form("replacement"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "original" } });
+    rerender(form("original"));
+    fireEvent.click(toggle("Use CEL for Name"));
+    expect(props.onChange).toHaveBeenLastCalledWith({ name: { $cel: "" } });
+  });
+
+  it("resolves conditional object fields from the unsaved plain draft", () => {
+    const plain: JsonSchemaProperty = {
+      type: "object", properties: { kind: { type: "string", title: "Kind" } },
+      if: { properties: { kind: { const: "on" } }, required: ["kind"] },
+      then: { properties: { extra: { type: "string", title: "Extra" } }, required: ["extra"] },
+    };
+    render(<Harness mode="properties" properties={{ name: or("Name", plain) }} initial={{ name: { $cel: "saved" } }} />);
+    fireEvent.click(toggle("Edit Name"));
+    fireEvent.click(toggle("Use a plain value for Name"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Kind" }), { target: { value: "on" } });
+    expect(screen.getByRole("textbox", { name: /^Extra/ })).toHaveAttribute("aria-required", "true");
+    expect(written()).toEqual({ name: { $cel: "saved" } });
+  });
+
+  it("keeps later extensions' suffix and number coercion settings in a property draft", () => {
+    const onChange = vi.fn();
+    const units = defineFormExtension({ name: "units", pre: [(field) => ({ ...field, coerceNumber: false, suffix: "kg" })] });
+    render(<JsonSchemaForm schema={{ type: "object", properties: { mass: or("Mass", { type: "number" }) } }}
+      value={{ mass: 1 }} onChange={onChange} extensions={[expressionExtension(), units]} layout={{ mode: "properties" }} showPreferencesMenu={false} />);
+    fireEvent.click(toggle("Edit Mass"));
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "12" } });
+    fireEvent.blur(input);
+    expect(screen.getByText("kg")).toBeVisible();
+    fireEvent.click(toggle("Save Mass"));
+    expect(onChange).toHaveBeenLastCalledWith({ mass: "12" });
+  });
+
   it("leaves disabled destinations unavailable on a direct switch", () => {
     const onPick = vi.fn();
     render(<ValueSourceButton label="Name" value="plain" onPick={onPick}

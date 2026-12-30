@@ -97,10 +97,9 @@ export function expressionExtension({ label = "CEL", key = "$cel", format = "cel
       ctx.memory?.set(slot, { now: asText(next), values, refocus } satisfies Held);
       field.onChange(next);
     };
-    // Saving a draft gives the field what is held for it already.
-    const current = (next = value) => {
+    const current = () => {
       const held = read();
-      return held && (held.now === asText(value) || held.now === asText(next)) ? held.values : new Map<string, unknown>();
+      return held?.now === asText(value) ? held.values : new Map<string, unknown>();
     };
     const seed = (id: string) => {
       if (id === EXPRESSION) return { [key]: "" };
@@ -114,7 +113,7 @@ export function expressionExtension({ label = "CEL", key = "$cel", format = "cel
       const values = new Map(current()).set(mode, value);
       write(values.has(id) ? values.get(id) : seed(id), values, true);
     };
-    const onChange = (next: unknown) => write(mode === PLAIN && next === "" && !kept ? undefined : next, current(next));
+    const onChange = (next: unknown) => write(mode === PLAIN && next === "" && !kept ? undefined : next, current());
     const takeFocus = () => {
       const held = read();
       if (!held?.refocus) return false;
@@ -133,7 +132,7 @@ export function expressionExtension({ label = "CEL", key = "$cel", format = "cel
     const icon = fixed ? undefined : <ValueSourceButton label={field.label || "this value"} value={mode} options={options} onPick={pick} takeFocus={takeFocus} />;
     const placed = {
       ...(icon ? (inInput ? { prefix: icon } : { labelAction: icon }) : {}),
-      withValue: (draft: unknown, onDraft: (next: unknown) => void) => pre({ ...field, value: draft, onChange: onDraft }, ctx),
+      resolveDraft: true,
     };
     if (mode === PLAIN) return {
       ...shown, value, required: field.required, onChange, ...placed,

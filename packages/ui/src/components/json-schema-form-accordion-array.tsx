@@ -40,20 +40,26 @@ import { useArrayRows } from "./json-schema-form-array-rows";
 // owns nothing structural. Everything about the interaction — one row open at a
 // time, roving focus, the add row that doubles as the empty state — lives in
 // AccordionList, which knows nothing about JSON Schema.
+type AccordionArrayProps = { field: FieldControl; ctx: RenderContext; readOnly: boolean };
+
+export function UnionAccordionArray(props: AccordionArrayProps) {
+  const rowState = useArrayRows(props.field.value);
+  return <AccordionArray {...props} rowState={rowState} />;
+}
+
 export function AccordionArray({
   field,
   ctx,
   readOnly,
   toolbar,
-}: {
-  field: FieldControl;
-  ctx: RenderContext;
-  readOnly: boolean;
+  rowState,
+}: AccordionArrayProps & {
+  rowState: ReturnType<typeof useArrayRows>;
   /** List-level actions for the summary line; see AccordionList. */
   toolbar?: ReactNode;
 }) {
   const items = Array.isArray(field.value) ? field.value : [];
-  const { rows: itemRows, rememberRows, rememberItems } = useArrayRows(field.value);
+  const { rows: itemRows, rememberRows, rememberItems } = rowState;
   const itemSchema = field.itemSchema ?? { type: "object" };
   const spec = field.itemSpec ?? resolveItemSpec(field.schema, itemSchema);
   const emptyCopy = emptyItemsCopy(spec, field.schema);
