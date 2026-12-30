@@ -104,7 +104,9 @@ export function expressionExtension({ label = "CEL", key = "$cel", format = "cel
     const seed = (id: string) => {
       if (id === EXPRESSION) return { [key]: "" };
       if (id === PLAIN) return kept ? seedUnionBranch(plain[0]!) : undefined;
-      return offered.find((source) => source.id === id)!.seed();
+      const source = offered.find((candidate) => candidate.id === id);
+      if (!source) throw new Error(`Unknown value source "${id}" for field "${field.key}"`);
+      return source.seed();
     };
     const pick = (id: string) => {
       if (id === mode) return;

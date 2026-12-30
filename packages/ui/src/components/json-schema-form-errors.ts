@@ -129,6 +129,7 @@ function collectObjectPaths(
     discriminator != null &&
     (value[discriminator] == null || value[discriminator] === "");
 
+  const requiredKeys = new Set(required);
   for (const [key, prop] of Object.entries(properties)) {
     // Mirrors buildField: a hidden field renders nothing to hang an error on.
     if (prop["x-hidden"]) continue;
@@ -156,7 +157,7 @@ function collectObjectPaths(
       resolveControl({
         key,
         prop,
-        required: required.includes(key),
+        required: requiredKeys.has(key),
         value: value[key],
         onChange: () => {},
         ...(options.extensions ? { extensions: options.extensions } : {}),

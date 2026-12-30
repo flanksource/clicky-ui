@@ -45,6 +45,17 @@ type ParameterEditorProps = {
   onChange: (draft: ProfileWizardDraft) => void;
 };
 
+const parameterKeys = new WeakMap<ParamDraft, number>();
+let nextParameterKey = 0;
+
+function parameterKey(item: ParamDraft): number {
+  const existing = parameterKeys.get(item);
+  if (existing !== undefined) return existing;
+  const key = nextParameterKey++;
+  parameterKeys.set(item, key);
+  return key;
+}
+
 export function ProfileParameterSidebar({
   draft,
   activeIndex,
@@ -79,7 +90,7 @@ export function ProfileParameterSidebar({
           const active = index === selectedIndex;
           return (
             <div
-              key={`${item.name ?? "parameter"}-${index}`}
+              key={parameterKey(item)}
               data-profile-tree-item
               className={`group relative flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 ${
                 active ? "bg-primary/[0.08]" : "hover:bg-muted/50"

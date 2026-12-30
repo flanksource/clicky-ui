@@ -85,6 +85,26 @@ function Harness() {
 }
 
 describe("profile parameter split editor", () => {
+  it("keeps duplicate parameter rows attached to their drafts after reorder", () => {
+    const first = initialDraft.params[0]!;
+    const second = { ...first };
+    const sidebar = (params: ProfileWizardDraft["params"]) => (
+      <ProfileParameterSidebar
+        draft={{ ...initialDraft, params }}
+        activeIndex={0}
+        onActiveIndexChange={() => {}}
+        onChange={() => {}}
+      />
+    );
+    const { rerender } = render(sidebar([first, second]));
+    const rows = () => screen.getAllByRole("button", { name: "Namespace" });
+    const [original, duplicate] = rows();
+
+    rerender(sidebar([second, first]));
+    expect(rows()[0]).toBe(duplicate);
+    expect(rows()[1]).toBe(original);
+  });
+
   it("renders parameter names as tree items", () => {
     render(<Harness />);
 
