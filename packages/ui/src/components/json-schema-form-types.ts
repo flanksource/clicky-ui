@@ -479,10 +479,9 @@ export interface FieldControl {
   // hold a `prefix`. Where the label is not drawn (a list item, a table cell) it
   // sits beside the control. Set by a pre-extension.
   labelAction?: ReactNode;
-  // The control for a value that is not saved yet, which the properties layout
-  // edits before it calls `onChange`. Set by a pre-extension whose control, or
-  // whose `prefix` or `labelAction`, depends on the value.
-  withValue?: (value: unknown, onChange: (next: unknown) => void) => FieldControl;
+  // Resolve the properties editor's draft through the field's pre-extensions
+  // when the control or its actions depend on the value.
+  resolveDraft?: boolean;
 
   // number
   minimum?: number;

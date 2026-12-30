@@ -189,6 +189,31 @@ function resolveWithIcon(args: FieldArgs, ctx: RenderContext): FieldControl {
   return base;
 }
 
+function resolveField(args: FieldArgs, ctx: RenderContext) {
+  const resolve = (prop: JsonSchemaProperty) => resolveWithIcon({ ...args, prop }, ctx);
+  const instancePath = args.instancePath ?? appendInstancePath(ctx.instancePath, args.key);
+  const base = resolve(args.prop);
+  let field: FieldControl | null = base;
+  let beforeDrop: FieldControl = base;
+  for (const ext of ctx.pre) {
+    if (!field) break;
+    beforeDrop = field;
+    field = ext(field, {
+      key: args.key,
+      prop: args.prop,
+      value: args.value,
+      ...(ctx.rootValue ? { rootValue: ctx.rootValue } : {}),
+      ...(ctx.onRootChange ? { onRootChange: ctx.onRootChange } : {}),
+      ...(args.parent ? { parent: args.parent } : {}),
+      resolve,
+      instancePath,
+      readOnly: ctx.readOnly,
+      memory: ctx.memory,
+    });
+  }
+  return { field, beforeDrop, instancePath };
+}
+
 // buildField resolves a control, applies the pre-extensions (any returning
 // null drops the field), renders the value node, then applies the
 // post-extensions to the {label, value} node pair.
@@ -216,27 +241,8 @@ function buildField(
   // A const already holding its value is a fixed discriminator (the union
   // selector chose it); there is nothing to edit, so it is not shown.
   if (args.prop.const !== undefined && args.prop["x-hidden"] !== false && args.value === args.prop.const && hide("hidden: const discriminator")) return null;
-  const resolve = (prop: JsonSchemaProperty) => resolveWithIcon({ ...args, prop }, ctx);
-  const instancePath = args.instancePath ?? appendInstancePath(ctx.instancePath, args.key);
-  const base = resolve(args.prop);
-  let field: FieldControl | null = base;
-  let beforeDrop: FieldControl = base;
-  for (const ext of ctx.pre) {
-    if (!field) break;
-    beforeDrop = field;
-    field = ext(field, {
-      key: args.key,
-      prop: args.prop,
-      value: args.value,
-      ...(ctx.rootValue ? { rootValue: ctx.rootValue } : {}),
-      ...(ctx.onRootChange ? { onRootChange: ctx.onRootChange } : {}),
-      ...(args.parent ? { parent: args.parent } : {}),
-      resolve,
-      instancePath,
-      readOnly: ctx.readOnly,
-      memory: ctx.memory,
-    });
-  }
+  const { field: resolved, beforeDrop, instancePath } = resolveField(args, ctx);
+  let field = resolved;
   // Debug mode keeps a dropped field for inspection, as its control alone: the
   // extension that dropped it may own its rendering elsewhere (a post-extension
   // drawing it beside another field), so post-extensions never see it.
@@ -337,12 +343,16 @@ function buildField(
     postCtx,
   ));
   if (editedAsProperty) {
-    value = <PropertyValueEditor field={field} fieldId={fieldId} ctx={valueCtx}
+    // Re-resolved drafts already pass through the extensions' change handlers
+    // while editing. Save commits their result without applying them twice.
+    const property = field.resolveDraft ? { ...field, onChange: args.onChange } : field;
+    value = <PropertyValueEditor field={property} fieldId={fieldId} ctx={valueCtx}
       renderPreview={(previewField) => {
-        const drawn = drawnForValue(previewField);
+        const drawn = drawnForValue(previewField, args, ctx);
+        if (!drawn) return null;
         // Only the editor changes the value, so a preview has no switch.
         const { prefix: _prefix, ...still } = drawn;
-        const shown = drawn.withValue ? still : drawn;
+        const shown = drawn.resolveDraft ? still : drawn;
         return applyPostExtensions(
           { ...shown, readOnly: true },
           { label, value: <PropertyValuePreview field={shown} fieldId={`${fieldId}-preview`} ctx={{ ...valueCtx, idPrefix: `${ctx.idPrefix ?? ""}-preview` }} /> },
@@ -351,7 +361,8 @@ function buildField(
         ).value;
       }}
       renderEditor={(draftField, draftCtx) => {
-        const drawn = drawnForValue(draftField);
+        const drawn = drawnForValue(draftField, { ...args, instancePath }, draftCtx);
+        if (!drawn) return null;
         const container = drawn.kind === "object" || drawn.kind === "array" || drawn.kind === "string-map";
         const editorCtx: RenderContext = container && draftCtx.layout.mode === "properties" ? { ...draftCtx, layout: { ...draftCtx.layout, mode: "stacked" } } : draftCtx;
         return applyPostExtensions(
@@ -373,10 +384,12 @@ function buildField(
 }
 
 // The control for a value the properties layout holds as a draft.
-function drawnForValue(field: FieldControl): FieldControl {
-  if (!field.withValue) return field;
+function drawnForValue(field: FieldControl, args: FieldArgs, ctx: RenderContext): FieldControl | null {
+  if (!field.resolveDraft) return field;
+  const { field: drawn } = resolveField({ ...args, value: field.value, onChange: field.onChange }, ctx);
+  if (!drawn) return null;
   return {
-    ...field.withValue(field.value, field.onChange),
+    ...drawn,
     ...(field.invalid ? { invalid: true } : {}),
     ...(field.readOnly ? { readOnly: true } : {}),
   };

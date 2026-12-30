@@ -18,7 +18,7 @@ import { appendInstancePath } from "./json-schema-form-errors";
 import { useArrayRows } from "./json-schema-form-array-rows";
 import { itemMatchesFilter } from "./json-schema-form-filter";
 import { ObjectArrayView } from "./json-schema-form-object-array-view";
-import { AccordionArray } from "./json-schema-form-accordion-array";
+import { UnionAccordionArray } from "./json-schema-form-accordion-array";
 import { objectUnionBranches } from "./json-schema-form-union-model";
 import { TagsComboboxControl } from "./json-schema-form-tags-combobox";
 import {
@@ -90,7 +90,7 @@ export function ArrayControl({
   // whose body picks the branch: there is no shared column set for a grid, so
   // it is the item list, stacked or inline as the form lays out.
   if (!perItem && objectUnionBranches(field.itemSchema)) {
-    return <AccordionArray field={field} ctx={ctx} readOnly={readOnly} />;
+    return <UnionAccordionArray field={field} ctx={ctx} readOnly={readOnly} />;
   }
   // Object items render as a switchable view: the row grid while the item's
   // visible columns fit, the item list (one summary row per item, opening
