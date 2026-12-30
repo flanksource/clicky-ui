@@ -287,17 +287,20 @@ function buildField(
     formMode: ctx.layout.mode,
     layouts: ctx.extensions.layouts,
   });
+  const nestedProperty = ctx.layout.mode === "properties" && (field.kind === "object" || field.kind === "string-map");
+  const editedAsProperty = ctx.layout.mode === "properties" && !nestedProperty && field.kind !== "display" && field.kind !== "link";
+  // A property's editor holds the action, so that it changes the draft.
+  const { labelAction: _labelAction, ...plainlyLabelled } = field;
   let label: ReactNode = rendersAsSection(field, ctx.layout.mode) ? (
     field.label === "" ? null : <Heading field={field} size={ctx.size} helpDisplay={help} />
   ) : (
-    <FieldLabel field={field} fieldId={fieldId} size={ctx.layout.mode === "properties" ? propertyControlSize[ctx.size] : ctx.size} helpDisplay={help} />
+    <FieldLabel field={editedAsProperty ? plainlyLabelled : field} fieldId={fieldId} size={ctx.layout.mode === "properties" ? propertyControlSize[ctx.size] : ctx.size} helpDisplay={help} />
   );
   // A field's `x-layout: inline|stack` overrides the form-level layout for its
   // own value subtree (the field's own row keeps the parent layout). "table" is
   // handled structurally inside the array/string-map controls, not here.
   const overrideMode =
     field.layout === "inline" ? "inline" : field.layout === "stack" ? "stacked" : undefined;
-  const nestedProperty = ctx.layout.mode === "properties" && (field.kind === "object" || field.kind === "string-map");
   // A disabled field keeps its real control (unlike readOnly's value text), and
   // containers read ctx.readOnly, so a disabled object disables its subtree.
   const valueCtx: RenderContext = {
@@ -333,20 +336,31 @@ function buildField(
     keptForDebug ? [] : ctx.post,
     postCtx,
   ));
-  if (ctx.layout.mode === "properties" && !nestedProperty && field.kind !== "display" && field.kind !== "link") {
+  if (editedAsProperty) {
     value = <PropertyValueEditor field={field} fieldId={fieldId} ctx={valueCtx}
-      renderPreview={(previewField) => applyPostExtensions(
-        { ...previewField, readOnly: true },
-        { label, value: <PropertyValuePreview field={previewField} fieldId={`${fieldId}-preview`} ctx={{ ...valueCtx, idPrefix: `${ctx.idPrefix ?? ""}-preview` }} /> },
-        keptForDebug ? [] : ctx.post,
-        postCtx,
-      ).value}
-      renderEditor={(draftField, draftCtx) => applyPostExtensions(
-        draftField,
-        { label, value: renderValueControl(draftField, draftCtx) },
-        keptForDebug ? [] : draftCtx.post,
-        { ...postCtx, ...(draftCtx.rootValue ? { rootValue: draftCtx.rootValue } : {}), ...(draftCtx.onRootChange ? { onRootChange: draftCtx.onRootChange } : {}) },
-      ).value} />;
+      renderPreview={(previewField) => {
+        const drawn = drawnForValue(previewField);
+        // Only the editor changes the value, so a preview has no switch.
+        const { prefix: _prefix, ...still } = drawn;
+        const shown = drawn.withValue ? still : drawn;
+        return applyPostExtensions(
+          { ...shown, readOnly: true },
+          { label, value: <PropertyValuePreview field={shown} fieldId={`${fieldId}-preview`} ctx={{ ...valueCtx, idPrefix: `${ctx.idPrefix ?? ""}-preview` }} /> },
+          keptForDebug ? [] : ctx.post,
+          postCtx,
+        ).value;
+      }}
+      renderEditor={(draftField, draftCtx) => {
+        const drawn = drawnForValue(draftField);
+        const container = drawn.kind === "object" || drawn.kind === "array" || drawn.kind === "string-map";
+        const editorCtx: RenderContext = container && draftCtx.layout.mode === "properties" ? { ...draftCtx, layout: { ...draftCtx.layout, mode: "stacked" } } : draftCtx;
+        return applyPostExtensions(
+          drawn,
+          { label, value: besideAction(drawn, renderValueControl(drawn, editorCtx)) },
+          keptForDebug ? [] : draftCtx.post,
+          { ...postCtx, ...(draftCtx.rootValue ? { rootValue: draftCtx.rootValue } : {}), ...(draftCtx.onRootChange ? { onRootChange: draftCtx.onRootChange } : {}) },
+        ).value;
+      }} />;
   }
   if (ctx.debug && field.kind !== "display") {
     const source = field.kind === "custom" ? ctx.extensions.formats.get(field.format ?? "")?.extension : undefined;
@@ -356,6 +370,26 @@ function buildField(
     }));
   }
   return { field, fieldId, label, value, headerClear, messages, help, engine };
+}
+
+// The control for a value the properties layout holds as a draft.
+function drawnForValue(field: FieldControl): FieldControl {
+  if (!field.withValue) return field;
+  return {
+    ...field.withValue(field.value, field.onChange),
+    ...(field.invalid ? { invalid: true } : {}),
+    ...(field.readOnly ? { readOnly: true } : {}),
+  };
+}
+
+// What sits beside a field's label, where only its value is drawn.
+function besideAction(field: FieldControl, value: ReactNode): ReactNode {
+  return field.labelAction ? (
+    <div className="flex min-w-0 items-start gap-1">
+      <span className="inline-flex h-control-h shrink-0 items-center">{field.labelAction}</span>
+      <div className="min-w-0 flex-1">{value}</div>
+    </div>
+  ) : value;
 }
 
 // renderFieldNodes runs the full pipeline and returns the raw {label, value}
@@ -368,13 +402,7 @@ export function renderFieldNodes(
   const built = buildField(args, ctx);
   if (!built) return null;
   const FieldError = ctx.extensions.slots.FieldError ?? FieldErrorText;
-  // Callers draw the value alone, so what sits beside the label goes with it.
-  const value = built.field.labelAction ? (
-    <div className="flex min-w-0 items-start gap-1">
-      <span className="inline-flex h-control-h shrink-0 items-center">{built.field.labelAction}</span>
-      <div className="min-w-0 flex-1">{built.value}</div>
-    </div>
-  ) : built.value;
+  const value = besideAction(built.field, built.value);
   return {
     label: built.label,
     value:
@@ -458,7 +486,7 @@ export function renderFieldRow(
             className="min-w-0 break-words"
           />
         )}
-        {built.value}
+        {(opts?.labelOverride ?? field.label) === "" ? besideAction(field, built.value) : built.value}
       </ObjectSection>
     );
   }

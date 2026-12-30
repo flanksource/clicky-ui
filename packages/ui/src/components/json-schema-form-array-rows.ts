@@ -10,11 +10,15 @@ type RowSnapshot = {
 
 const EMPTY_ITEMS: readonly unknown[] = [];
 
+// A host that keeps its document as text parses it again after every edit, so
+// the same item comes back as another object.
+const sameItem = (a: unknown, b: unknown) => Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
+
 function reconcileRows(items: readonly unknown[], previous?: RowSnapshot): RowSnapshot {
   let nextKey = previous?.nextKey ?? 0;
   const pending = previous?.pendingRows;
-  if (pending?.length === items.length && pending.every((row, index) => Object.is(row.item, items[index]))) {
-    return { items, rows: pending, nextKey };
+  if (pending?.length === items.length && pending.every((row, index) => sameItem(row.item, items[index]))) {
+    return { items, rows: pending.map((row, index) => ({ ...row, item: items[index] })), nextKey };
   }
 
   const rowsByItem = new Map<unknown, ArrayRow[]>();
@@ -23,8 +27,16 @@ function reconcileRows(items: readonly unknown[], previous?: RowSnapshot): RowSn
     if (matches) matches.push(row);
     else rowsByItem.set(row.item, [row]);
   }
-  const rows = items.map((item) => rowsByItem.get(item)?.shift() ?? {
-    item, key: nextKey++, memory: new Map<string, unknown>(),
+  const kept = items.map((item) => rowsByItem.get(item)?.shift());
+  const left = new Set([...rowsByItem.values()].flat());
+  const rows = items.map((item, index) => {
+    const row = kept[index];
+    if (row) return row;
+    const inPlace = previous?.rows[index];
+    const match = inPlace && left.has(inPlace) && sameItem(inPlace.item, item) ? inPlace : [...left].find((candidate) => sameItem(candidate.item, item));
+    if (!match) return { item, key: nextKey++, memory: new Map<string, unknown>() };
+    left.delete(match);
+    return { ...match, item };
   });
   return { items, rows, nextKey };
 }
@@ -41,5 +53,14 @@ export function useArrayRows(value: unknown) {
     setSnapshot({ ...current, pendingRows: rows });
   }
 
-  return { rows: current.rows, rememberRows };
+  // Remembers which row each item is about to be, for a control that commits
+  // items it moved, added or removed. An edit remembered just before is kept.
+  function rememberItems(next: readonly unknown[]) {
+    setSnapshot(({ pendingRows, ...snapshot }) => {
+      const { rows, nextKey } = reconcileRows(next, { ...snapshot, rows: pendingRows ?? snapshot.rows });
+      return { ...snapshot, nextKey, pendingRows: rows };
+    });
+  }
+
+  return { rows: current.rows, rememberRows, rememberItems };
 }

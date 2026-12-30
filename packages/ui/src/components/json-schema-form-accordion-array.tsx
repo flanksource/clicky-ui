@@ -53,7 +53,7 @@ export function AccordionArray({
   toolbar?: ReactNode;
 }) {
   const items = Array.isArray(field.value) ? field.value : [];
-  const { rows: itemRows, rememberRows } = useArrayRows(field.value);
+  const { rows: itemRows, rememberRows, rememberItems } = useArrayRows(field.value);
   const itemSchema = field.itemSchema ?? { type: "object" };
   const spec = field.itemSpec ?? resolveItemSpec(field.schema, itemSchema);
   const emptyCopy = emptyItemsCopy(spec, field.schema);
@@ -141,7 +141,7 @@ export function AccordionArray({
   return (
     <AccordionList<unknown>
       items={items}
-      onChange={(next) => field.onChange(arrayValue(field, next))}
+      onChange={(next) => { rememberItems(next); field.onChange(arrayValue(field, next)); }}
       {...(emptyLine !== undefined ? { summary: emptyLine } : {})}
       {...(toolbar !== undefined ? { toolbar } : {})}
       size={ctx.size}

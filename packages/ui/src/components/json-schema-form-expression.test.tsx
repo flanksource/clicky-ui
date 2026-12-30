@@ -118,6 +118,26 @@ describe("expressionExtension", () => {
     expect(written()).toEqual({ name: { $cel: "build.stdout" } });
   });
 
+  it.each([
+    ["field", { name: or("Name", { type: "string" }) }, { name: "hi" }, { name: { $cel: "a" } }],
+    ["list item", { list: { type: "array", title: "List", items: or("", { type: "string" }) } as JsonSchemaProperty }, { list: ["hi", "other"] }, { list: [{ $cel: "a" }, "other"] }],
+    ["field of a list item", { list: { type: "array", title: "List", "x-array-display": "stacked", items: { type: "object", properties: { name: or("Name", { type: "string" }) } } } as JsonSchemaProperty }, { list: [{ name: "hi" }] }, { list: [{ name: { $cel: "a" } }] }],
+  ])("keeps what a %s held when the host reads its document again after every edit", (_kind, properties, initial, computed) => {
+    function Document() {
+      const [text, setText] = useState(JSON.stringify(initial));
+      const [extensions] = useState(() => [expressionExtension()]);
+      return <><JsonSchemaForm schema={{ type: "object", properties } as JsonSchemaObject} value={JSON.parse(text) as Record<string, unknown>} onChange={(next) => setText(JSON.stringify(next))} extensions={extensions} layout={{ mode: "inline" }} showPreferencesMenu={false} /><output>{text}</output></>;
+    }
+    render(<Document />);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Use CEL/ })[0]!);
+    fireEvent.change(document.querySelector("textarea")!, { target: { value: "a" } });
+    expect(written()).toEqual(computed);
+    fireEvent.click(screen.getByRole("button", { name: /^Use a plain value/ }));
+    expect(written()).toEqual(initial);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Use CEL/ })[0]!);
+    expect(written()).toEqual(computed);
+  });
+
   it("keeps the keyboard on the icon across a switch", async () => {
     render(<Harness properties={{ name: or("Name", { type: "string" }) }} />);
     toggle("Use CEL for Name").focus();
@@ -164,6 +184,50 @@ describe("expressionExtension", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /^Use CEL/ })[0]!);
     fireEvent.click(screen.getByRole("button", { name: /^Use a plain value/ }));
     expect(written()).toEqual({ list: ["two", ""] });
+  });
+
+  it("does not bring a value back in the row that takes a removed one's place when the host reads its document again", () => {
+    const item = { type: "object", properties: { name: or("Name", { type: "string" }) } } as JsonSchemaProperty;
+    function Document() {
+      const [text, setText] = useState(JSON.stringify({ list: [{ name: "one" }, { name: "two" }] }));
+      const [extensions] = useState(() => [expressionExtension()]);
+      return <><JsonSchemaForm schema={{ type: "object", properties: { list: { type: "array", title: "List", "x-array-display": "cards", items: item } } } as JsonSchemaObject} value={JSON.parse(text) as Record<string, unknown>} onChange={(next) => setText(JSON.stringify(next))} extensions={extensions} layout={{ mode: "inline" }} showPreferencesMenu={false} /><output>{text}</output></>;
+    }
+    render(<Document />);
+    for (const button of screen.getAllByRole("button", { name: "Use CEL for Name" })) fireEvent.click(button);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Remove/ })[0]!);
+    fireEvent.click(toggle("Use a plain value for Name"));
+    expect(written()).toEqual({ list: [{}] });
+  });
+
+  it("offers the switch of a section without a title", () => {
+    render(<Harness properties={{ field: or("", { type: "object", properties: { name: { type: "string", title: "Name" } } }) }} initial={{ field: { name: "hi" } }} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Use CEL/ }));
+    expect(written()).toEqual({ field: { $cel: "" } });
+  });
+
+  it.each([
+    ["text", { type: "string" }, "saved"],
+    ["switch", { type: "boolean" }, true],
+  ] as const)("keeps a switch of a %s in the properties layout until it is saved", (_kind, plain, saved) => {
+    render(<Harness mode="properties" properties={{ name: or("Name", plain as JsonSchemaProperty) }} initial={{ name: saved }} />);
+    const edit = () => fireEvent.click(screen.getByRole("button", { name: "Edit Name" }));
+    const compute = () => {
+      edit();
+      fireEvent.click(toggle("Use CEL for Name"));
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "build.ok" } });
+    };
+    compute();
+    expect(written()).toEqual({ name: saved });
+    fireEvent.click(toggle("Cancel editing Name"));
+    expect(written()).toEqual({ name: saved });
+    compute();
+    fireEvent.click(toggle("Save Name"));
+    expect(written()).toEqual({ name: { $cel: "build.ok" } });
+    edit();
+    fireEvent.click(toggle("Use a plain value for Name"));
+    fireEvent.click(toggle("Save Name"));
+    expect(written()).toEqual({ name: saved });
   });
 
   it("puts the icon beside a control whose label is not drawn", () => {

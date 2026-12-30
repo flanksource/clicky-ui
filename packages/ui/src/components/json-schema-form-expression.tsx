@@ -49,8 +49,12 @@ export interface ExpressionExtensionOptions {
 const PLAIN = "plain";
 const EXPRESSION = "expression";
 
-interface Held { now: unknown; values: Map<string, unknown>; refocus: boolean }
+// What each way of giving one field's value last held. `now` is what the field
+// was last given here, as text because a host may parse its document again:
+// when it holds something else, the host has put another value in its place.
+interface Held { now: string; values: Map<string, unknown>; refocus: boolean }
 
+const asText = (value: unknown) => JSON.stringify(value) ?? "";
 const isListItem = (path: string | undefined) => /\/\d+$/.test(path ?? "");
 const IN_INPUT: FieldControl["kind"][] = ["string", "number", "enum", "lookup", "date", "textarea"];
 
@@ -90,12 +94,13 @@ export function expressionExtension({ label = "CEL", key = "$cel", format = "cel
     const read = () => ctx.memory?.get(slot) as Held | undefined;
     const kept = field.required || isListItem(ctx.instancePath);
     const write = (next: unknown, values: Map<string, unknown>, refocus = false) => {
-      ctx.memory?.set(slot, { now: next, values, refocus } satisfies Held);
+      ctx.memory?.set(slot, { now: asText(next), values, refocus } satisfies Held);
       field.onChange(next);
     };
-    const current = () => {
+    // Saving a draft gives the field what is held for it already.
+    const current = (next = value) => {
       const held = read();
-      return held && Object.is(held.now, value) ? held.values : new Map<string, unknown>();
+      return held && (held.now === asText(value) || held.now === asText(next)) ? held.values : new Map<string, unknown>();
     };
     const seed = (id: string) => {
       if (id === EXPRESSION) return { [key]: "" };
@@ -109,7 +114,7 @@ export function expressionExtension({ label = "CEL", key = "$cel", format = "cel
       const values = new Map(current()).set(mode, value);
       write(values.has(id) ? values.get(id) : seed(id), values, true);
     };
-    const onChange = (next: unknown) => write(mode === PLAIN && next === "" && !kept ? undefined : next, current());
+    const onChange = (next: unknown) => write(mode === PLAIN && next === "" && !kept ? undefined : next, current(next));
     const takeFocus = () => {
       const held = read();
       if (!held?.refocus) return false;
@@ -126,7 +131,10 @@ export function expressionExtension({ label = "CEL", key = "$cel", format = "cel
     const inInput = plain.length === 0 || takesPrefix(shown);
     const fixed = ctx.readOnly || field.readOnly || field.disabled || options.length < 2;
     const icon = fixed ? undefined : <ValueSourceButton label={field.label || "this value"} value={mode} options={options} onPick={pick} takeFocus={takeFocus} />;
-    const placed = icon ? (inInput ? { prefix: icon } : { labelAction: icon }) : {};
+    const placed = {
+      ...(icon ? (inInput ? { prefix: icon } : { labelAction: icon }) : {}),
+      withValue: (draft: unknown, onDraft: (next: unknown) => void) => pre({ ...field, value: draft, onChange: onDraft }, ctx),
+    };
     if (mode === PLAIN) return {
       ...shown, value, required: field.required, onChange, ...placed,
       ...(field.nullable ? { nullable: true } : {}),
@@ -145,7 +153,7 @@ export function expressionExtension({ label = "CEL", key = "$cel", format = "cel
 
   // A preview draws a value without its control, and would show the union's object.
   const post: PostExtension = (field, nodes, ctx) => (field.readOnly && isExpression(field)
-    ? { ...nodes, value: <ExpressionText id={ctx?.fieldId} value={textOf(field)} icon={field.prefix} /> }
+    ? { ...nodes, value: <ExpressionText id={ctx?.fieldId} value={textOf(field)} /> }
     : nodes);
 
   const render: FieldTypeRenderer = ({ field, onChange, fieldId, readOnly, ctx }) => {

@@ -85,10 +85,10 @@ export function ExpressionInput({ value, onChange, readOnly = false, prefix, suf
 }
 
 /** An expression where it is only shown. */
-export function ExpressionText({ id, value, icon }: { id?: string | undefined; value: string; icon?: ReactNode }) {
+export function ExpressionText({ id, value }: { id?: string | undefined; value: string }) {
   return (
     <span id={id} data-jsf-readonly className="flex min-h-control-h min-w-0 items-center gap-2">
-      {icon ?? <ExpressionMark />}
+      <ExpressionMark />
       <code className="min-w-0 whitespace-pre-wrap break-words font-mono text-sm leading-5">{value || "—"}</code>
     </span>
   );
