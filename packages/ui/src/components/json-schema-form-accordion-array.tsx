@@ -103,17 +103,24 @@ export function AccordionArray({
     item: unknown;
     index: number;
     onChange: FieldControl["onChange"];
-  }) => ctx.render.renderFieldNodes(
-    {
-      key: `${field.key}[${index}]`,
-      prop: itemSchema,
-      required: false,
-      value: item,
-      onChange,
-      instancePath: appendInstancePath(ctx.instancePath, index),
-    },
-    childCtx,
-  )?.value ?? null;
+  }) => {
+    const row = itemRows[index];
+    if (!row) throw new Error(`Missing accordion item at index ${index}`);
+    return ctx.render.renderFieldNodes(
+      {
+        key: `${field.key}[${index}]`,
+        prop: itemSchema,
+        required: false,
+        value: item,
+        onChange: (next) => {
+          rememberRows(setIndex(itemRows, index, { ...row, item: next }));
+          onChange(next);
+        },
+        instancePath: appendInstancePath(ctx.instancePath, index),
+      },
+      { ...childCtx, memory: row.memory },
+    )?.value ?? null;
+  };
 
   if (ctx.fieldFilter) {
     return (
@@ -126,12 +133,7 @@ export function AccordionArray({
         renderSummary={renderSummary}
         itemHeader={field.itemHeader}
         renderItem={renderItem}
-        onChange={(index, item) => {
-          const row = itemRows[index];
-          if (!row) throw new Error(`Missing accordion item at index ${index}`);
-          rememberRows(setIndex(itemRows, index, { ...row, item }));
-          field.onChange(setIndex(items, index, item));
-        }}
+        onChange={(index, item) => field.onChange(setIndex(items, index, item))}
       />
     );
   }

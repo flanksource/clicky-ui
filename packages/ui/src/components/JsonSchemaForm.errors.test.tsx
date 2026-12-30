@@ -29,6 +29,14 @@ function controlOf(input: HTMLElement): HTMLElement {
 }
 
 describe("JsonSchemaForm authoritative errors", () => {
+  it("summarizes errors for fields hidden by a path-aware hook", () => {
+    render(<JsonSchemaForm schema={{ type: "object", properties: { "a/b": { type: "string" } } }}
+      value={{}} onChange={vi.fn()} instancePath="/settings"
+      pre={[(field, ctx) => ctx.instancePath === "/settings/a~1b" ? null : field]}
+      errors={[{ instancePath: "/settings/a~1b", message: "Missing setting" }]} />);
+    expect(screen.getByText(/Missing setting/)).toBeVisible();
+  });
+
   it("renders every exact field error below the control and suppresses its soft hint", () => {
     renderForm(
       {

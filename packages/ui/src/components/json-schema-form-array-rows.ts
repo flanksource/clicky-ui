@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-type ArrayRow = { item: unknown; key: number };
+type ArrayRow = { item: unknown; key: number; memory: Map<string, unknown> };
 type RowSnapshot = {
   items: readonly unknown[];
   rows: ArrayRow[];
@@ -17,13 +17,15 @@ function reconcileRows(items: readonly unknown[], previous?: RowSnapshot): RowSn
     return { items, rows: pending, nextKey };
   }
 
-  const keysByItem = new Map<unknown, number[]>();
+  const rowsByItem = new Map<unknown, ArrayRow[]>();
   for (const row of previous?.rows ?? []) {
-    const keys = keysByItem.get(row.item);
-    if (keys) keys.push(row.key);
-    else keysByItem.set(row.item, [row.key]);
+    const matches = rowsByItem.get(row.item);
+    if (matches) matches.push(row);
+    else rowsByItem.set(row.item, [row]);
   }
-  const rows = items.map((item) => ({ item, key: keysByItem.get(item)?.shift() ?? nextKey++ }));
+  const rows = items.map((item) => rowsByItem.get(item)?.shift() ?? {
+    item, key: nextKey++, memory: new Map<string, unknown>(),
+  });
   return { items, rows, nextKey };
 }
 

@@ -172,6 +172,11 @@ function StackedArray({
   const itemSchema = field.itemSchema ?? { type: "string" };
   const childCtx: RenderContext = { ...ctx, readOnly, depth: ctx.depth + 1 };
 
+  function changeRows(next: typeof rows) {
+    rememberRows(next);
+    field.onChange(arrayValue(field, next.map((row) => row.item)));
+  }
+
   return (
     <div
       id={fieldId}
@@ -183,7 +188,7 @@ function StackedArray({
         fieldInnerGapClass[ctx.size],
       )}
     >
-      {rows.map(({ item, key }, i) => !itemMatchesFilter({ itemSchema, item, filter: ctx.fieldFilter }) ? null : (
+      {rows.map(({ item, key, memory }, i) => !itemMatchesFilter({ itemSchema, item, filter: ctx.fieldFilter }) ? null : (
         <div
           key={key}
           className="flex flex-wrap items-start gap-2"
@@ -206,13 +211,10 @@ function StackedArray({
                 prop: itemSchema,
                 required: false,
                 value: item,
-                onChange: (next) => {
-                  rememberRows(setIndex(rows, i, { item: next, key }));
-                  field.onChange(setIndex(items, i, next));
-                },
+                onChange: (next) => changeRows(setIndex(rows, i, { item: next, key, memory })),
                 instancePath: appendInstancePath(ctx.instancePath, i),
               },
-              childCtx,
+              { ...childCtx, memory },
               { labelOverride: `Item ${i + 1}` },
             )}
           </FieldsGrid>
@@ -223,9 +225,9 @@ function StackedArray({
               count={items.length}
               size={ctx.size}
               reveal={false}
-              onMove={(to) => field.onChange(moveItem(items, i, to))}
+              onMove={(to) => changeRows(moveItem(rows, i, to))}
               {...(canRemoveItem(field, items.length)
-                ? { onRemove: () => field.onChange(arrayValue(field, removeIndex(items, i))) }
+                ? { onRemove: () => changeRows(removeIndex(rows, i)) }
                 : {})}
             />
           )}

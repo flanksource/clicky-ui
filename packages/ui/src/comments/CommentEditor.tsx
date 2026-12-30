@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { PlainTextPlugin } from "@lexical/react/LexicalPlainTextPlugin";
@@ -83,7 +83,7 @@ function EditorBehavior(props: Props) {
   useEffect(() => {
     editor.setEditable(!props.disabled);
   }, [editor, props.disabled]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (props.value === lastValue.current) return;
     lastValue.current = props.value;
     editor.update(() => importBody(props.value, props.vocabulary), { discrete: true });

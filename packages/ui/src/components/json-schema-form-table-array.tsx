@@ -121,7 +121,7 @@ export function TableArray({
               col,
             ),
           },
-          childCtx,
+          { ...childCtx, memory: row.memory },
         )
       : null;
     if (!nodes) return <span data-jsf-cell-placeholder aria-hidden="true" className={cn("block", controlMinHeightClass[ctx.size])} />;
