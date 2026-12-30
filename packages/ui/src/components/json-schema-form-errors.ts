@@ -166,6 +166,7 @@ function collectObjectPaths(
       prop,
       value[key],
       path,
+      options.viewOnly,
       options.rootValue,
       options.pre,
       options.extensions
@@ -202,6 +203,7 @@ function applyPreExtensions(
   prop: JsonSchemaProperty,
   value: unknown,
   instancePath: string,
+  readOnly: boolean,
   rootValue: Record<string, unknown>,
   extensions: PreExtension[],
   formats?: Pick<ResolvedFormExtensions, "formats">
@@ -215,6 +217,7 @@ function applyPreExtensions(
     field = extension(field, {
       key: field.key,
       instancePath,
+      readOnly,
       prop,
       value,
       rootValue,

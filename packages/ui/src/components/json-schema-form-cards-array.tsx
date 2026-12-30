@@ -48,7 +48,7 @@ export function CardsArray({
   readOnly: boolean;
 }) {
   const items = Array.isArray(field.value) ? field.value : [];
-  const { rows, rememberRows } = useArrayRows(field.value);
+  const { rows, rememberRows, rememberItems } = useArrayRows(field.value);
   const itemSchema = field.itemSchema ?? { type: "object" };
   const spec = field.itemSpec ?? resolveItemSpec(field.schema, itemSchema);
   const emptyCopy = emptyItemsCopy(spec, field.schema);
@@ -66,7 +66,8 @@ export function CardsArray({
   };
 
   function commit(next: unknown[]) {
-    field.onChange(next);
+    rememberItems(next);
+    field.onChange(arrayValue(field, next));
   }
 
   return (
@@ -121,7 +122,7 @@ export function CardsArray({
                     : {})}
                   {...(itemActionsAllow(spec, "remove") &&
                   canRemoveItem(field, items.length)
-                    ? { onRemove: () => field.onChange(arrayValue(field, removeIndex(items, i))) }
+                    ? { onRemove: () => commit(removeIndex(items, i)) }
                     : {})}
                 />
               )}
