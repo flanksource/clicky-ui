@@ -10,7 +10,8 @@ import type { ComboboxSelection } from "./useComboboxSelection";
 
 export type ComboboxChoices = ReturnType<typeof useComboboxOptions>;
 
-function matchingOptions(options: ComboboxOption[], text: string) {
+/** The options whose text contains a lower-cased, trimmed query. */
+export function matchingOptions(options: ComboboxOption[], text: string) {
   return options.filter(
     (o) =>
       o.label.toLowerCase().includes(text) ||

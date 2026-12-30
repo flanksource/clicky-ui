@@ -91,11 +91,11 @@ describe("FilterBar lookup allowCustomValue", () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith("PLATFORM");
   });
 
-  it("does not turn label text into a value unless allowCustomValue is set", () => {
+  it("selects the matching option, not the label text, unless allowCustomValue is set", () => {
     const { input, onChange } = renderLookup();
     fireEvent.change(input, { target: { value: "Platform" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("team/platform");
   });
 
   it("clears the committed value with the clear button", () => {
