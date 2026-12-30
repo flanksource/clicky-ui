@@ -1,0 +1,11 @@
+import{n as e}from"./rolldown-runtime-BCiCTKAo.js";import{t}from"./react-BcdEFcws.js";import{t as n}from"./jsx-runtime-DKU1u6-r.js";import{a as r,i,n as a,o}from"./debugConsoleSignal-CMnjL2Yo.js";import{lc as s,n as c}from"./icons-B3wd6wGD.js";function l({rows:e}){return(0,u.jsx)(`p`,{role:`status`,className:`text-sm text-muted-foreground`,children:e>0?`Writing the file: ${e.toLocaleString()} rows so far.`:`Running the query…`})}var u;function d(){return(d=e((()=>{u=n();try{l.displayName=`ExportProgress`,l.__docgenInfo={description:`What the export dialog says while the server writes the file.`,displayName:`ExportProgress`,filePath:`/home/runner/work/clicky-ui/clicky-ui/packages/ui/src/data/clicky-export/ExportProgress.tsx`,methods:[],props:{rows:{defaultValue:null,declarations:[{fileName:`clicky-ui/packages/ui/src/data/clicky-export/ExportProgress.tsx`,name:`TypeLiteral`}],description:``,name:`rows`,required:!0,tags:{},type:{name:`number`}}},tags:{}}}catch{}})))()}function f(){let e=(0,p.useSyncExternalStore)(o,a,()=>!1);return(0,p.useMemo)(()=>e?{id:`show-query`,label:`Debug`,icon:s,section:``,onSelect:()=>r({tab:`queries`})}:void 0,[e])}var p;function m(){return(m=e((()=>{p=t(),c(),i();try{f.displayName=`useDebugAction`,f.__docgenInfo={description:`Puts "Debug" in a result table's overflow menu.
+
+It reveals the console rather than opening a dialog. The dialog it replaces
+had to *re-run the query* to say what it ran, so what you inspected was never
+the execution you were looking at — and it closed the moment you changed a
+filter, which is precisely when you wanted to compare two runs. The console
+already holds the record for the run that happened.
+
+The action is absent when no console is mounted. A menu item that silently
+does nothing reads as broken; an absent one reads as a feature this app does
+not have, which is the truth.`,displayName:`useDebugAction`,filePath:`/home/runner/work/clicky-ui/clicky-ui/packages/ui/src/data/useDebugAction.tsx`,methods:[],props:{},tags:{}}}catch{}})))()}export{d as i,f as n,l as r,m as t};
