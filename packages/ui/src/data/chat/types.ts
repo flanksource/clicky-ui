@@ -7,6 +7,7 @@ import type {
   FileUIPart,
 } from "ai";
 import type { ReactNode } from "react";
+import type { ApprovalDecisionFields } from "../ai/approval-request";
 import type {
   JsonSchemaObject,
   JsonSchemaProperty as FormJsonSchemaProperty,
@@ -383,5 +384,5 @@ export type ToolApprovalHandler = (
   approvalId: string,
   approved: boolean,
   reason?: string,
-  updatedInput?: Record<string, unknown>,
+  updatedInput?: Record<string, unknown> & Pick<ApprovalDecisionFields, "answers">,
 ) => void | Promise<unknown>;

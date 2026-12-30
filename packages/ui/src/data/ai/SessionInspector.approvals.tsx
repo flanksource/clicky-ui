@@ -3,7 +3,7 @@ import { KeyValueList } from "../KeyValueList";
 import { Icon } from "../Icon";
 import { UiClock } from "../../icons";
 import { ToolCall } from "../chat/ToolCall";
-import type { AnyToolPart } from "../chat/types";
+import type { AnyToolPart, ToolApprovalHandler } from "../chat/types";
 import { durationLabel, formatDate } from "./SessionInspector.model";
 import { EmptyState, SimpleList } from "./SessionInspector.panel-parts";
 import { kv } from "./SessionInspector.panel-values";
@@ -150,14 +150,14 @@ function PendingApprovalRow({
       }
     : undefined;
 
-  const handleApprove = (
-    approvalId: string,
-    approved: boolean,
-    reason?: string,
-  ) => {
+  const handleApprove: ToolApprovalHandler = (approvalId, approved, reason, updatedInput) => {
     if (!onResolve) return;
     setError(undefined);
-    return Promise.resolve(onResolve(approvalId, approved ? "approve" : "deny", reason))
+    const action = approved ? "approve" : "deny";
+    const answers = updatedInput?.answers;
+    return Promise.resolve(answers
+      ? onResolve(approvalId, action, reason, { answers })
+      : onResolve(approvalId, action, reason))
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : String(err));
       });

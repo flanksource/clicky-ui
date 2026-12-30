@@ -8,7 +8,7 @@ export type ApprovalResolveAction = "approve" | "deny";
  *  refusal text inline on that row (e.g. the prompt run is no longer
  *  `waiting`) instead of leaving the Approve/Deny buttons silently inert.
  *
- *  `decision` is passed only for a typed approval that sent more than
+ *  `decision` is passed only for an approval that sent more than
  *  approve/deny + message: answers, form content, grants, scope, or interrupt
  *  (Cancel is `deny` with `interrupt`). A plain approval calls it with three
  *  arguments, exactly as before typed approvals existed. */
