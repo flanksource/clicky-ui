@@ -160,6 +160,30 @@ describe("PromptRunEditor runtime bar", () => {
     });
   });
 
+  it.each([
+    { name: "single", runtimes: undefined },
+    { name: "multi", runtimes: [{ mode: "api" }, { mode: "api" }] },
+  ])(
+    "hides Source in $name-model mode without touching the worktree choice",
+    ({ runtimes }) => {
+      const setup = { checkout: { worktree: { mode: "new" as const } } };
+      const initial: AIPromptRunValue = {
+        ...INITIAL,
+        ...(runtimes ? { runtimes } : {}),
+        spec: { ...INITIAL.spec, setup },
+      };
+      render(<Harness initial={initial} hideSource />);
+      expect(screen.queryByTitle(/^Source —/)).not.toBeInTheDocument();
+      // The options menu stays: it still offers the other run settings.
+      fireEvent.click(screen.getAllByTitle("Runtime options").at(-1)!);
+      expect(screen.getByRole("menuitem", { name: "Commit" })).toBeInTheDocument();
+      expect(
+        screen.queryByRole("menuitem", { name: "Source" }),
+      ).not.toBeInTheDocument();
+      expect(currentValue().spec?.setup).toEqual(setup);
+    },
+  );
+
   it("applies preset settings to the first multi-model row and preserves the other row", () => {
     const second = { mode: "api", model: "second-model" };
     render(

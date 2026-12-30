@@ -35,7 +35,7 @@ export function RuntimeBarLayout({
       <div
         role="group"
         aria-label={ariaLabel}
-        className="inline-flex h-control-h max-w-full items-stretch overflow-hidden rounded-md border border-input bg-background"
+        className="inline-flex h-control-h max-w-full items-stretch overflow-hidden rounded-md border border-input bg-background pointer-coarse:h-auto"
       >
         <RuntimeBarIdentity {...identity} />
         <RuntimeBarActions {...actions} visibleCount={visibleCount} />
@@ -62,11 +62,13 @@ export function RuntimeBarLayout({
                 <RuntimeSegmentCaption>{field.caption}</RuntimeSegmentCaption>
               </div>
             ))}
-            <div className="flex h-control-h items-center border-l border-border px-density-2">
-              <Icon
-                icon={UiDotsVertical}
-                className="size-4 shrink-0 text-muted-foreground"
-              />
+            <div className="flex h-control-h border-l border-border">
+              <div className="flex items-center justify-center px-density-2 pointer-coarse:min-w-11">
+                <Icon
+                  icon={UiDotsVertical}
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+              </div>
             </div>
           </div>
         </div>

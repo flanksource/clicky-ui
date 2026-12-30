@@ -35,6 +35,14 @@ Pass the render response's `resolution` to display the effective model family an
 
 Open [the resolved profile story](http://localhost:5270/?path=/story/ai-promptruneditor-resolved-profile--inherited-runtime) to see a profile with an empty request spec. Switch the family and select a model to inspect the explicit request override. The family control filters model choices; selecting a model changes the request's model identity.
 
+## Hosts with their own worktree control
+
+The runtime bar's **Source** setting edits `spec.setup.checkout.worktree`. A host that already offers that choice elsewhere on the page passes `hideSource` so it is not asked twice. The prop is off by default, applies in single and multi-model mode, and only removes the control: `value.spec.setup` is passed through unchanged. The **Advanced** modal is unaffected; use `specSections` to restrict it.
+
+```tsx
+<PromptRunEditor value={value} onChange={setValue} hideSource />
+```
+
 ## Recently used runtimes
 
 Pass `recentRuntimes` to list the operator's recent runtimes under the runtime bar. The host owns where they come from, such as session history or local storage. After a run, record its rows with `recordRecentRuntimes`, which keeps the newest runtimes first, drops repeats and rows that inherit both model and mode, and keeps at most `RECENT_RUNTIME_LIMIT` runtimes.

@@ -68,3 +68,60 @@ describe("RuntimeBar custom models", () => {
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 });
+
+describe("RuntimeBar unset model", () => {
+  const models = [{ id: MODEL_ID, provider: "openai", label: "Readable model" }];
+  const trigger = () => screen.getByRole("combobox", { name: "Model" });
+
+  it("names the inherited model and marks it as the default", () => {
+    render(
+      <RuntimeBar
+        value={{ mode: "api" }}
+        onChange={vi.fn()}
+        models={models}
+        effectiveModel={MODEL_ID}
+      />,
+    );
+    expect(trigger()).toHaveTextContent(/Readable model default$/);
+  });
+
+  it("asks for a model when nothing supplies one", () => {
+    render(
+      <RuntimeBar value={{ mode: "api" }} onChange={vi.fn()} models={models} />,
+    );
+    expect(trigger()).toHaveTextContent(/Choose a model$/);
+  });
+
+  it("does not mark an explicit model as the default", () => {
+    render(
+      <RuntimeBar
+        value={{ mode: "api", model: MODEL_ID }}
+        onChange={vi.fn()}
+        models={models}
+        effectiveModel={MODEL_ID}
+      />,
+    );
+    expect(trigger()).toHaveTextContent(/Readable model$/);
+  });
+});
+
+// jsdom has no layout, so this pins the box model the overflow measurement must
+// share with the model trigger: the chevron sits in the trigger's right padding.
+describe("RuntimeBar model measurement", () => {
+  it("reserves the chevron space the model trigger reserves", () => {
+    render(
+      <RuntimeBar
+        value={{ mode: "api", model: MODEL_ID }}
+        onChange={vi.fn()}
+        models={[{ id: MODEL_ID, provider: "openai", label: "Readable model" }]}
+      />,
+    );
+    const cell = within(
+      document.querySelector<HTMLElement>("[data-runtime-bar-measure]")!,
+    ).getByText("Readable model").parentElement!;
+    expect(screen.getByRole("combobox", { name: "Model" })).toHaveClass("pr-7");
+    expect(cell).toHaveClass("pr-7");
+    // Only the brand icon: an in-flow chevron would be counted twice.
+    expect(cell.querySelectorAll("svg")).toHaveLength(1);
+  });
+});
