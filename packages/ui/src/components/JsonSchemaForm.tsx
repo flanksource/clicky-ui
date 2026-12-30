@@ -155,6 +155,8 @@ function useJsonSchemaForm({
     [revealedPaths],
   );
 
+  const [memory] = useState(() => new Map<string, unknown>());
+
   const effectiveSize = prefs.size ?? size;
   const resolvedLayout = resolveFormLayout(layout, inline, prefs.layoutMode, extensions.layouts);
   const filterVisible = showFilter ?? (showPreferencesMenu && resolvedLayout.mode === "properties");
@@ -217,6 +219,7 @@ function useJsonSchemaForm({
     deferRequired,
     autoSave,
     revealedLists,
+    memory,
     layout: resolvedLayout,
     size: effectiveSize,
     sortMode: effectiveSortMode,

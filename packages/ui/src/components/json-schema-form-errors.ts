@@ -164,7 +164,8 @@ function collectObjectPaths(
       prop,
       value[key],
       options.rootValue,
-      options.pre
+      options.pre,
+      options.extensions
     );
     if (!field || (options.hideReadOnlyFields && field.readOnly)) continue;
     // A field the form drops is not a place an error can be shown, so its error
@@ -199,8 +200,12 @@ function applyPreExtensions(
   prop: JsonSchemaProperty,
   value: unknown,
   rootValue: Record<string, unknown>,
-  extensions: PreExtension[]
+  extensions: PreExtension[],
+  formats?: Pick<ResolvedFormExtensions, "formats">
 ): FieldControl | null {
+  const { key, required, onChange } = initial;
+  const resolve = (schema: JsonSchemaProperty) =>
+    resolveControl({ key, prop: schema, required, value, onChange, ...(formats ? { extensions: formats } : {}) });
   let field: FieldControl | null = initial;
   for (const extension of extensions) {
     if (!field) return null;
@@ -209,6 +214,7 @@ function applyPreExtensions(
       prop,
       value,
       rootValue,
+      resolve,
     });
   }
   return field;

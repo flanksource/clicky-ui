@@ -392,6 +392,19 @@ export {
 export { rehydrateRefs } from "./components/json-schema-form-refs";
 export { templateValuePre } from "./components/json-schema-form-template";
 export {
+  ExpressionInput,
+  ValueSourceButton,
+  type ExpressionInputProps,
+  type ValueSourceButtonProps,
+  type ValueSourceOption,
+} from "./components/json-schema-form-expression-input";
+export {
+  expressionExtension,
+  type ExpressionExtensionOptions,
+  type TryExpressionProps,
+  type ValueSource,
+} from "./components/json-schema-form-expression";
+export {
   siblingPrefixPre,
   type SiblingPrefixOptions,
 } from "./components/json-schema-form-sibling-prefix";

@@ -218,9 +218,9 @@ function parameterArrayField(
   const prop = schema.properties?.params;
   if (!prop) throw new Error("profile schema does not define params");
   const value = draft.params ?? [];
-  let field: FieldControl | null = resolveControl({
+  const resolve = (shape: JsonSchemaProperty) => resolveControl({
     key: "params",
-    prop,
+    prop: shape,
     required: schema.required?.includes("params") ?? false,
     value,
     onChange: (next) => {
@@ -230,6 +230,7 @@ function parameterArrayField(
       onChange({ ...draft, params: next as ParamDraft[] });
     },
   });
+  let field: FieldControl | null = resolve(prop);
   for (const extension of profileFormExtensions().pre) {
     if (!field) break;
     field = extension(field, {
@@ -238,6 +239,7 @@ function parameterArrayField(
       value,
       rootValue: draft,
       onRootChange: onChange,
+      resolve,
     });
   }
   if (!field)

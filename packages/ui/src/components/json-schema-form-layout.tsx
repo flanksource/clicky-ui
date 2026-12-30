@@ -216,6 +216,7 @@ export function FieldLabel({
 }) {
   return (
     <label
+      data-jsf-label
       htmlFor={fieldId}
       className={cn(
         "flex min-w-0 items-center gap-2 font-medium",
@@ -242,6 +243,7 @@ export function FieldLabel({
       {helpDisplay === "hover" && hasFormHelp(field) && (
         <HelpHint label={field.label} helper={<FormHelp field={field} />} />
       )}
+      {field.labelAction}
     </label>
   );
 }
@@ -286,7 +288,7 @@ export function SectionHeading({
 }) {
   const { required, badge, labelIcon } = field;
   return (
-    <span className={cn("flex min-w-0 items-center gap-2", labelSizeClass[size])}>
+    <span data-jsf-label className={cn("flex min-w-0 items-center gap-2", labelSizeClass[size])}>
       <LabelIcon
         icon={labelIcon}
         className="shrink-0 text-[15px] text-muted-foreground"
@@ -299,6 +301,7 @@ export function SectionHeading({
         </span>
       )}
       {helpDisplay === "hover" && hasFormHelp(field) && <HelpHint label={label} helper={<FormHelp field={field} />} />}
+      {field.labelAction}
     </span>
   );
 }

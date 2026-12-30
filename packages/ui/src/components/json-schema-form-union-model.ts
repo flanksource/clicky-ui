@@ -4,7 +4,7 @@ import { isPlainObject } from "../lib/collections";
 // A branch that is itself only a union (a named `oneOf` of answers) contributes
 // its own branches, so nested unions surface as one flat choice list instead of
 // stacked selectors that each re-match the same value.
-function flattenBranches(branches: JsonSchemaProperty[]): JsonSchemaProperty[] {
+export function flattenBranches(branches: JsonSchemaProperty[]): JsonSchemaProperty[] {
   return branches.flatMap((branch) => {
     const nested = branch.oneOf ?? branch.anyOf;
     const own = branch.type !== undefined || branch.properties !== undefined || branch.const !== undefined || branch.enum !== undefined;
