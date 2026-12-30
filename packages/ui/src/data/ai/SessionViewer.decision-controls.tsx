@@ -200,6 +200,10 @@ export function PlanDecisionControls({
   );
 }
 
+function questionValue<T>(values: Record<string, T>, id: string): T | undefined {
+  return Object.hasOwn(values, id) ? values[id] : undefined;
+}
+
 export function QuestionDecisionControls({
   event,
   request,
@@ -215,23 +219,27 @@ export function QuestionDecisionControls({
   const [details, setDetails] = useState<Record<string, string>>({});
   const [comment, setComment] = useState("");
   const { busy, error, decide } = useDecision(event, onDecision);
-  const answerFor = (question: SessionQuestion): string | string[] => {
-    const selected = answers[question.id];
-    const other = details[question.id]?.trim();
+  const fields = questions.map((question) => ({
+    question,
+    answer: questionValue(answers, question.id),
+    detail: questionValue(details, question.id),
+  }));
+  const answerFor = ({ question, answer, detail }: (typeof fields)[number]): string | string[] => {
+    const other = detail?.trim();
     if (question.options.length && question.isOther && other) {
-      return question.multiSelect ? [...(Array.isArray(selected) ? selected : []), other] : other;
+      return question.multiSelect ? [...(Array.isArray(answer) ? answer : []), other] : other;
     }
-    return selected ?? "";
+    return answer ?? "";
   };
-  const canSend = questions.length > 0 && questions.every((question) => {
-    const answer = answerFor(question);
+  const canSend = fields.length > 0 && fields.every((field) => {
+    const answer = answerFor(field);
     return Array.isArray(answer)
       ? answer.length > 0 && answer.every((value) => value.trim() !== "")
       : answer.trim() !== "";
   });
   return (
     <div className="space-y-3 rounded-md border border-sky-500/25 bg-sky-500/5 p-density-3">
-      {questions.map((question) => (
+      {fields.map(({ question, answer, detail }) => (
         <fieldset key={question.id} className="space-y-1.5">
           <legend className="text-sm font-medium text-foreground">
             {question.text}
@@ -244,15 +252,11 @@ export function QuestionDecisionControls({
               >
                 <input
                   type="checkbox"
-                  checked={
-                    Array.isArray(answers[question.id]) &&
-                    (answers[question.id] as string[]).includes(option.value)
-                  }
+                  checked={Array.isArray(answer) && answer.includes(option.value)}
                   onChange={(event) =>
                     setAnswers((current) => {
-                      const selected = Array.isArray(current[question.id])
-                        ? (current[question.id] as string[])
-                        : [];
+                      const value = questionValue(current, question.id);
+                      const selected = Array.isArray(value) ? value : [];
                       return {
                         ...current,
                         [question.id]: event.target.checked
@@ -280,7 +284,7 @@ export function QuestionDecisionControls({
                   type="radio"
                   name={`question-${event.id}-${question.id}`}
                   value={option.value}
-                  checked={answers[question.id] === option.value && !details[question.id]?.trim()}
+                  checked={answer === option.value && !detail?.trim()}
                   onChange={() => {
                     setDetails((current) => ({ ...current, [question.id]: "" }));
                     setAnswers((current) => ({
@@ -304,9 +308,9 @@ export function QuestionDecisionControls({
             aria-label={`${question.text} ${question.options.length ? "other answer" : "answer"}`}
             value={
               question.options.length
-                ? (details[question.id] ?? "")
-                : typeof answers[question.id] === "string"
-                  ? (answers[question.id] as string)
+                ? (detail ?? "")
+                : typeof answer === "string"
+                  ? answer
                   : ""
             }
             onChange={(event) =>
@@ -342,7 +346,7 @@ export function QuestionDecisionControls({
         allowDisabled={!canSend}
         allowFields={() => ({
           answers: Object.fromEntries(
-            questions.map((question) => [question.id, answerFor(question)]),
+            fields.map((field) => [field.question.id, answerFor(field)]),
           ),
         })}
         decide={decide}
