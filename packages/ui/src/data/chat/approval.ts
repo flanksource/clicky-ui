@@ -40,6 +40,7 @@ export type ToolApprovalDecision = {
   approvalId: string;
   approved: boolean;
   reason?: string;
+  updatedInput?: Record<string, unknown>;
 };
 
 type SessionFetch = (
@@ -106,11 +107,11 @@ export async function postToolApproval(
       Accept: "application/json",
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(
-      decision.reason
-        ? { approved: decision.approved, reason: decision.reason }
-        : { approved: decision.approved },
-    ),
+    body: JSON.stringify({
+      approved: decision.approved,
+      ...(decision.reason ? { reason: decision.reason } : {}),
+      ...(decision.updatedInput ? { updatedInput: decision.updatedInput } : {}),
+    }),
   });
   if (!response.ok) {
     throw await responseError("Tool approval", response);

@@ -13,6 +13,7 @@ import {
   isFilePart,
   toolPartParentId,
   type AnyToolPart,
+  type ToolApprovalHandler,
   type ToolResultRenderer,
 } from "./types";
 import { forkSeedProvenance, isForkSeedMessage } from "./fork-seed";
@@ -23,9 +24,7 @@ export type MessageActionHandlers = {
   /** Re-generate the assistant message with the given id. */
   onRegenerate?: ((messageId: string) => void) | undefined;
   /** Respond to a tool approval request. */
-  onApprove?:
-    | ((approvalId: string, approved: boolean, reason?: string) => void | Promise<unknown>)
-    | undefined;
+  onApprove?: ToolApprovalHandler | undefined;
   /** Optional host renderer for recognized completed tool outputs. */
   renderToolResult?: ToolResultRenderer;
 };

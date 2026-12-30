@@ -295,6 +295,39 @@ export const ApprovalRequested: Story = {
   },
 };
 
+/** A call that asks the person something shows an answer form, not Approve/Deny. */
+export const QuestionPending: Story = {
+  args: {
+    onApprove: fn(),
+    part: {
+      type: "dynamic-tool",
+      toolName: "ask_user",
+      toolCallId: "call_ask",
+      state: "approval-requested",
+      approval: { id: "approval_ask" },
+      input: {
+        questions: [
+          {
+            text: "Which cluster should I scale?",
+            context: "The deployment runs in both",
+            options: ["prod-1", "prod-2"],
+          },
+        ],
+      },
+    } satisfies DynamicToolUIPart,
+  },
+  render: wrap,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByLabelText("Awaiting answer")).toBeInTheDocument();
+    await userEvent.click(canvas.getByLabelText("prod-2"));
+    await userEvent.click(canvas.getByRole("button", { name: "Send answer" }));
+    await expect(args.onApprove).toHaveBeenCalledWith("approval_ask", true, undefined, {
+      answers: { "1": "prod-2" },
+    });
+  },
+};
+
 /** The user approved the input and execution is resuming. */
 export const ApprovalApproved: Story = {
   args: {
