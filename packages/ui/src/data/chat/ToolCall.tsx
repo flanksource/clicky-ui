@@ -96,10 +96,9 @@ export function ToolCall({
 }: ToolCallProps) {
   const needsApproval = part.state === "approval-requested";
   const questions = pendingQuestions(part, onApprove !== undefined);
-  const [userOpen, setOpen] = useState(defaultOpen || needsApproval);
-  // A nested approval must stay reachable, so it holds its parent open.
-  const open =
-    userOpen || needsApproval || hasPendingApproval(subcalls, subcallsByParent);
+  const { open, toggle } = useToolExpansion({
+    defaultOpen, needsApproval, subcalls, subcallsByParent,
+  });
   const contextRegistry = useToolRenderRegistry();
   const registry = registryProp ?? contextRegistry;
   const status = STATUS_ICON[part.state];
@@ -131,7 +130,7 @@ export function ToolCall({
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         className="flex w-full items-center justify-between gap-2 py-0.5 text-muted-foreground hover:text-foreground"
       >
         <span className="flex min-w-0 items-center gap-1.5">
@@ -215,6 +214,25 @@ function ToolInput({
   if (questions.length > 0) return null;
   const inputView = defaultToolInputView(base);
   return registry.resolveInput({ ...base, defaultView: inputView }) ?? inputView;
+}
+
+function useToolExpansion({
+  defaultOpen,
+  needsApproval,
+  subcalls,
+  subcallsByParent,
+}: {
+  defaultOpen: boolean;
+  needsApproval: boolean;
+  subcalls: AnyToolPart[];
+  subcallsByParent: ToolCallProps["subcallsByParent"];
+}) {
+  const [userOpen, setOpen] = useState(defaultOpen || needsApproval);
+  // A nested approval must stay reachable, so it holds its parent open.
+  return {
+    open: userOpen || needsApproval || hasPendingApproval(subcalls, subcallsByParent),
+    toggle: () => setOpen((value) => !value),
+  };
 }
 
 function hasPendingApproval(

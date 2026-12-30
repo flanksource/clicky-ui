@@ -18,6 +18,27 @@ const asking = {
 } as DynamicToolUIPart;
 
 describe("ToolCall questions", () => {
+  it("keeps question IDs that match inherited properties as answer keys", async () => {
+    const onApprove = vi.fn();
+    const questions = [
+      { id: "constructor", text: "Which account?", options: ["Savings"] },
+      { id: "__proto__", text: "Why now?" },
+    ];
+    render(<ToolCall part={{ ...asking, input: { questions } } as DynamicToolUIPart} onApprove={onApprove} />);
+
+    const send = screen.getByRole("button", { name: "Send answer" });
+    fireEvent.click(screen.getByLabelText("Savings"));
+    expect(send).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Why now? answer"), { target: { value: "Month end" } });
+    fireEvent.click(send);
+
+    await waitFor(() =>
+      expect(onApprove).toHaveBeenCalledExactlyOnceWith("approval-ask", true, undefined, {
+        answers: { constructor: "Savings", ["__proto__"]: "Month end" },
+      }),
+    );
+  });
+
   it("answers a pending question instead of approving it", async () => {
     const onApprove = vi.fn();
     render(<ToolCall part={asking} onApprove={onApprove} />);
