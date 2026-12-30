@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { JsonSchemaForm } from "./JsonSchemaForm";
 import { defineFormExtension, type FormExtension } from "./json-schema-form-extension-api";
 import { expressionExtension, type TryExpressionProps } from "./json-schema-form-expression";
+import { ValueSourceButton } from "./json-schema-form-expression-input";
 import type { JsonSchemaObject, JsonSchemaProperty } from "./json-schema-form-types";
 
 const CEL = { type: "object", required: ["$cel"], properties: { $cel: { type: "string" } }, additionalProperties: false } as JsonSchemaProperty;
@@ -23,7 +24,7 @@ const file = {
 
 function Harness({ properties, initial = {}, onChange, extension = expressionExtension({ sources: [file] }), readOnly = false, required = [], mode = "inline" }: {
   properties: Record<string, JsonSchemaProperty>; initial?: Record<string, unknown>; onChange?: (next: Record<string, unknown>) => void;
-  extension?: FormExtension | null; readOnly?: boolean; required?: string[];
+  extension?: FormExtension | null; readOnly?: boolean; required?: string[]; mode?: "inline" | "properties";
 }) {
   const [value, setValue] = useState(initial);
   const [extensions] = useState(() => (extension ? [extension] : []));
@@ -43,6 +44,47 @@ const inInput = (button: HTMLElement) => button.closest("[data-jsf-control]") !=
 const inLabel = (button: HTMLElement) => button.closest("[data-jsf-label]") !== null;
 
 describe("expressionExtension", () => {
+  it("leaves disabled destinations unavailable on a direct switch", () => {
+    const onPick = vi.fn();
+    render(<ValueSourceButton label="Name" value="plain" onPick={onPick}
+      options={[{ id: "plain", label: "Plain" }, { id: "expression", label: "CEL", disabled: true }]} />);
+    const button = toggle("Use CEL for Name");
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it("keeps a host-disabled plain input disabled", () => {
+    render(<JsonSchemaForm schema={{ type: "object", properties: { name: or("Name", { type: "string" }) } }}
+      value={{ name: "locked" }} onChange={vi.fn()} pre={[(field) => ({ ...field, disabled: true })]} extensions={[expressionExtension()]} />);
+    expect(screen.getByDisplayValue("locked")).toBeDisabled();
+  });
+
+  it("keeps an empty expression string in a stacked list", () => {
+    render(<Harness properties={{ list: { type: "array", "x-array-display": "stacked", items: { type: "string", format: "cel" } } }} initial={{ list: ["true"] }} />);
+    fireEvent.change(screen.getByDisplayValue("true"), { target: { value: "" } });
+    expect(written()).toEqual({ list: [""] });
+  });
+
+  it("does not restore another row's draft when equal expressions swap positions", () => {
+    render(<Harness properties={{ list: { type: "array", items: or("", { type: "string" }) } }} initial={{ list: ["one", "two"] }} />);
+    for (const button of screen.getAllByRole("button", { name: /^Use CEL/ })) fireEvent.click(button);
+    expect(written()).toEqual({ list: [{ $cel: "" }, { $cel: "" }] });
+    fireEvent.click(toggle("Reverse"));
+    fireEvent.click(screen.getAllByRole("button", { name: /^Use a plain value/ })[0]!);
+    expect(written()).toEqual({ list: ["", { $cel: "" }] });
+  });
+
+  it("drops the removed row's draft when both plain values are empty", () => {
+    render(<Harness properties={{ list: { type: "array", items: or("", { type: "string" }) } }}
+      initial={{ list: [{ $cel: "first" }, { $cel: "second" }] }} />);
+    for (const button of screen.getAllByRole("button", { name: /^Use a plain value/ })) fireEvent.click(button);
+    expect(written()).toEqual({ list: ["", ""] });
+    fireEvent.click(toggle("Remove item 1"));
+    fireEvent.click(screen.getByRole("button", { name: /^Use CEL/ }));
+    expect(written()).toEqual({ list: [{ $cel: "" }] });
+  });
+
   it.each([
     ["text", or("Field", { type: "string" }), "textbox", "input"],
     ["number", or("Field", { type: "number" }), "textbox", "input"],

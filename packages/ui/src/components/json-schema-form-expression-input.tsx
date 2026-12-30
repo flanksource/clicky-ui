@@ -40,7 +40,7 @@ export function ValueSourceButton({ label, value, options, onPick, disabled = fa
   const other = options.length === 2 && !options.some((option) => option.options) ? options.find((option) => option.id !== value) : undefined;
   const name = other ? `Use ${other.id === "plain" ? "a plain value" : other.label} for ${label}` : `How ${label} is given: ${current?.label ?? ""}`;
   const button = (
-    <button ref={ref} type="button" aria-label={name} title={name} disabled={disabled}
+    <button ref={ref} type="button" aria-label={name} title={name} disabled={disabled || other?.disabled}
       {...(other ? { onClick: (event) => { event.preventDefault(); event.stopPropagation(); onPick(other.id); } } : {})}
       className={cn(
         "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none",

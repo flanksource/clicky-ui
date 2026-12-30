@@ -71,7 +71,7 @@ export function CardsArray({
 
   return (
     <div className="flex flex-col gap-2">
-      {rows.map(({ item, key }, i) => {
+      {rows.map(({ item, key, memory }, i) => {
         if (!itemMatchesFilter({ itemSchema, item, filter: ctx.fieldFilter })) return null;
         const summary =
           field.itemSummary?.({ item, index: i }) ??
@@ -137,12 +137,12 @@ export function CardsArray({
                   required: false,
                   value: item,
                   onChange: (next) => {
-                    rememberRows(setIndex(rows, i, { item: next, key }));
+                    rememberRows(setIndex(rows, i, { item: next, key, memory }));
                     commit(setIndex(items, i, next));
                   },
                   instancePath: appendInstancePath(ctx.instancePath, i),
                 },
-                childCtx,
+                { ...childCtx, memory },
               )?.value ?? null}
             </div>
           </article>

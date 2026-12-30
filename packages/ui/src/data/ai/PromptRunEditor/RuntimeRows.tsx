@@ -121,13 +121,13 @@ export function RuntimeRows({
   return (
     <div ref={ref} className="grid grid-cols-1 gap-density-2">
       {rows.map((runtime, index) => {
-        const key = keyed[index]?.key;
-        if (key === undefined) {
+        const row = keyed[index];
+        if (!row) {
           throw new Error(`Runtime row ${index + 1} has no stable key`);
         }
         return (
         <div
-          key={key}
+          key={row.key}
           role="group"
           aria-label={`Runtime ${index + 1}`}
           className="flex min-w-0 items-center gap-density-2"
@@ -136,7 +136,7 @@ export function RuntimeRows({
             {...shared}
             value={runtime}
             onChange={(next) => {
-              rememberRows(setIndex(keyed, index, { item: next, key }));
+              rememberRows(setIndex(keyed, index, { ...row, item: next }));
               onChange(
                 withRuntimeRows(
                   value,

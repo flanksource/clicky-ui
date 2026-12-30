@@ -153,6 +153,7 @@ function collectObjectPaths(
       continue;
     }
 
+    const path = appendInstancePath(basePath, key);
     const field = applyPreExtensions(
       resolveControl({
         key,
@@ -164,6 +165,7 @@ function collectObjectPaths(
       }),
       prop,
       value[key],
+      path,
       options.rootValue,
       options.pre,
       options.extensions
@@ -174,7 +176,6 @@ function collectObjectPaths(
     if (omitsWriteOnly(field, options)) continue;
     if (options.hideEmpty && isEmptyValue(field.value)) continue;
 
-    const path = appendInstancePath(basePath, key);
     paths.add(path);
     collectControlPaths(field, path, paths, { ...childOptions, root: false, viewOnly: subtreeIsView(field, options) });
   }
@@ -200,6 +201,7 @@ function applyPreExtensions(
   initial: FieldControl,
   prop: JsonSchemaProperty,
   value: unknown,
+  instancePath: string,
   rootValue: Record<string, unknown>,
   extensions: PreExtension[],
   formats?: Pick<ResolvedFormExtensions, "formats">
@@ -212,6 +214,7 @@ function applyPreExtensions(
     if (!field) return null;
     field = extension(field, {
       key: field.key,
+      instancePath,
       prop,
       value,
       rootValue,
