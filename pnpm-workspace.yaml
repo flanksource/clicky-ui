@@ -109,7 +109,7 @@ catalog:
   remark-gfm: ^4.0.0
   remark-github-blockquote-alert: ^2.1.0
   # Same range Vite 8 depends on, so page-runtime's build tool shares Vite's rolldown.
-  rolldown: ~1.2.14
+  rolldown: ~1.2.18
   serve: ^14.2.6
   shiki: ^1.24.0
   solid-js: ^1.9.12
@@ -125,7 +125,7 @@ catalog:
   tsrs: 7.1.0
   tsx: ^4.7.0
   typescript: ^5.7.2
-  vite: ^8.3.5
+  vite: ^8.3.7
   vite-plugin-dts: ^4.5.4
   vitest: ^5.0.5
   yaml: ^2.8.3
