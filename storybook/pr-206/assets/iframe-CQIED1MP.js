@@ -1,0 +1,1 @@
+import{t as e}from"./iframe-BN22ttqz.js";e();
