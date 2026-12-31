@@ -74,6 +74,7 @@ function followSource<T>(source: Source<T>, sink: Sink<T>, { done, follow, inter
     let next = Infinity;
     try {
       await source.head(sink.signal);
+      sink.report(undefined);
       history.show();
       if (!done) next = Date.now() + intervalMs;
       await history.run(next);
@@ -101,7 +102,7 @@ function useTraceState<T>() {
     };
     return {
       signal,
-      publish: (value, loadingHistory) => write({ value, error: undefined, ...(loadingHistory !== undefined ? { loadingHistory } : {}) }),
+      publish: (value, loadingHistory) => write({ value, ...(loadingHistory !== undefined ? { loadingHistory } : {}) }),
       report: (error) => write({ error }),
       fail: (stopError) => write({ stopError }),
     };

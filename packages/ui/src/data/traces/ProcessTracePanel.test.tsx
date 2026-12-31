@@ -37,6 +37,13 @@ describe("ProcessTracePanel", () => {
     expect(row("102:101")).toBeNull();
   });
 
+  it("offers to include the children in the readings of a process that has some", () => {
+    const { rerender } = render(panel({ selectedKey: busy.key }));
+    expect(screen.getByRole("switch", { name: "Include children" })).not.toBeChecked();
+    rerender(panel({ selectedKey: "102:101" }));
+    expect(screen.queryByRole("switch", { name: "Include children" })).not.toBeInTheDocument();
+  });
+
   it("is read-only unless the host can collect and refresh", () => {
     render(panel({ selectedKey: busy.key, samples: processFacetSampleRows }));
     expect(screen.queryByRole("button", { name: "Refresh facets" })).not.toBeInTheDocument();
