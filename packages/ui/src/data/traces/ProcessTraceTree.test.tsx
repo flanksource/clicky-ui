@@ -211,6 +211,23 @@ describe("ProcessTraceTree", () => {
     });
   });
 
+  it("shows where alike commands differ only when asked to, keeping the full command as the title", () => {
+    const nodes = ["fmt", "io"].map((pkg, i) => ({ ...processNodeRows[0]!, key: pkg, pid: i + 1, isRoot: false, command: `/go/tool/compile -p ${pkg}` }));
+    const commands = () => [...document.querySelectorAll("[data-process-command]")].map((el) => el.textContent);
+    const { rerender } = render(<ProcessTraceTree nodes={nodes} onSelect={() => {}} />);
+    expect(commands()).toEqual(["/go/tool/compile -p fmt", "/go/tool/compile -p io"]);
+    rerender(<ProcessTraceTree nodes={nodes} distinguishCommands onSelect={() => {}} />);
+    expect(commands()).toEqual(["… fmt", "… io"]);
+    expect(processRow("fmt")).toHaveAttribute("title", "/go/tool/compile -p fmt");
+  });
+
+  it("shows a dash, not zero bytes, for memory that is not known", () => {
+    const { rssBytes: _rss, peakRssBytes: _peak, ...unread } = processNodeRows[2]!;
+    render(<ProcessTraceTree nodes={[{ ...unread, parentKey: "" }]} onSelect={() => {}} />);
+    expect(processRow(unread.key)).toHaveTextContent("peak —");
+    expect(processRow(unread.key)).not.toHaveTextContent("0 B");
+  });
+
   it("throws on a parent cycle rather than hiding the processes in it", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const a = { ...processNodeRows[0]!, key: "a", parentKey: "b", isRoot: false };

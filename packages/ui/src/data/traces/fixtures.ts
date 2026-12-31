@@ -242,6 +242,30 @@ export const processNodeRows: ProcessNodeRow[] = [
   },
 ];
 
+/** A `go build` and `count` compilers below it, all named alike: only their arguments tell them apart. */
+export function compileProcessRows(count: number): ProcessNodeRow[] {
+  const startedAt = "2026-10-01T09:00:00.000Z";
+  const base = { startedAt, lastSeenAt: "2026-10-01T09:00:30.000Z", cpuPercent: 0, rssBytes: 0, peakCpuPercent: 80, peakRssBytes: 90_000_000 };
+  const build: ProcessNodeRow = { ...base, key: "1:1", pid: 1, ppid: 0, name: "go", command: "go build ./...", status: "running", isRoot: true };
+  return [
+    build,
+    ...Array.from({ length: count }, (_, i): ProcessNodeRow => {
+      const dir = `$WORK/b${String(i + 2).padStart(3, "0")}`;
+      return {
+        ...base,
+        key: `${i + 2}:1`,
+        parentKey: build.key,
+        pid: i + 2,
+        ppid: 1,
+        name: "compile",
+        command: `/usr/local/go/pkg/tool/linux_amd64/compile -o ${dir}/_pkg_.a -trimpath ${dir}=> -p github.com/example/repo/pkg${i} -lang=go1.25`,
+        status: "exited",
+        exitedAt: "2026-10-01T09:00:09.000Z",
+      };
+    }),
+  ];
+}
+
 export const processSampleRows: ProcessSampleRow[] = Array.from({ length: 12 }, (_, tick) => ({
   sampledAt: new Date(Date.UTC(2026, 9, 1, 9, 0, 2 + tick)).toISOString(),
   tick: tick + 1,

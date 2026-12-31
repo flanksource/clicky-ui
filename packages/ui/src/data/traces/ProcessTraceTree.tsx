@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { UiDebug, UiLoader, UiServerProcess } from "../../icons";
-import { formatBytes, formatDuration } from "../../lib/format";
+import { Button } from "../../components/button";
+import { UiDebug, UiLoader, UiRefresh, UiServerProcess } from "../../icons";
+import { formatDuration } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { processLabel, processStateColor, processStateIcon } from "../diagnostics/utils";
 import { Icon } from "../Icon";
@@ -8,8 +9,10 @@ import { Tree } from "../Tree";
 import {
   buildProcessForest,
   cpuSeriesByKey,
+  distinctCommands,
   flattenForest,
   formatCpuPercent,
+  formatRss,
   processLifetimeMs,
   pruneExitedProcesses,
   type ProcessTreeNode,
@@ -52,18 +55,38 @@ export type ProcessTraceTreeProps = {
   error?: string;
   /** Show compact CPU/RAM bars alongside the row's command, status and sparkline. */
   showUsageBars?: boolean;
+  /**
+   * For trees with many processes of one executable: show each command from
+   * where it differs from the others (the full one stays in the title), and on
+   * its own line while the tree is narrow.
+   */
+  distinguishCommands?: boolean;
+  /** Older samples are still being read: a quiet note beside the process count. */
+  loadingHistory?: boolean;
+  /** Offers a Retry button with the error. */
+  onRetry?: () => void;
 };
 
 /** The tree is controlled by a host that owns the expand-all buttons, so the tree never changes it. */
 const hostOwnedExpandAll = () => {};
 
-function ProcessRow({ node, selected, series, showUsageBars, memoryPercent }: { node: ProcessTreeNode; selected: boolean; series: number[] | undefined; showUsageBars: boolean; memoryPercent: number | undefined }) {
+type ProcessRowProps = {
+  node: ProcessTreeNode;
+  selected: boolean;
+  series: number[] | undefined;
+  showUsageBars: boolean;
+  memoryPercent: number | undefined;
+  command: string;
+  wrapCommand: boolean;
+};
+
+function ProcessRow({ node, selected, series, showUsageBars, memoryPercent, command, wrapCommand }: ProcessRowProps) {
   const { row, exited } = node;
   return (
     <div
       data-process-key={row.key}
       {...(exited ? { "data-exited": "true" } : {})}
-      className={cn("flex min-w-0 flex-1 items-center gap-1.5", showUsageBars && "flex-wrap sm:flex-nowrap", exited && "opacity-60")}
+      className={cn("flex min-w-0 flex-1 items-center gap-1.5", showUsageBars && "flex-wrap sm:flex-nowrap", wrapCommand && "flex-wrap @3xl/process-tree:flex-nowrap", exited && "opacity-60")}
       title={row.command}
     >
       <Icon
@@ -74,8 +97,8 @@ function ProcessRow({ node, selected, series, showUsageBars, memoryPercent }: { 
         {processLabel({ pid: row.pid, name: row.name, command: row.command })}
       </span>
       <span className="shrink-0 text-xs text-muted-foreground">pid {row.pid}</span>
-      <span className={cn("min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground", showUsageBars && "order-last basis-full sm:order-none sm:basis-auto")} title={row.command} data-process-command="">
-        {row.command}
+      <span className={cn("min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground", showUsageBars && "order-last basis-full sm:order-none sm:basis-auto", wrapCommand && "order-last basis-full @3xl/process-tree:order-none @3xl/process-tree:basis-0")} title={row.command} data-process-command="">
+        {command}
       </span>
       {series ? <Sparkline values={series} label={`CPU % over ${series.length} samples`} /> : null}
       <span className={cn("inline-flex shrink-0 items-center gap-1 text-xs", processStateColor(row.status))}>
@@ -91,7 +114,7 @@ function ProcessRow({ node, selected, series, showUsageBars, memoryPercent }: { 
             {`peak ${formatCpuPercent(row.peakCpuPercent)}`}
           </span>
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground" title="Peak RSS">
-            {`peak ${formatBytes(row.peakRssBytes)}`}
+            {`peak ${formatRss(row.peakRssBytes)}`}
           </span>
         </>
       ) : (
@@ -99,8 +122,8 @@ function ProcessRow({ node, selected, series, showUsageBars, memoryPercent }: { 
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground" title={`Peak ${formatCpuPercent(row.peakCpuPercent)}`}>
             {formatCpuPercent(row.cpuPercent)}
           </span>
-          <span className="shrink-0 text-xs tabular-nums text-muted-foreground" title={`Peak ${formatBytes(row.peakRssBytes)}`}>
-            {formatBytes(row.rssBytes)}
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground" title={`Peak ${formatRss(row.peakRssBytes)}`}>
+            {formatRss(row.rssBytes)}
           </span>
         </>
       )}
@@ -130,8 +153,12 @@ export function ProcessTraceTree({
   loading = false,
   error,
   showUsageBars = false,
+  distinguishCommands = false,
+  loadingHistory = false,
+  onRetry,
 }: ProcessTraceTreeProps) {
   const full = useMemo(() => buildProcessForest(nodes), [nodes]);
+  const commands = useMemo(() => (distinguishCommands ? distinctCommands(nodes) : undefined), [nodes, distinguishCommands]);
   const roots = useMemo(() => (hideExited ? pruneExitedProcesses(full) : full), [full, hideExited]);
   const series = useMemo(() => cpuSeriesByKey(samples ?? []), [samples]);
   const latestSamples = useMemo(() => {
@@ -163,14 +190,19 @@ export function ProcessTraceTree({
   const hostOwnsExpandAll = expandAll !== undefined && onExpandAllChange === undefined;
 
   return (
-    <div className={cn("flex min-h-0 flex-col", className)}>
+    <div className={cn("flex min-h-0 flex-col", distinguishCommands && "@container/process-tree", className)}>
       {onHideExitedChange && (
         <div
           className="flex items-center justify-between gap-2 border-b border-border bg-background px-3 py-1.5 text-xs text-muted-foreground"
           data-process-toolbar=""
         >
-          <span>
+          <span className="min-w-0 truncate">
             {nodes.length} {nodes.length === 1 ? "process" : "processes"}
+            {loadingHistory && (
+              <span className="ml-2 opacity-70" role="status">
+                loading history…
+              </span>
+            )}
           </span>
           <label className="inline-flex cursor-pointer items-center gap-1.5">
             <input
@@ -183,8 +215,16 @@ export function ProcessTraceTree({
         </div>
       )}
       {error && (
-        <div className="whitespace-pre-wrap px-3 py-2 text-xs text-red-700 dark:text-red-400" role="alert">
-          {error}
+        <div className="flex items-start justify-between gap-2 px-3 py-2">
+          <div className="min-w-0 whitespace-pre-wrap text-xs text-red-700 dark:text-red-400" role="alert">
+            {error}
+          </div>
+          {onRetry && (
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+              <Icon icon={UiRefresh} className="mr-1" />
+              Retry
+            </Button>
+          )}
         </div>
       )}
       <Tree<ProcessTreeNode>
@@ -203,7 +243,15 @@ export function ProcessTraceTree({
         defaultOpen={(_node, depth) => depth < OPEN_DEPTH}
         onSelect={(node) => onSelect(node.row.key)}
         renderRow={({ node, selected: isSelected }) => (
-          <ProcessRow node={node} selected={isSelected} series={series.get(node.row.key)} showUsageBars={showUsageBars} memoryPercent={latestSamples.get(node.row.key)?.memoryPercent} />
+          <ProcessRow
+            node={node}
+            selected={isSelected}
+            series={series.get(node.row.key)}
+            showUsageBars={showUsageBars}
+            memoryPercent={latestSamples.get(node.row.key)?.memoryPercent}
+            command={commands?.get(node.row.key) ?? node.row.command}
+            wrapCommand={distinguishCommands}
+          />
         )}
         rowClass={(_node, isSelected) =>
           isSelected ? "bg-primary/10 border-l-2 border-primary" : "hover:bg-accent"

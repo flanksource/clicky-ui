@@ -46,6 +46,14 @@ describe("ProcessTraceDetail", () => {
       expect(process.getByText("6.5 s")).toBeInTheDocument();
     });
 
+    it("does not call a process still alive at the end of its trace running, or give it an exit time", () => {
+      render(<ProcessTraceDetail node={{ ...busyChild, status: "ended" }} samples={[]} />);
+      const process = section("Process");
+      expect(process.getByText("Not recorded")).toBeInTheDocument();
+      expect(process.queryByText("running")).not.toBeInTheDocument();
+      expect(process.getByText("28 s")).toBeInTheDocument();
+    });
+
     it("says the working directory is unavailable when the trace did not record it", () => {
       render(<ProcessTraceDetail node={plain} samples={[]} />);
       expect(section("Process").getByText("Unavailable")).toBeInTheDocument();

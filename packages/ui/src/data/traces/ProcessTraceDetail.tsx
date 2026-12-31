@@ -309,6 +309,8 @@ function Overview({
   ...stack
 }: OverviewProps) {
   const exited = isProcessExited(node);
+  // "ended": the trace finished while the process was alive, so no exit was seen.
+  const ended = node.status === "ended";
   const hasChildren = nodes.some((row) => row.parentKey === node.key);
   return (
     <div className="space-y-density-3">
@@ -326,11 +328,11 @@ function Overview({
           <InfoTile label="Started" value={formatProcessTimestamp(node.startedAt)} />
           <InfoTile
             label="Exited"
-            value={exited ? formatProcessTimestamp(node.exitedAt ?? node.lastSeenAt) : "running"}
+            value={exited ? formatProcessTimestamp(node.exitedAt ?? node.lastSeenAt) : ended ? "Not recorded" : "running"}
           />
           <InfoTile
             label="Lifetime"
-            value={`${formatDuration(processLifetimeMs(node))}${exited ? "" : " so far"}`}
+            value={`${formatDuration(processLifetimeMs(node))}${exited || ended ? "" : " so far"}`}
           />
         </div>
       </Section>

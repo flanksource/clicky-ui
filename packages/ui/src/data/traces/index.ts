@@ -15,6 +15,15 @@ export { parseCast } from "./cast";
 export { ProcessTraceTree, type ProcessTraceTreeProps } from "./ProcessTraceTree";
 export { ProcessTraceDetail, type ProcessTraceDetailProps } from "./ProcessTraceDetail";
 export { ProcessFacetTable, type ProcessFacetTableProps } from "./ProcessFacetTable";
+export { ProcessTracePanel, type ProcessTracePanelProps } from "./ProcessTracePanel";
+export { ProcessTraceDetailPane, type ProcessTraceDetailPaneProps } from "./ProcessTraceDetailPane";
+export { useProcessTrace, type ProcessTraceState, type UseProcessTraceOptions } from "./use-process-trace";
+export type {
+  ProcessTraceRefs,
+  ProcessTraceSessions,
+  ProcessTraceTransport,
+  TraceRef,
+} from "./process-trace-client";
 export { GoProfileView, ProfileTopTable, type GoProfileViewProps, type ProfileTopTableProps } from "./GoProfileView";
 export {
   aggregateProfile,
