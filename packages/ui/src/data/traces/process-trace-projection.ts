@@ -46,7 +46,7 @@ export const SAMPLE_HISTORY = 3600;
 /** A point of a capture: a sampling tick and when it was taken, in epoch milliseconds. */
 export type SampleMark = { tick: number; at: number };
 
-type Usage ={ samples: ProcessSampleRow[]; peakCpu: number | null; peakRss: number };
+type Usage = { samples: ProcessSampleRow[]; peakCpu: number | null; peakRss: number };
 
 function sampleRow(metric: ProcessMetric, pid: number): ProcessSampleRow {
   const connections = [metric.connectionsIn, metric.connectionsOut, metric.connectionsUnknown];
