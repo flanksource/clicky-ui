@@ -66,7 +66,7 @@ const reading = (signal: AbortSignal): RequestInit => ({ signal, cache: "no-stor
 function storeRoutes(transport: ProcessTraceTransport) {
   // A mount ending in "/" would double it, and "//path" names another host.
   const url = (path: string, query: URLSearchParams) =>
-    transport.buildUrl ? transport.buildUrl(path, query) : `${transport.mount.replace(/\/+$/, "")}/${path}${query.size ? `?${query}` : ""}`;
+    transport.buildUrl ? transport.buildUrl(path, query) : `${transport.mount.endsWith("/") ? transport.mount.slice(0, -1) : transport.mount}/${path}${query.size ? `?${query}` : ""}`;
   const fetched = (target: string, init: RequestInit) => (transport.fetch ?? globalThis.fetch)(target, init);
 
   return {
