@@ -104,7 +104,7 @@ export function ProcessTracePanel({
           {...(loadingHistory ? { loadingHistory } : {})}
         />
       }
-      right={<ProcessTraceDetailPane {...pane} node={nodes.find((node) => node.key === selectedKey) ?? null} />}
+      right={<ProcessTraceDetailPane {...pane} nodes={nodes} node={nodes.find((node) => node.key === selectedKey) ?? null} />}
     />
   );
 }

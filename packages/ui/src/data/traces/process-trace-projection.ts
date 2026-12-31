@@ -43,7 +43,10 @@ export type ProcessTraceRows = { nodes: ProcessNodeRow[]; samples: ProcessSample
  */
 export const SAMPLE_HISTORY = 3600;
 
-type Usage = { samples: ProcessSampleRow[]; peakCpu: number | null; peakRss: number };
+/** A point of a capture: a sampling tick and when it was taken, in epoch milliseconds. */
+export type SampleMark = { tick: number; at: number };
+
+type Usage ={ samples: ProcessSampleRow[]; peakCpu: number | null; peakRss: number };
 
 function sampleRow(metric: ProcessMetric, pid: number): ProcessSampleRow {
   const connections = [metric.connectionsIn, metric.connectionsOut, metric.connectionsUnknown];
@@ -113,10 +116,25 @@ export class ProcessProjection {
   private held = new Map<string, Map<string, FacetChange>>();
   private pending: FacetChange[] = [];
   private tick = 0;
+  private tickAt = 0;
 
-  /** The highest tick a sample has been added of; 0 before the first. */
-  get latestTick(): number {
-    return this.tick;
+  /** The highest tick a sample has been added of, and when it was taken; 0 before the first. */
+  get newest(): SampleMark {
+    return { tick: this.tick, at: this.tickAt };
+  }
+
+  /**
+   * Whether reading back from `oldest`, the oldest sample read, to `held` could
+   * change nothing: every process ran only up to `held` or only since `oldest`,
+   * or already holds a full history no older than it.
+   */
+  covers(oldest: ProcessMetric, held: SampleMark): boolean {
+    return [...this.identities.values()].every(({ key, firstObservedAt, exitedAt }) => {
+      if (exitedAt && Date.parse(exitedAt) <= held.at) return true;
+      if (Date.parse(firstObservedAt) > Date.parse(oldest.observedAt)) return true;
+      const samples = this.usage.get(key)?.samples ?? [];
+      return samples.length >= SAMPLE_HISTORY && samples[0]!.tick >= oldest.tick;
+    });
   }
 
   addIdentities(rows: ProcessIdentity[]) {
@@ -147,7 +165,10 @@ export class ProcessProjection {
       usage.peakRss = Math.max(usage.peakRss, metric.rssBytes);
       if (metric.cpuPercent !== null) usage.peakCpu = Math.max(usage.peakCpu ?? 0, metric.cpuPercent);
       insert(usage.samples, sampleRow(metric, identity.pid));
-      this.tick = Math.max(this.tick, metric.tick);
+      if (metric.tick > this.tick) {
+        this.tick = metric.tick;
+        this.tickAt = Date.parse(metric.observedAt);
+      }
     }
   }
 

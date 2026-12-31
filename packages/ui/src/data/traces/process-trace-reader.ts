@@ -1,11 +1,11 @@
 import type { ProcessTraceClient, ProcessTraceRefs, TraceRef } from "./process-trace-client";
 import {
   ProcessProjection,
-  SAMPLE_HISTORY,
   type FacetChange,
   type ProcessIdentity,
   type ProcessMetric,
   type ProcessTraceRows,
+  type SampleMark,
 } from "./process-trace-projection";
 
 // The most records one request asks for. A store route may refuse a large
@@ -152,12 +152,12 @@ export function processReader(client: ProcessTraceClient, refs: ProcessTraceRefs
 
 /** The samples a live stream skipped, read from the newest back to the ticks already held. */
 function skippedSamples(client: ProcessTraceClient, ref: TraceRef, { projection, samples, addMetrics }: ReturnType<typeof processStreams>) {
-  let gap: { floor: number; unread?: number } | undefined;
+  let gap: { since: SampleMark; unread?: number } | undefined;
   return {
     pending: () => !!gap,
-    /** Every tick after `floor` may be missing. */
-    mark(floor: number) {
-      gap = { floor: Math.min(floor, gap?.floor ?? floor) };
+    /** Every tick after `held` may be missing. An unread earlier gap keeps its start. */
+    mark(held: SampleMark) {
+      gap = { since: gap?.since ?? held };
     },
     async readPage(signal: AbortSignal) {
       const reading = gap!;
@@ -167,9 +167,10 @@ function skippedSamples(client: ProcessTraceClient, ref: TraceRef, { projection,
       await addMetrics(rows, signal);
       // A gap marked while this page was read starts again from the newest.
       if (gap !== reading) return;
-      const enough = Math.max(reading.floor, projection.latestTick - SAMPLE_HISTORY);
-      const reached = from <= samples.start || rows.some((row) => row.tick <= enough);
-      gap = reached ? undefined : { floor: reading.floor, unread: from };
+      const oldest = rows[0];
+      const reached =
+        from <= samples.start || (!!oldest && (oldest.tick <= reading.since.tick || projection.covers(oldest, reading.since)));
+      gap = reached ? undefined : { since: reading.since, unread: from };
     },
   };
 }
@@ -181,10 +182,11 @@ function liveReads({ projection, samples }: ReturnType<typeof processStreams>, h
   return {
     /** Takes a frame's samples before they are held: it holds only the latest ones. */
     noteFrame(metrics: ProcessMetric[]) {
-      const held = projection.latestTick;
+      const held = projection.newest;
       const first = metrics[0]?.tick;
-      if (first === undefined || first <= Math.max(held, 1)) return;
-      if (held) skipped.mark(held);
+      // Ticks are consecutive from 1: only a later one than the next left some out.
+      if (first === undefined || first <= held.tick + 1) return;
+      if (held.tick) skipped.mark(held);
       else startedLate = true;
     },
     /** Whether the stream's window has left some samples to be read from the store. */

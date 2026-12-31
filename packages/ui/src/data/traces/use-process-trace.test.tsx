@@ -758,6 +758,76 @@ describe("useProcessTrace", () => {
       expect(store.windows("metrics")).toEqual([[2500, 4500], [500, 2500]]);
     });
 
+    it("does not read the store for frames that each start at the next tick", async () => {
+      const store = traceStore();
+      const { result } = watch(store, { done: false, follow: "stream" });
+      for (const tick of [1, 2, 3, 4]) act(() => Source.instances[0]!.send(frame([tick])));
+      await pause();
+      expect(result.current.samples.map((sample) => sample.tick)).toEqual([1, 2, 3, 4]);
+      expect(store.fetch).not.toHaveBeenCalled();
+    });
+
+    const exited = (key: string, tick: number) => ({ ...identity(key, 11), exitedAt: at(tick) });
+
+    it("reads a skipped interval back to the last readings of a process that exited early in it", async () => {
+      const store = traceStore();
+      const gone = exited("quiet", 100);
+      store.append("tree", identity("worker"), gone);
+      for (let tick = 1; tick <= 8000; tick++) store.append("metrics", metric("worker", tick), ...(tick <= 100 ? [metric("quiet", tick)] : []));
+      const { result } = watch(store, { done: false, follow: "stream" });
+      const both = [identity("worker"), gone];
+      act(() => Source.instances[0]!.send({ identities: both, metrics: [metric("worker", 1), metric("quiet", 1)], facets: [] }));
+      act(() => Source.instances[0]!.send(frame([8000], both)));
+      await waitFor(() => expect(result.current.nodes.find((node) => node.key === "quiet")).toMatchObject({ rssBytes: 100, lastSeenAt: at(100) }));
+      await waitFor(() => expect(result.current.loadingHistory).toBe(false));
+    });
+
+    it("stops reading a skipped interval once nothing older could change any process's readings", async () => {
+      const store = traceStore();
+      const gone = exited("gone", 1);
+      store.append("tree", identity("worker"), gone);
+      store.append("metrics", metric("worker", 1), metric("gone", 1));
+      store.append("metrics", ...Array.from({ length: 7999 }, (_, i) => metric("worker", i + 2)));
+      const { result } = watch(store, { done: false, follow: "stream" });
+      const both = [identity("worker"), gone];
+      act(() => Source.instances[0]!.send({ identities: both, metrics: [metric("worker", 1), metric("gone", 1)], facets: [] }));
+      act(() => Source.instances[0]!.send(frame([8000], both)));
+      await waitFor(() => expect(result.current.samples).toHaveLength(3601));
+      await waitFor(() => expect(result.current.loadingHistory).toBe(false));
+      expect(store.windows("metrics")).toEqual([[6001, 8001], [4001, 6001]]);
+    });
+
+    it("keeps saying the connection is lost while history read behind the stream is shown", async () => {
+      const store = long();
+      const serve = store.fetch.getMockImplementation()!;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      store.fetch.mockImplementation(async (url, init) => {
+        await gate;
+        return serve(url, init);
+      });
+      const { result } = watch(store, { done: false, follow: "stream" });
+      act(() => Source.instances[0]!.send(frame([4499, 4500])));
+      fail(Source.instances[0]!, 0);
+      act(() => release());
+      await waitFor(() => expect(result.current.samples).toHaveLength(3600));
+      expect(result.current.error).toMatch(/Reconnecting/);
+      act(() => {
+        Source.instances[0]!.dispatchEvent(new Event("open"));
+      });
+      expect(result.current.error).toBeUndefined();
+    });
+
+    it.each([
+      ["/", "/processes"],
+      ["/recordings/1/", "/recordings/1/processes"],
+    ])("reaches a store mounted at %s by a path of this host", (mount, path) => {
+      watch(traceStore(), { done: false, follow: "stream", mount });
+      expect(Source.instances[0]!.url).toBe(`${path}?follow=1&view=detail&stream=tree`);
+    });
+
     it("follows a selected process's stacks from the seq it has read", async () => {
       const store = traceStore();
       store.append("stacks", { checkpointId: "c1", key: "worker" });

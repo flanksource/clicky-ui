@@ -14,6 +14,8 @@ import { message } from "./use-trace-read";
 export type ProcessTraceDetailPaneProps = {
   /** The selected process; null renders the empty selection state. */
   node: ProcessNodeRow | null;
+  /** Every process of the trace; with it a process with children offers to include them in its readings. */
+  nodes?: ProcessNodeRow[];
   /** `process_samples` records. */
   samples: ProcessSampleRow[];
   /** `stacks` records. */
@@ -101,7 +103,7 @@ function useProcessAction() {
  * host's sections below. `ProcessTracePanel` puts it beside the tree; a host
  * that shows the tree elsewhere uses it alone.
  */
-export function ProcessTraceDetailPane({ node, samples, stacks, onCollectStack, collecting, collectError, onRefreshFacets, refreshing, refreshError, renderLinks, ...extras }: ProcessTraceDetailPaneProps) {
+export function ProcessTraceDetailPane({ node, nodes, samples, stacks, onCollectStack, collecting, collectError, onRefreshFacets, refreshing, refreshError, renderLinks, ...extras }: ProcessTraceDetailPaneProps) {
   const refresh = useProcessAction();
   const collection = useProcessAction();
   const canRefresh = !!onRefreshFacets && armedFacets(samples).length > 0;
@@ -120,6 +122,7 @@ export function ProcessTraceDetailPane({ node, samples, stacks, onCollectStack, 
       <ProcessTraceDetail
         className="min-h-0 flex-1"
         node={node}
+        {...(nodes ? { nodes } : {})}
         samples={samples}
         {...(stacks ? { stacks } : {})}
         {...(links ? { links } : {})}
