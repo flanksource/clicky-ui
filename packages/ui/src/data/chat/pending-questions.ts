@@ -10,7 +10,6 @@ export function pendingQuestions(part: AnyToolPart, answerable: boolean): Sessio
   if (new Set(questions.map(({ id }) => id)).size !== questions.length) return [];
   return questions.map((question) => ({
     ...question,
-    text: question.context ? `${question.text} (${question.context})` : question.text,
     isOther: true,
   }));
 }
