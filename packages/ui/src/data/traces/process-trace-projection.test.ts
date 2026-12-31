@@ -87,6 +87,16 @@ describe("ProcessProjection", () => {
     expect(projection.snapshot().nodes).toEqual([expect.objectContaining({ status: "exited", exitedAt: at(9) })]);
   });
 
+  it("merges a row recorded again by its key, whatever changed in it", () => {
+    const projection = new ProcessProjection();
+    projection.addIdentities([identity("worker", { peakRssBytes: 10 }), identity("other")]);
+    projection.addIdentities([identity("worker", { peakRssBytes: 90 })]);
+    projection.addIdentities([identity("worker", { peakRssBytes: 90, exitedAt: at(9) })]);
+    const { nodes } = projection.snapshot();
+    expect(nodes.map((node) => node.key)).toEqual(["worker", "other"]);
+    expect(nodes[0]).toMatchObject({ status: "exited", peakRssBytes: 90 });
+  });
+
   it("derives peaks from every sample it was given", () => {
     const projection = new ProcessProjection();
     projection.addIdentities([identity("worker")]);

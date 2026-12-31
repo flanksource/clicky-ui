@@ -13,6 +13,8 @@ function traceStore() {
   const requests: { path: string; query: URLSearchParams; method: string; body?: string }[] = [];
   const failing = new Set<string>();
   const high = new Map<string, number>();
+  // The most records one export of a stream answers; more are refused as the recorder refuses them.
+  const capacity = new Map<string, number>();
   const append = (stream: string, ...rows: Record<string, unknown>[]) => {
     const stored = streams.get(stream) ?? [];
     for (const row of rows) {
@@ -49,6 +51,11 @@ function traceStore() {
     const to = Number(searchParams.get("toSeq") ?? 0) || Infinity;
     const stored = streams.get(stream) ?? [];
     const rows = stored.slice(upTo(stored, after), upTo(stored, to));
+    const most = capacity.get(stream) ?? Infinity;
+    if (rows.length > most) {
+      const fits = rows[most - 1]?.seq;
+      return Response.json({ code: "window_too_large", error: "the window's records exceed one answer", ...(fits ? { toSeq: fits } : {}) }, { status: 413 });
+    }
     return new Response(rows.map((stored) => JSON.stringify(stored.row)).join("\n"));
   });
   /** The seq windows read of stream, in order. */
@@ -56,7 +63,7 @@ function traceStore() {
     requests
       .filter((r) => r.path.endsWith("/export") && r.query.get("stream") === stream)
       .map((r) => [Number(r.query.get("afterSeq") ?? 0), Number(r.query.get("toSeq"))]);
-  return { append, replace, fetch, requests, failing, windows };
+  return { append, replace, fetch, requests, failing, windows, capacity };
 }
 
 const refs: ProcessTraceRefs = {
@@ -158,6 +165,67 @@ describe("useProcessTrace", () => {
     await waitFor(() => expect(result.current.nodes[0]?.status).toBe("running"));
     rerender({ mount: "/recordings/1", refs, done: true, follow: "poll", pollIntervalMs: 10, fetch: store.fetch });
     await waitFor(() => expect(result.current.nodes[0]?.status).toBe("ended"));
+  });
+
+  describe("refused windows", () => {
+    it("reads a window too large for one answer in the parts that fit, forwards and backwards, in order", async () => {
+      const store = traceStore();
+      store.append("tree", identity("early"), identity("late", 11));
+      store.append("metrics", metric("early", 1, 777));
+      store.append("metrics", ...Array.from({ length: 4500 }, (_, i) => metric("late", i + 2)));
+      store.capacity.set("metrics", 800);
+      store.capacity.set("tree", 1);
+      const { result } = watch(store);
+      await waitFor(() => expect(result.current.nodes[0]?.rssBytes).toBe(777));
+      expect(result.current.error).toBeUndefined();
+      const ticks = result.current.samples.filter((sample) => sample.key === "late").map((sample) => sample.tick);
+      expect(ticks).toEqual(Array.from({ length: 3600 }, (_, i) => i + 902));
+      expect(store.windows("tree")).toEqual([[0, 2], [0, 1], [1, 2]]);
+      expect(store.windows("metrics").slice(0, 6)).toEqual([
+        [2501, 4501], [2501, 3301],
+        [3301, 4501], [3301, 4101],
+        [4101, 4501],
+        [501, 2501],
+      ]);
+    });
+
+    it("says that a record alone does not fit, offers a retry, and asks no further", async () => {
+      const store = seeded();
+      store.capacity.set("metrics", 0);
+      const { result } = watch(store);
+      await waitFor(() => expect(result.current.error).toMatch(/metrics.*record after seq 0 alone does not fit one answer/));
+      expect(result.current.retry).toBeDefined();
+      const reads = store.requests.length;
+      await pause();
+      expect(store.requests).toHaveLength(reads);
+
+      store.capacity.delete("metrics");
+      act(() => result.current.retry!());
+      await waitFor(() => expect(result.current.nodes[0]?.rssBytes).toBe(100));
+    });
+
+    it("gives up on a server that refuses the part it said would fit", async () => {
+      const store = seeded();
+      store.append("metrics", ...Array.from({ length: 9 }, (_, i) => metric("worker", i + 2)));
+      const serve = store.fetch.getMockImplementation()!;
+      let refusals = 0;
+      store.fetch.mockImplementation(async (url, init) => {
+        const query = new URL(url, "http://store").searchParams;
+        if (!url.includes("/export") || query.get("stream") !== "metrics") return serve(url, init);
+        refusals++;
+        return Response.json({ code: "window_too_large", error: "still too large", toSeq: Number(query.get("toSeq")) - 1 }, { status: 413 });
+      });
+      const { result } = watch(store);
+      await waitFor(() => expect(result.current.error).toMatch(/413.*still too large/));
+      expect(refusals).toBe(2);
+    });
+
+    it("shows what a JSON refusal says, not its JSON", async () => {
+      const store = seeded();
+      store.fetch.mockImplementation(async () => Response.json({ code: "recording_not_found", error: "recording expired or missing" }, { status: 404 }));
+      const { result } = watch(store);
+      await waitFor(() => expect(result.current.error).toBe("read process_metrics stream failed (404): recording expired or missing"));
+    });
   });
 
   describe("history", () => {

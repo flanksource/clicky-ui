@@ -54,6 +54,13 @@ describe("ProcessTraceDetail", () => {
       expect(process.getByText("28 s")).toBeInTheDocument();
     });
 
+    it("says that a command was cut short only when its row says so", () => {
+      const { rerender } = render(<ProcessTraceDetail node={{ ...busyChild, truncated: ["environment.PATH"] }} samples={[]} />);
+      expect(section("Command").queryByText("Cut short by the recorder")).not.toBeInTheDocument();
+      rerender(<ProcessTraceDetail node={{ ...busyChild, truncated: ["command"] }} samples={[]} />);
+      expect(section("Command").getByText("Cut short by the recorder")).toBeInTheDocument();
+    });
+
     it("says the working directory is unavailable when the trace did not record it", () => {
       render(<ProcessTraceDetail node={plain} samples={[]} />);
       expect(section("Process").getByText("Unavailable")).toBeInTheDocument();
