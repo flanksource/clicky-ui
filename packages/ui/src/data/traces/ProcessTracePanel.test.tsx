@@ -106,6 +106,21 @@ describe("ProcessTracePanel", () => {
     expect(row(busy.key)).not.toBeNull();
   });
 
+  it("shows only the failure, in place of the tree and detail, when no process could be read", () => {
+    const retry = vi.fn();
+    const failed = { nodes: [], samples: [], error: "read process stream (403): permission denied" };
+    const { rerender } = render(panel(failed));
+    expect(screen.getByRole("alert")).toHaveTextContent("permission denied");
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tree")).not.toBeInTheDocument();
+    expect(screen.queryByText("0 processes")).not.toBeInTheDocument();
+    expect(screen.queryByText("Select a process to view its trace")).not.toBeInTheDocument();
+    rerender(panel({ ...failed, loading: true, retry }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
   it("offers a retry with a failure only when the host can retry", () => {
     const retry = vi.fn();
     const { rerender } = render(panel({ error: "export failed (500)" }));

@@ -108,6 +108,16 @@ export const FailedWithLastData: Story = {
   render: () => <Panel error="export process_metrics window failed (500): store is gone" retry={() => {}} />,
 };
 
+/** Nothing could be read, so there is no tree or detail to show beside the failure. */
+export const FailedToRead: Story = {
+  render: () => <Panel nodes={[]} samples={[]} error="read process stream (403): permission denied" retry={() => {}} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("alert")).toHaveTextContent("permission denied");
+    await expect(canvas.queryByRole("tree")).not.toBeInTheDocument();
+  },
+};
+
 export const LoadingHistory: Story = {
   render: () => <Panel loadingHistory />,
 };

@@ -67,6 +67,23 @@ export type ProcessTraceTreeProps = {
   onRetry?: () => void;
 };
 
+/** Why a trace could not be read, with the retry when there is one. */
+export function ProcessTraceFailure({ error, onRetry }: { error: string; onRetry?: (() => void) | undefined }) {
+  return (
+    <div className="flex items-start justify-between gap-2 px-3 py-2">
+      <div className="min-w-0 whitespace-pre-wrap text-xs text-red-700 dark:text-red-400" role="alert">
+        {error}
+      </div>
+      {onRetry && (
+        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+          <Icon icon={UiRefresh} className="mr-1" />
+          Retry
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /** The tree is controlled by a host that owns the expand-all buttons, so the tree never changes it. */
 const hostOwnedExpandAll = () => {};
 
@@ -216,19 +233,7 @@ export function ProcessTraceTree({
           </label>
         </div>
       )}
-      {error && (
-        <div className="flex items-start justify-between gap-2 px-3 py-2">
-          <div className="min-w-0 whitespace-pre-wrap text-xs text-red-700 dark:text-red-400" role="alert">
-            {error}
-          </div>
-          {onRetry && (
-            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-              <Icon icon={UiRefresh} className="mr-1" />
-              Retry
-            </Button>
-          )}
-        </div>
-      )}
+      {error && <ProcessTraceFailure error={error} onRetry={onRetry} />}
       <Tree<ProcessTreeNode>
         roots={roots}
         className="min-h-0 flex-1"
