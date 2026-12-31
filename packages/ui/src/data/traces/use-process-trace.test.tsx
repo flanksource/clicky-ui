@@ -167,6 +167,81 @@ describe("useProcessTrace", () => {
     await waitFor(() => expect(result.current.nodes[0]?.status).toBe("ended"));
   });
 
+  describe("a change of trace, session or transport", () => {
+    const other: ProcessTraceRefs = { tree: { kind: "process", stream: "tree-2" }, samples: { kind: "process_metrics", stream: "metrics-2" }, facets: { kind: "process_facets", stream: "facets-2" } };
+
+    /** A live trace whose checkpoint is held back until released, and a finished one to switch to. */
+    async function checkpointing(answer: () => Response) {
+      const store = seeded();
+      store.append("tree-2", identity("builder"));
+      store.append("metrics-2", metric("builder", 1));
+      const serve = store.fetch.getMockImplementation()!;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      store.fetch.mockImplementation(async (url, init) => {
+        if (init?.method !== "POST") return serve(url, init);
+        await gate;
+        return answer();
+      });
+      const view = watch(store, { done: false, sessions: { samples: "p-1" } });
+      await waitFor(() => expect(view.result.current.nodes).toHaveLength(1));
+      let posted: Promise<void> | undefined;
+      act(() => {
+        posted = view.result.current.onRefreshFacets!("worker");
+      });
+      expect(view.result.current.refreshing).toBe(true);
+      const next = { mount: "/recordings/2", refs: other, follow: "poll" as const, fetch: store.fetch, sessions: { samples: "p-2" } };
+      const switchAndRelease = async (done: boolean) => {
+        view.rerender({ ...next, done });
+        await waitFor(() => expect(view.result.current.nodes.map((node) => node.key)).toEqual(["builder"]));
+        const reads = store.requests.length;
+        await act(async () => {
+          release();
+          await posted;
+        });
+        await pause();
+        return reads;
+      };
+      return { ...view, store, switchAndRelease };
+    }
+
+    it("keeps the finished trace shown when a checkpoint of the one before it completes", async () => {
+      const { result, store, switchAndRelease } = await checkpointing(() => new Response(""));
+      const reads = await switchAndRelease(true);
+      expect(result.current.nodes.map((node) => node.key)).toEqual(["builder"]);
+      expect(store.requests.slice(reads).filter((r) => r.query.get("stream") === "metrics")).toEqual([]);
+    });
+
+    it("shows a checkpoint's progress and failure only for the trace and session that asked", async () => {
+      const { result, switchAndRelease } = await checkpointing(() => new Response("permission denied", { status: 403 }));
+      await switchAndRelease(false);
+      expect(result.current.refreshing).toBe(false);
+      expect(result.current.refreshError).toBeUndefined();
+    });
+
+    it("uses a fetch or URL builder that the host adds or takes away, without reading again", async () => {
+      const store = seeded();
+      const { result, rerender } = watch(store, { done: false });
+      await waitFor(() => expect(result.current.nodes).toHaveLength(1));
+
+      const buildUrl = vi.fn((path: string, query: URLSearchParams) => `/built/${path}?${query}`);
+      const options = { mount: "/recordings/1", refs, done: false, follow: "poll" as const, pollIntervalMs: 10 };
+      rerender({ ...options, fetch: store.fetch, buildUrl });
+      await waitFor(() => expect(store.requests.at(-1)?.path).toMatch(/^\/built\//));
+
+      vi.stubGlobal("fetch", store.fetch);
+      store.append("metrics", metric("worker", 2, 200));
+      rerender(options);
+      await waitFor(() => expect(result.current.nodes[0]?.rssBytes).toBe(200));
+      await waitFor(() => expect(store.requests.at(-1)?.path).toMatch(/^\/recordings\/1\//));
+      expect(result.current.error).toBeUndefined();
+      expect(store.windows("metrics")).toEqual([[0, 1], [1, 2]]);
+      vi.unstubAllGlobals();
+    });
+  });
+
   describe("refused windows", () => {
     it("reads a window too large for one answer in the parts that fit, forwards and backwards, in order", async () => {
       const store = traceStore();
@@ -598,6 +673,89 @@ describe("useProcessTrace", () => {
         source.dispatchEvent(new Event("open"));
       });
       expect(result.current.error).toBeUndefined();
+    });
+
+    const fail = (source: Source, readyState = 2) => {
+      source.readyState = readyState;
+      act(() => {
+        source.dispatchEvent(new Event("error"));
+      });
+    };
+
+    it("offers a retry for a stream that stopped, and none for one that is reconnecting", () => {
+      const store = traceStore();
+      const { result } = watch(store, { done: false, follow: "stream" });
+      act(() => Source.instances[0]!.send(frame([1])));
+      fail(Source.instances[0]!, 0);
+      expect(result.current.retry).toBeUndefined();
+      fail(Source.instances[0]!);
+      expect(result.current.error).toBe("Stream closed");
+      expect(result.current.nodes).toHaveLength(1);
+      act(() => result.current.retry!());
+      expect(Source.instances).toHaveLength(2);
+      expect(result.current.error).toBeUndefined();
+      act(() => Source.instances[1]!.send(frame([1, 2])));
+      expect(result.current.samples.map((sample) => sample.tick)).toEqual([1, 2]);
+    });
+
+    const stacked: ProcessTraceRefs = { ...refs, stacks: { kind: "stacks", stream: "stacks" } };
+
+    it("offers a retry when the first read of followed stacks fails", async () => {
+      const store = traceStore();
+      store.append("stacks", { checkpointId: "c1", key: "worker" });
+      store.failing.add("stacks");
+      const { result } = watch(store, { done: false, follow: "stream", refs: stacked, selectedKey: "worker" });
+      await waitFor(() => expect(result.current.retry).toBeDefined());
+      store.failing.delete("stacks");
+      act(() => result.current.retry!());
+      await waitFor(() => expect(result.current.stacks).toHaveLength(1));
+    });
+
+    it("offers a retry when the follow of the stacks stops", async () => {
+      const store = traceStore();
+      store.append("stacks", { checkpointId: "c1", key: "worker" });
+      const { result } = watch(store, { done: false, follow: "stream", refs: stacked, selectedKey: "worker" });
+      await waitFor(() => expect(Source.instances).toHaveLength(2));
+      fail(Source.instances[1]!);
+      expect(result.current.error).toBe("follow stacks: Stream closed");
+      expect(result.current.retry).toBeDefined();
+    });
+
+    it("reads bounded refs in seq windows instead of following the unbounded details", async () => {
+      const store = seeded();
+      store.append("metrics", metric("worker", 2, 200), metric("worker", 3, 300));
+      const { result } = watch(store, { done: false, follow: "stream", refs: { ...refs, samples: { ...refs.samples, afterSeq: 1, toSeq: 2 } } });
+      await waitFor(() => expect(result.current.nodes[0]?.rssBytes).toBe(200));
+      await pause();
+      expect(Source.instances).toHaveLength(0);
+      expect(store.windows("metrics")).toEqual([[1, 2]]);
+    });
+
+    const long = () => {
+      const store = traceStore();
+      store.append("tree", identity("worker"));
+      store.append("metrics", ...Array.from({ length: 4500 }, (_, i) => metric("worker", i + 1)));
+      return store;
+    };
+
+    it("reads the history behind a first frame that does not start with the capture", async () => {
+      const store = long();
+      const { result } = watch(store, { done: false, follow: "stream" });
+      act(() => Source.instances[0]!.send(frame([4499, 4500])));
+      await waitFor(() => expect(result.current.samples).toHaveLength(3600));
+      await waitFor(() => expect(result.current.loadingHistory).toBe(false));
+      expect(store.windows("metrics")).toEqual([[2500, 4500], [500, 2500]]);
+    });
+
+    it("reads what a stream skipped between two frames, back to what it already held", async () => {
+      const store = long();
+      const { result } = watch(store, { done: false, follow: "stream" });
+      act(() => Source.instances[0]!.send(frame(Array.from({ length: 1000 }, (_, i) => i + 1))));
+      expect(store.fetch).not.toHaveBeenCalled();
+      act(() => Source.instances[0]!.send(frame([4499, 4500])));
+      await waitFor(() => expect(result.current.samples.map((sample) => sample.tick)).toEqual(Array.from({ length: 3600 }, (_, i) => i + 901)));
+      await waitFor(() => expect(result.current.loadingHistory).toBe(false));
+      expect(store.windows("metrics")).toEqual([[2500, 4500], [500, 2500]]);
     });
 
     it("follows a selected process's stacks from the seq it has read", async () => {

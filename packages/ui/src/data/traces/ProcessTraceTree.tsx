@@ -82,11 +82,13 @@ type ProcessRowProps = {
 
 function ProcessRow({ node, selected, series, showUsageBars, memoryPercent, command, wrapCommand }: ProcessRowProps) {
   const { row, exited } = node;
+  // With `wrapCommand` the tree's own width lays the row out; the usage bars' viewport rules would override it.
+  const wrapOnViewport = showUsageBars && !wrapCommand;
   return (
     <div
       data-process-key={row.key}
       {...(exited ? { "data-exited": "true" } : {})}
-      className={cn("flex min-w-0 flex-1 items-center gap-1.5", showUsageBars && "flex-wrap sm:flex-nowrap", wrapCommand && "flex-wrap @3xl/process-tree:flex-nowrap", exited && "opacity-60")}
+      className={cn("flex min-w-0 flex-1 items-center gap-1.5", wrapOnViewport && "flex-wrap sm:flex-nowrap", wrapCommand && "flex-wrap @3xl/process-tree:flex-nowrap", exited && "opacity-60")}
       title={row.command}
     >
       <Icon
@@ -97,7 +99,7 @@ function ProcessRow({ node, selected, series, showUsageBars, memoryPercent, comm
         {processLabel({ pid: row.pid, name: row.name, command: row.command })}
       </span>
       <span className="shrink-0 text-xs text-muted-foreground">pid {row.pid}</span>
-      <span className={cn("min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground", showUsageBars && "order-last basis-full sm:order-none sm:basis-auto", wrapCommand && "order-last basis-full @3xl/process-tree:order-none @3xl/process-tree:basis-0")} title={row.command} data-process-command="">
+      <span className={cn("min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground", wrapOnViewport && "order-last basis-full sm:order-none sm:basis-auto",wrapCommand && "order-last basis-full @3xl/process-tree:order-none @3xl/process-tree:basis-0")} title={row.command} data-process-command="">
         {command}
       </span>
       {series ? <Sparkline values={series} label={`CPU % over ${series.length} samples`} /> : null}

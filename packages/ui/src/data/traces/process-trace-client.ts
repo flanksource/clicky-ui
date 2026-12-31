@@ -24,9 +24,9 @@ export type ProcessTraceSessions = {
 /** How a trace store is reached: the path it is mounted at, and the host's own fetch and URLs when it needs them. */
 export type ProcessTraceTransport = {
   mount: string;
-  fetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  fetch?: ((url: string, init?: RequestInit) => Promise<Response>) | undefined;
   /** Builds the URL of a store route, `path` being relative to the mount. Without it the route is below `mount`. */
-  buildUrl?: (path: string, query: URLSearchParams) => string;
+  buildUrl?: ((path: string, query: URLSearchParams) => string) | undefined;
 };
 
 export type ProcessTraceClient = ReturnType<typeof processTraceClient>;
@@ -59,11 +59,14 @@ const failure = (what: string, status: number, reason: string) => new Error(`${w
 
 const reading = (signal: AbortSignal): RequestInit => ({ signal, cache: "no-store" });
 
-/** A store's URLs and the requests to them, through the host's fetch when it has one. */
-function storeRoutes({ mount, fetch: send, buildUrl }: ProcessTraceTransport) {
+/**
+ * A store's URLs and the requests to them, through the host's fetch when it has
+ * one. The transport is read at each request, so a host may change it.
+ */
+function storeRoutes(transport: ProcessTraceTransport) {
   const url = (path: string, query: URLSearchParams) =>
-    buildUrl ? buildUrl(path, query) : `${mount}/${path}${query.size ? `?${query}` : ""}`;
-  const fetched = (target: string, init: RequestInit) => (send ?? globalThis.fetch)(target, init);
+    transport.buildUrl ? transport.buildUrl(path, query) : `${transport.mount}/${path}${query.size ? `?${query}` : ""}`;
+  const fetched = (target: string, init: RequestInit) => (transport.fetch ?? globalThis.fetch)(target, init);
 
   return {
     url,

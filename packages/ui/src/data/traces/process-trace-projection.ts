@@ -114,6 +114,11 @@ export class ProcessProjection {
   private pending: FacetChange[] = [];
   private tick = 0;
 
+  /** The highest tick a sample has been added of; 0 before the first. */
+  get latestTick(): number {
+    return this.tick;
+  }
+
   addIdentities(rows: ProcessIdentity[]) {
     for (const row of rows) this.identities.set(row.key, row);
   }
