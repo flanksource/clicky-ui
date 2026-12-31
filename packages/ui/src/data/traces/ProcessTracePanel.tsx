@@ -4,7 +4,7 @@ import { DetailEmptyState } from "../../layout/Section";
 import { SplitPane } from "../../layout/SplitPane";
 import { cn } from "../../lib/utils";
 import { ProcessTraceDetailPane, type ProcessTraceDetailPaneProps } from "./ProcessTraceDetailPane";
-import { ProcessTraceTree } from "./ProcessTraceTree";
+import { ProcessTraceFailure, ProcessTraceTree } from "./ProcessTraceTree";
 import type { ProcessNodeRow } from "./types";
 
 export type ProcessTracePanelProps = Omit<ProcessTraceDetailPaneProps, "node"> & {
@@ -12,7 +12,7 @@ export type ProcessTracePanelProps = Omit<ProcessTraceDetailPaneProps, "node"> &
   nodes: ProcessNodeRow[];
   /** No trace has arrived yet. */
   loading?: boolean;
-  /** A load failure, shown above whatever was last read. */
+  /** A load failure, shown above whatever was last read, or alone when no process was. */
   error?: string;
   /** Reads again what failed; offered with the error. */
   retry?: () => void;
@@ -70,6 +70,13 @@ export function ProcessTracePanel({
 
   if (unavailable) {
     return <DetailEmptyState className={className ?? ""} icon={UiServerProcess} label="No process details" description={unavailable} />;
+  }
+  if (error && nodes.length === 0) {
+    return (
+      <div className={cn("h-full min-h-0 overflow-auto", className)}>
+        <ProcessTraceFailure error={error} onRetry={retry} />
+      </div>
+    );
   }
   return (
     <SplitPane
