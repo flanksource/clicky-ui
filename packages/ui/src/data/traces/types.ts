@@ -132,6 +132,8 @@ export type ProcessNodeRow = {
   environment?: ProcessEnv;
   /** Why the environment could not be read. */
   environmentError?: string;
+  /** The fields the recorder cut short, by name, for example "command". */
+  truncated?: string[];
 };
 
 /** One way to take a stack dump of a process. */

@@ -316,7 +316,10 @@ function Overview({
     <div className="space-y-density-3">
       {links}
 
-      <Section title="Command">
+      <Section
+        title="Command"
+        actions={node.truncated?.includes("command") ? <span className="text-[11px] text-muted-foreground">Cut short by the recorder</span> : undefined}
+      >
         <pre className="whitespace-pre-wrap break-all rounded bg-blue-50 p-2 font-mono text-xs text-foreground dark:bg-blue-500/10">
           {node.command}
         </pre>
