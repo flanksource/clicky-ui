@@ -1,6 +1,7 @@
 import type { ProcessTraceClient, ProcessTraceRefs, TraceRef } from "./process-trace-client";
 import {
   ProcessProjection,
+  SAMPLE_HISTORY,
   type FacetChange,
   type ProcessIdentity,
   type ProcessMetric,
@@ -112,6 +113,7 @@ export function processReader(client: ProcessTraceClient, refs: ProcessTraceRefs
     caughtUp ||= history.started() && !history.remaining() && !facetsBehind();
   };
   const addFacets = (rows: FacetChange[]) => projection.addFacetChanges(rows);
+  const { noteFrame, needsBackfill, backfill } = liveReads(streams, history, skippedSamples(client, refs.samples, streams), inTurn);
 
   return {
     /** Reads what is new. The first read takes the tree and only the newest page of samples. */
@@ -135,9 +137,10 @@ export function processReader(client: ProcessTraceClient, refs: ProcessTraceRefs
       if (history.remaining()) await history.readPage(signal);
       settle();
     }),
-    ...liveReads(streams, history, inTurn),
+    needsBackfill, backfill,
     /** Takes one frame of the live details stream, which carries the held facets itself. */
     apply(details: ProcessDetails) {
+      noteFrame(details.metrics);
       projection.addIdentities(details.identities);
       projection.addMetrics(details.metrics);
       projection.replaceFacets(details.facets);
@@ -147,13 +150,48 @@ export function processReader(client: ProcessTraceClient, refs: ProcessTraceRefs
   };
 }
 
-/** The store reads behind a live stream, for the samples its frames have left behind. */
-function liveReads({ projection, samples }: ReturnType<typeof processStreams>, history: ReturnType<typeof sampleHistory>, inTurn: ReturnType<typeof turns>) {
+/** The samples a live stream skipped, read from the newest back to the ticks already held. */
+function skippedSamples(client: ProcessTraceClient, ref: TraceRef, { projection, samples, addMetrics }: ReturnType<typeof processStreams>) {
+  let gap: { floor: number; unread?: number } | undefined;
   return {
+    pending: () => !!gap,
+    /** Every tick after `floor` may be missing. */
+    mark(floor: number) {
+      gap = { floor: Math.min(floor, gap?.floor ?? floor) };
+    },
+    async readPage(signal: AbortSignal) {
+      const reading = gap!;
+      const to = reading.unread ?? (await samples.latest(signal));
+      const from = Math.max(samples.start, to - PAGE.samples);
+      const rows = await client.records<ProcessMetric>(ref, from, to, signal);
+      await addMetrics(rows, signal);
+      // A gap marked while this page was read starts again from the newest.
+      if (gap !== reading) return;
+      const enough = Math.max(reading.floor, projection.latestTick - SAMPLE_HISTORY);
+      const reached = from <= samples.start || rows.some((row) => row.tick <= enough);
+      gap = reached ? undefined : { floor: reading.floor, unread: from };
+    },
+  };
+}
+
+/** The store reads behind a live stream, for the samples its frames have left behind. */
+function liveReads({ projection, samples }: ReturnType<typeof processStreams>, history: ReturnType<typeof sampleHistory>, skipped: ReturnType<typeof skippedSamples>, inTurn: ReturnType<typeof turns>) {
+  // Set when the first frame began after the capture did.
+  let startedLate = false;
+  return {
+    /** Takes a frame's samples before they are held: it holds only the latest ones. */
+    noteFrame(metrics: ProcessMetric[]) {
+      const held = projection.latestTick;
+      const first = metrics[0]?.tick;
+      if (first === undefined || first <= Math.max(held, 1)) return;
+      if (held) skipped.mark(held);
+      else startedLate = true;
+    },
     /** Whether the stream's window has left some samples to be read from the store. */
-    needsBackfill: () => (history.started() ? history.remaining() : projection.missingSamples()),
+    needsBackfill: () => skipped.pending() || (history.started() ? history.remaining() : startedLate || projection.missingSamples()),
     /** One page of the samples behind a live stream, newest first. */
     backfill: (signal: AbortSignal) => inTurn(async () => {
+      if (skipped.pending()) return skipped.readPage(signal);
       if (!history.started()) history.startAt(await samples.latest(signal));
       if (history.remaining()) await history.readPage(signal);
     }),

@@ -13,7 +13,7 @@ import {
 import type { ProcessTraceRows } from "./process-trace-projection";
 import { processReader, recordReader, type ProcessDetails } from "./process-trace-reader";
 import type { GoProfileRecord, ProcessNodeRow, ProcessSampleRow, StackRecord } from "./types";
-import { historyDrain, message, useTraceRead, type Source } from "./use-trace-read";
+import { historyDrain, message, useTraceRead, type Sink, type Source } from "./use-trace-read";
 
 export type UseProcessTraceOptions = Omit<ProcessTraceTransport, "mount"> & {
   /** Where the capture's store is served; nothing is fetched without it and `refs`. */
@@ -69,25 +69,28 @@ const NO_PROFILES: GoProfileRecord[] = [];
 /** The process rows of a capture: paged reads, or the live details stream. */
 function processSource(client: ProcessTraceClient, refs: ProcessTraceRefs, key: string, open: EventSourceFactory): Source<ProcessTraceRows> {
   const reader = processReader(client, refs);
+  // The details stream knows no seq window: a bounded capture is polled instead.
+  const bounded = [refs.tree, refs.samples, refs.facets].some((ref) => ref.afterSeq || ref.toSeq);
+  const stream = (sink: Sink<ProcessTraceRows>) => {
+    // The stream holds only the latest samples: any it has left behind are
+    // read from the store. Its frames carry the facets.
+    const behind = historyDrain({ value: reader.rows, history: { pending: reader.needsBackfill, step: reader.backfill } }, sink);
+    return subscribeJSON<ProcessDetails>(open, client.detailUrl(refs.tree.stream), {
+      onOpen: () => sink.report(undefined),
+      onData: (details) => {
+        reader.apply(details);
+        behind.show();
+        void behind.run(Infinity);
+      },
+      onError: (error, terminal) => (terminal ? sink.fail : sink.report)(error.message),
+    });
+  };
   return {
     key,
     head: reader.head,
     value: reader.rows,
     history: { pending: reader.pending, step: reader.older },
-    stream: (sink) => {
-      // The stream holds only the latest samples: any it has left behind are
-      // read from the store. Its frames carry the facets.
-      const behind = historyDrain({ value: reader.rows, history: { pending: reader.needsBackfill, step: reader.backfill } }, sink);
-      return subscribeJSON<ProcessDetails>(open, client.detailUrl(refs.tree.stream), {
-        onOpen: () => sink.report(undefined),
-        onData: (details) => {
-          reader.apply(details);
-          behind.show();
-          void behind.run(Infinity);
-        },
-        onError: (error) => sink.report(error.message),
-      });
-    },
+    ...(bounded ? {} : { stream }),
   };
 }
 
@@ -113,9 +116,9 @@ function recordSource<T>(client: ProcessTraceClient, ref: TraceRef, key: string,
         close = subscribeJSON<T>(open, client.followUrl(reader.unread()), {
           onOpen: () => sink.report(undefined),
           onData: (row, id) => sink.publish(reader.append(rowSeq(row, id, ref.kind), row)),
-          onError: (error) => sink.report(`follow ${ref.kind}: ${error.message}`),
+          onError: (error, terminal) => (terminal ? sink.fail : sink.report)(`follow ${ref.kind}: ${error.message}`),
         });
-      }, (e: unknown) => sink.report(message(e)));
+      }, (e: unknown) => sink.fail(message(e)));
       return () => close?.();
     },
   };
@@ -123,25 +126,27 @@ function recordSource<T>(client: ProcessTraceClient, ref: TraceRef, key: string,
 
 /** Posts checkpoint params to a running session, then re-reads what it wrote. */
 function useCheckpoint(client: ProcessTraceClient | undefined, session: string | undefined, reread: () => Promise<void>) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [progress, setProgress] = useState<{ owner: object; busy: boolean; error?: string }>();
+  // Progress belongs to the trace and session that posted: another's is not shown.
+  const owner = useMemo(() => ({ client, session }), [client, session]);
   const post = useCallback(
     async (params: Record<string, string>) => {
       if (!client || !session) throw new Error("no live session to checkpoint");
-      setBusy(true);
-      setError(undefined);
+      const settle = (error?: string) =>
+        setProgress((current) => (current?.owner === owner ? { owner, busy: false, ...(error ? { error } : {}) } : current));
+      setProgress({ owner, busy: true });
       try {
         await client.checkpoint(session, params);
         await reread();
+        settle();
       } catch (e: unknown) {
-        setError(message(e));
-      } finally {
-        setBusy(false);
+        settle(message(e));
       }
     },
-    [client, session, reread],
+    [client, session, owner, reread],
   );
-  return { busy, error, post: client && session ? post : undefined };
+  const current = progress?.owner === owner ? progress : undefined;
+  return { busy: current?.busy ?? false, error: current?.error, post: client && session ? post : undefined };
 }
 
 type Reload = () => Promise<void>;
@@ -192,8 +197,12 @@ function useSources({ mount, refs, fetch, buildUrl }: UseProcessTraceOptions) {
     if (!mount || !refs) return undefined;
     const client = processTraceClient({
       mount,
-      ...(fetch ? { fetch: (url: string, init?: RequestInit) => transport.current.fetch!(url, init) } : {}),
-      ...(buildUrl ? { buildUrl: (path: string, query: URLSearchParams) => transport.current.buildUrl!(path, query) } : {}),
+      get fetch() {
+        return transport.current.fetch;
+      },
+      get buildUrl() {
+        return transport.current.buildUrl;
+      },
     });
     return {
       client,
@@ -204,7 +213,7 @@ function useSources({ mount, refs, fetch, buildUrl }: UseProcessTraceOptions) {
     // key stands for mount and refs, which a host may rebuild on every render.
   }, [key, open]);
   const goprofExportUrl = mount && refs?.goprof
-    ? processTraceClient({ mount, ...(buildUrl ? { buildUrl } : {}) }).exportUrl(refs.goprof, "pprof")
+    ? processTraceClient({ mount, buildUrl }).exportUrl(refs.goprof, "pprof")
     : undefined;
   return { sources, goprofExportUrl };
 }

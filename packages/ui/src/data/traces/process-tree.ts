@@ -123,11 +123,21 @@ function majorityPrefix(commands: string[][]): string[] {
   }
 }
 
+/** Drops the shortenings two different commands share: they would hide what the full ones show. */
+function dropCollisions(rows: ProcessNodeRow[], shortened: Map<string, string>) {
+  const commandsOf = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const label = shortened.get(row.key);
+    if (label) commandsOf.set(label, (commandsOf.get(label) ?? new Set()).add(row.command));
+  }
+  for (const [key, label] of shortened) if (commandsOf.get(label)!.size > 1) shortened.delete(key);
+}
+
 /**
  * For processes running the same executable, their command from the argument
  * where it differs from most of the others, so rows of one name can be told
- * apart however narrow. Keyed by process `key`; one with nothing to elide is
- * left out.
+ * apart however narrow. Keyed by process `key`; one with nothing to elide, or
+ * whose shortened command another would share, is left out.
  */
 export function distinctCommands(rows: ProcessNodeRow[]): Map<string, string> {
   const byExecutable = new Map<string, { key: string; args: string[] }[]>();
@@ -147,6 +157,7 @@ export function distinctCommands(rows: ProcessNodeRow[]): Map<string, string> {
       if (shared > 0 && shared < args.length) commands.set(key, `… ${args.slice(shared).join(" ")}`);
     }
   }
+  dropCollisions(rows, commands);
   return commands;
 }
 

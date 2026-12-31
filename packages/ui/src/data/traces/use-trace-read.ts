@@ -9,7 +9,7 @@ export type Sink<T> = {
   publish: (value: T, loadingHistory?: boolean) => void;
   /** Says why reading the new records failed, or that it no longer does. */
   report: (error: string | undefined) => void;
-  /** Says why reading the history failed; it stays until a retry. */
+  /** Says why something stopped that nothing restarts by itself; it stays until a retry. */
   fail: (error: string) => void;
 };
 
@@ -22,8 +22,8 @@ export type Source<T> = {
   head: (signal: AbortSignal) => Promise<void>;
   value: () => T;
   history?: History;
-  /** Follows a running capture over server-sent events. */
-  stream: (sink: Sink<T>) => () => void;
+  /** Follows a running capture over server-sent events; absent when it must be polled. */
+  stream?: (sink: Sink<T>) => () => void;
 };
 
 export type Cadence = { done: boolean; follow: "stream" | "poll"; intervalMs: number };
@@ -66,7 +66,7 @@ export function historyDrain<T>(source: Pick<Source<T>, "value" | "history">, si
 
 /** Reads source, then its history, and keeps reading what is new while the capture runs. */
 function followSource<T>(source: Source<T>, sink: Sink<T>, { done, follow, intervalMs }: Cadence): () => void {
-  if (!done && follow === "stream") return source.stream(sink);
+  if (!done && follow === "stream" && source.stream) return source.stream(sink);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const history = historyDrain(source, sink);
   // New records come before older ones whenever both are due.
@@ -87,7 +87,7 @@ function followSource<T>(source: Source<T>, sink: Sink<T>, { done, follow, inter
   return () => clearTimeout(timer);
 }
 
-type State<T> = { key: string; value?: T; loadingHistory?: boolean; error?: string | undefined; historyError?: string | undefined };
+type State<T> = { key: string; value?: T; loadingHistory?: boolean; error?: string | undefined; stopError?: string | undefined };
 
 /** The state of one source, with the sink that writes it while its signal holds. */
 function useTraceState<T>() {
@@ -103,7 +103,7 @@ function useTraceState<T>() {
       signal,
       publish: (value, loadingHistory) => write({ value, error: undefined, ...(loadingHistory !== undefined ? { loadingHistory } : {}) }),
       report: (error) => write({ error }),
-      fail: (historyError) => write({ historyError, loadingHistory: false }),
+      fail: (stopError) => write({ stopError }),
     };
   }, [change]);
   return { state, change, sinkFor };
@@ -114,14 +114,14 @@ export function useTraceRead<T>(source: Source<T> | undefined, { done, follow, i
   const { state, change, sinkFor } = useTraceState<T>();
   const [attempt, setAttempt] = useState(0);
 
-  // The running follow's signal, so a reload never publishes past it.
-  const followed = useRef<AbortSignal | undefined>(undefined);
+  // The running follow, so a reload of a source left behind never publishes.
+  const followed = useRef<{ source: Source<T>; signal: AbortSignal } | undefined>(undefined);
   useEffect(() => {
     if (!source) return;
     const abort = new AbortController();
-    followed.current = abort.signal;
-    // A new follow takes the history up again, so an earlier failure of it no longer holds.
-    change(source.key, { historyError: undefined });
+    followed.current = { source, signal: abort.signal };
+    // A new follow starts again what had stopped, so that failure no longer holds.
+    change(source.key, { stopError: undefined });
     const stop = followSource(source, sinkFor(source.key, abort.signal), { done, follow, intervalMs });
     return () => {
       abort.abort();
@@ -130,24 +130,24 @@ export function useTraceRead<T>(source: Source<T> | undefined, { done, follow, i
   }, [source, change, sinkFor, done, follow, intervalMs, attempt]);
 
   const reload = useCallback(async () => {
-    const signal = followed.current;
-    if (!source || !signal || signal.aborted) return;
-    const sink = sinkFor(source.key, signal);
-    await source.head(signal).then(() => sink.publish(source.value()), (e: unknown) => sink.report(message(e)));
+    const running = followed.current;
+    if (!source || running?.source !== source || running.signal.aborted) return;
+    const sink = sinkFor(source.key, running.signal);
+    await source.head(running.signal).then(() => sink.publish(source.value()), (e: unknown) => sink.report(message(e)));
   }, [source, sinkFor]);
 
   const retry = useCallback(() => {
-    if (source) change(source.key, { error: undefined, historyError: undefined });
+    if (source) change(source.key, { error: undefined, stopError: undefined });
     setAttempt((previous) => previous + 1);
   }, [source, change]);
 
   const current = source && state.key === source.key ? state : undefined;
-  // A running capture is read again anyway; a finished one, and history, are not.
-  const stuck = !!current?.historyError || (done && !!current?.error);
+  // A running capture's failed read is tried again anyway; a finished one's, and what stopped, are not.
+  const stuck = !!current?.stopError || (done && !!current?.error);
   return {
     value: current?.value,
     loadingHistory: current?.loadingHistory ?? false,
-    error: current?.error ?? current?.historyError,
+    error: current?.stopError ?? current?.error,
     retry: stuck ? retry : undefined,
     reload,
   };

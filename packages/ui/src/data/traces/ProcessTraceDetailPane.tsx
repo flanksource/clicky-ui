@@ -9,6 +9,7 @@ import { GoProfileView } from "./GoProfileView";
 import { armedFacets } from "./process-facets";
 import { ProcessTraceDetail } from "./ProcessTraceDetail";
 import type { GoProfileRecord, ProcessNodeRow, ProcessSampleRow, StackRecord } from "./types";
+import { message } from "./use-trace-read";
 
 export type ProcessTraceDetailPaneProps = {
   /** The selected process; null renders the empty selection state. */
@@ -77,31 +78,43 @@ function Extras({ node, goprof, goprofExportUrl, renderSections }: Pick<ProcessT
 }
 
 /**
+ * A host's action on one process, such as a refresh: which process it was last
+ * asked of, so its failure is shown for that one only, and why it was rejected.
+ */
+function useProcessAction() {
+  const [asked, setAsked] = useState<{ key: string; rejected?: string }>();
+  const run = (key: string, action: () => void | Promise<void>) => {
+    const attempt = { key };
+    setAsked(attempt);
+    void (async () => action())().catch((e: unknown) => {
+      setAsked((current) => (current === attempt ? { key, rejected: message(e) } : current));
+    });
+  };
+  const errorFor = (key: string | undefined, reported: string | undefined) =>
+    asked && asked.key === key ? (asked.rejected ?? reported) : undefined;
+  return { run, errorFor };
+}
+
+/**
  * One process of a trace with everything that can be done to it: its
  * `ProcessTraceDetail`, the facet refresh above it, and its Go profiles and the
  * host's sections below. `ProcessTracePanel` puts it beside the tree; a host
  * that shows the tree elsewhere uses it alone.
  */
 export function ProcessTraceDetailPane({ node, samples, stacks, onCollectStack, collecting, collectError, onRefreshFacets, refreshing, refreshError, renderLinks, ...extras }: ProcessTraceDetailPaneProps) {
-  // A failure belongs to the process it was asked of, not to whichever is selected since.
-  const [collectedKey, setCollectedKey] = useState<string | null>(null);
-  const [refreshedKey, setRefreshedKey] = useState<string | null>(null);
+  const refresh = useProcessAction();
+  const collection = useProcessAction();
   const canRefresh = !!onRefreshFacets && armedFacets(samples).length > 0;
-  const collect = onCollectStack && ((key: string, transport: string) => {
-    setCollectedKey(key);
-    return onCollectStack(key, transport);
-  });
+  const collect = onCollectStack && ((key: string, transport: string) => collection.run(key, () => onCollectStack(key, transport)));
+  const collectFailure = collection.errorFor(node?.key, collectError);
   const links = node && renderLinks?.(node);
   return (
     <div className="flex h-full min-h-0 flex-col">
       {node && canRefresh && (
         <RefreshBar
           refreshing={refreshing ?? false}
-          error={refreshedKey === node.key ? refreshError : undefined}
-          onRefresh={() => {
-            setRefreshedKey(node.key);
-            void onRefreshFacets(node.key);
-          }}
+          error={refresh.errorFor(node.key, refreshError)}
+          onRefresh={() => refresh.run(node.key, () => onRefreshFacets(node.key))}
         />
       )}
       <ProcessTraceDetail
@@ -112,7 +125,7 @@ export function ProcessTraceDetailPane({ node, samples, stacks, onCollectStack, 
         {...(links ? { links } : {})}
         {...(collect ? { onCollectStack: collect } : {})}
         collecting={collecting ?? false}
-        {...(collectError && collectedKey === node?.key ? { collectError } : {})}
+        {...(collectFailure ? { collectError: collectFailure } : {})}
       />
       {node && <Extras node={node} {...extras} />}
     </div>

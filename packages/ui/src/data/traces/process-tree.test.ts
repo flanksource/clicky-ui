@@ -43,6 +43,21 @@ describe("distinctCommands", () => {
     ]);
   });
 
+  it("leaves whole the commands that shortening would make look the same", () => {
+    const commands = distinctCommands([
+      run("1", "/bin/tool -a x"),
+      run("2", "/bin/tool -a y"),
+      run("3", "/bin/tool -a z"),
+      run("4", "/bin/tool x"),
+      run("5", "/opt/tool -a y"),
+      run("6", "/opt/tool -a w"),
+    ]);
+    expect([...commands]).toEqual([
+      ["3", "… z"],
+      ["6", "… w"],
+    ]);
+  });
+
   it("leaves a command alone when nothing tells it apart or it has no peers", () => {
     expect(distinctCommands([run("1", "sleep 600"), run("2", "sleep 600"), run("3", "go test ./...")]).size).toBe(0);
   });

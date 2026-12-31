@@ -228,6 +228,15 @@ describe("ProcessTraceTree", () => {
     expect(processRow(unread.key)).not.toHaveTextContent("0 B");
   });
 
+  it("lets the tree's width alone lay out a row with usage bars and distinguished commands", () => {
+    render(<ProcessTraceTree nodes={processNodeRows} showUsageBars distinguishCommands onSelect={() => {}} />);
+    const row = processRow("101:100");
+    for (const element of [row, row.querySelector("[data-process-command]")!]) {
+      expect(element.className).not.toMatch(/(^| )sm:/);
+      expect(element.className).toContain("@3xl/process-tree:");
+    }
+  });
+
   it("throws on a parent cycle rather than hiding the processes in it", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const a = { ...processNodeRows[0]!, key: "a", parentKey: "b", isRoot: false };
