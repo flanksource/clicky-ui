@@ -116,10 +116,12 @@ export type ProcessNodeRow = {
   lastSeenAt: string;
   /** CPU % over the last sampling window (per core); unknown until a full window has been observed. */
   cpuPercent?: number | null;
-  rssBytes: number;
+  /** Absent while no reading of it has been read. */
+  rssBytes?: number;
   /** Highest known `cpuPercent`; unknown until one is known. */
   peakCpuPercent?: number | null;
-  peakRssBytes: number;
+  /** Absent while no peak is known. */
+  peakRssBytes?: number;
   /**
    * The ways a stack of this process can be collected, as the `stacks` kind's
    * dumpers offer them for it. A destructive transport (sigquit) kills the

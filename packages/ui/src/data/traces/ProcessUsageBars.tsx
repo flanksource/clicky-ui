@@ -1,7 +1,7 @@
 import { UiChip, UiMemoryStick } from "../../icons";
 import { formatBytes } from "../../lib/format";
 import { ProgressBars, type ProgressBarsUnit } from "../ProgressBars";
-import { formatCpuPercent } from "./process-tree";
+import { formatCpuPercent, formatRss } from "./process-tree";
 import type { ProcessNodeRow } from "./types";
 
 const GiB = 1024 ** 3;
@@ -19,6 +19,6 @@ export function ProcessUsageBars({ row, memoryPercent }: { row: ProcessNodeRow; 
       hoverFooter={`Peak ${formatCpuPercent(row.peakCpuPercent)} · one bar per core`} />
     <ProgressBars variant="cell" orientation="vertical" showLabel={false} icon={UiMemoryStick} unit={RSS_UNIT}
       title={`RAM for pid ${row.pid}`} usage={row.rssBytes}
-      hoverFooter={`Peak ${formatBytes(row.peakRssBytes)}${memoryPercent === undefined ? "" : ` · ${memoryPercent.toFixed(1)}% of host RAM`} · one bar per GB`} />
+      hoverFooter={`Peak ${formatRss(row.peakRssBytes)}${memoryPercent === undefined ? "" : ` · ${memoryPercent.toFixed(1)}% of host RAM`} · one bar per GB`} />
   </div>;
 }

@@ -2,7 +2,7 @@ import { formatBytes } from "../../lib/format";
 import { MetricTile } from "../diagnostics/MetricTile";
 import { cpuTone } from "../diagnostics/metric-tone";
 import { diskSeries } from "./process-facets";
-import { formatCpuPercent, processSeries, subtreeSeries } from "./process-tree";
+import { formatCpuPercent, formatRss, processSeries, subtreeSeries } from "./process-tree";
 import { LabeledSparkline } from "./Sparkline";
 import type { ProcessNodeRow, ProcessSampleRow } from "./types";
 
@@ -36,10 +36,6 @@ function resourceReadings({ node, nodes, samples, includeChildren }: ProcessReso
     peakCpu: seriesPeak(series.cpu),
     peakRss: seriesPeak(series.rss),
   };
-}
-
-function formatRss(value: number | undefined): string {
-  return value === undefined ? "—" : formatBytes(value);
 }
 
 export function ProcessResourceMetrics(props: ProcessResourceMetricsProps) {

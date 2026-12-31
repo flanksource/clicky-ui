@@ -39,6 +39,7 @@ import { FilterPillDemo } from "./demos/FilterPillDemo";
 import { TimeRangeDemo } from "./demos/TimeRangeDemo";
 import { DataTableDemo } from "./demos/DataTableDemo";
 import { TraceLogsDemo } from "./demos/TraceLogsDemo";
+import { ProcessTraceDemo } from "./demos/ProcessTraceDemo";
 import { OtelTracesDemo } from "./demos/OtelTracesDemo";
 import { SortableHeaderDemo } from "./demos/SortableHeaderDemo";
 import { TabButtonDemo } from "./demos/TabButtonDemo";
@@ -373,6 +374,12 @@ export const DEMO_GROUPS: DemoGroup[] = [
         id: "trace-logs",
         label: "Trace logs",
         component: TraceLogsDemo,
+        icon: UiPulse,
+      },
+      {
+        id: "process-trace",
+        label: "Process trace",
+        component: ProcessTraceDemo,
         icon: UiPulse,
       },
       {

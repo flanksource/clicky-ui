@@ -1,3 +1,4 @@
+import { formatBytes } from "../../lib/format";
 import type { ProcessNodeRow, ProcessSampleRow } from "./types";
 
 export type ProcessTreeNode = {
@@ -80,6 +81,11 @@ export function flattenForest(roots: ProcessTreeNode[]): ProcessTreeNode[] {
   return flat;
 }
 
+/** A memory size for display, "—" while it is not known. */
+export function formatRss(bytes: number | undefined): string {
+  return bytes === undefined ? "—" : formatBytes(bytes);
+}
+
 /** A CPU % for display, "—" while it is still unknown. */
 export function formatCpuPercent(value: number | null | undefined): string {
   return value == null ? "—" : `${value.toFixed(1)}%`;
@@ -92,8 +98,56 @@ function knownCpu(samples: ProcessSampleRow[]): number[] {
 /** Each process's known CPU % over its samples, in tick order. */
 export function cpuSeriesByKey(samples: ProcessSampleRow[]): Map<string, number[]> {
   const byKey = new Map<string, ProcessSampleRow[]>();
-  for (const sample of samples) byKey.set(sample.key, [...(byKey.get(sample.key) ?? []), sample]);
+  for (const sample of samples) {
+    const list = byKey.get(sample.key);
+    if (list) list.push(sample);
+    else byKey.set(sample.key, [sample]);
+  }
   return new Map([...byKey].map(([key, list]) => [key, knownCpu(list.sort((a, b) => a.tick - b.tick))]));
+}
+
+/** The leading arguments most of `commands` share: at each position, the one more than half of them still agree on. */
+function majorityPrefix(commands: string[][]): string[] {
+  const prefix: string[] = [];
+  let matching = commands;
+  for (;;) {
+    const counts = new Map<string, number>();
+    for (const command of matching) {
+      const argument = command[prefix.length];
+      if (argument !== undefined) counts.set(argument, (counts.get(argument) ?? 0) + 1);
+    }
+    const common = [...counts].find(([, count]) => count * 2 > commands.length)?.[0];
+    if (common === undefined) return prefix;
+    matching = matching.filter((command) => command[prefix.length] === common);
+    prefix.push(common);
+  }
+}
+
+/**
+ * For processes running the same executable, their command from the argument
+ * where it differs from most of the others, so rows of one name can be told
+ * apart however narrow. Keyed by process `key`; one with nothing to elide is
+ * left out.
+ */
+export function distinctCommands(rows: ProcessNodeRow[]): Map<string, string> {
+  const byExecutable = new Map<string, { key: string; args: string[] }[]>();
+  for (const row of rows) {
+    const args = row.command.trim().split(/\s+/);
+    const alike = byExecutable.get(args[0]!);
+    if (alike) alike.push({ key: row.key, args });
+    else byExecutable.set(args[0]!, [{ key: row.key, args }]);
+  }
+  const commands = new Map<string, string>();
+  for (const alike of byExecutable.values()) {
+    if (alike.length < 2) continue;
+    const prefix = majorityPrefix(alike.map(({ args }) => args));
+    for (const { key, args } of alike) {
+      let shared = 0;
+      while (shared < prefix.length && args[shared] === prefix[shared]) shared++;
+      if (shared > 0 && shared < args.length) commands.set(key, `… ${args.slice(shared).join(" ")}`);
+    }
+  }
+  return commands;
 }
 
 /** One process's known CPU % and RSS bytes over its samples, in tick order. */

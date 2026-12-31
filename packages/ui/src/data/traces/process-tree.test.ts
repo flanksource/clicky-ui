@@ -3,6 +3,7 @@ import { processNodeRows, processSampleRows } from "./fixtures";
 import {
   buildProcessForest,
   cpuSeriesByKey,
+  distinctCommands,
   flattenForest,
   formatCpuPercent,
   formatProcessTimestamp,
@@ -21,6 +22,30 @@ const node = (key: string, parentKey?: string, startedAt = "2026-10-01T09:00:00.
   isRoot: false,
   startedAt,
   ...(parentKey ? { parentKey } : {}),
+});
+
+describe("distinctCommands", () => {
+  const run = (key: string, command: string): ProcessNodeRow => ({ ...node(key), command });
+  const tool = "/usr/local/go/pkg/tool/linux_amd64/compile";
+
+  it("starts each command where it differs from most of those of the same executable", () => {
+    const commands = distinctCommands([
+      run("1", `${tool} -o $WORK/b001/_pkg_.a -p fmt`),
+      run("2", `${tool} -o $WORK/b002/_pkg_.a -p io`),
+      run("3", `${tool} -o $WORK/b003/_pkg_.a -p os`),
+      run("4", `${tool} -V=full`),
+    ]);
+    expect([...commands]).toEqual([
+      ["1", "… $WORK/b001/_pkg_.a -p fmt"],
+      ["2", "… $WORK/b002/_pkg_.a -p io"],
+      ["3", "… $WORK/b003/_pkg_.a -p os"],
+      ["4", "… -V=full"],
+    ]);
+  });
+
+  it("leaves a command alone when nothing tells it apart or it has no peers", () => {
+    expect(distinctCommands([run("1", "sleep 600"), run("2", "sleep 600"), run("3", "go test ./...")]).size).toBe(0);
+  });
 });
 
 describe("buildProcessForest", () => {
