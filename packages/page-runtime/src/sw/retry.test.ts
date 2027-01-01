@@ -5,6 +5,7 @@ import { fetchJson } from "./resolver.ts";
 import { createRouter } from "./router.ts";
 import { memoryCaches } from "../link/testing-cache.ts";
 import { exampleLock } from "../link/testing-fixtures.ts";
+import type { WorkerActivity } from "../activity-schema.ts";
 import type { RuntimeProfile } from "../schema.ts";
 
 const origin = "https://runtime.example";
@@ -64,11 +65,12 @@ describe("a library file", () => {
     const lock = exampleLock();
     lock.integrity[path] = await digest(new TextEncoder().encode(code));
     const { fetcher, inits } = scripted(replies);
+    const records: WorkerActivity[] = [];
     const caches = memoryCaches();
     await (await caches.open("page-runtime-retry-pages")).put(`${origin}/__runtime/pages/page.tsx`, Response.json({ lock, files: { "page.tsx": "export default null;" } }));
-    const router = createRouter({ origin, version: "retry", profile, caches, plugins: BASE_PLUGINS, fetch: fetcher });
+    const router = createRouter({ origin, version: "retry", profile, caches, plugins: BASE_PLUGINS, fetch: fetcher, onActivity: ({ record }) => { records.push(record); } });
     const result = await settled(router.route(new Request(`${origin}/npm/${path}?page=page.tsx`)));
-    return { result, inits };
+    return { result, inits, records };
   }
 
   it.each<[string, Reply]>([["a network failure", offline], ["bytes cut short", () => new Response(code.slice(0, 5))], ["a server error", status(502)]])("is downloaded again after %s", async (_name, failure) => {
@@ -76,6 +78,14 @@ describe("a library file", () => {
     if (!("value" in result)) throw result.error;
     expect(result.value.headers.get("x-page-runtime-error")).toBeNull();
     expect(inits.map((init) => init?.cache)).toEqual([undefined, "reload"]);
+  });
+
+  const sized = (body: string): Reply => () => new Response(body, { headers: { "content-length": String(body.length) } });
+  it.each<[string, Reply[], number | null]>([
+    ["every attempt's bytes", [sized(code.slice(0, 5)), sized(code)], 5 + code.length],
+    ["an unknown size when one attempt has none", [() => new Response(code.slice(0, 5)), sized(code)], null],
+  ])("reports %s as transferred", async (_name, replies, transferredBytes) => {
+    expect((await serve(replies)).records).toMatchObject([{ kind: "npm", transferredBytes }]);
   });
 
   it("is still refused when its bytes never match the lock", async () => {

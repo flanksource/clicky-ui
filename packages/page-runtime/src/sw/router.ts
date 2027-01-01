@@ -200,7 +200,8 @@ export function createRouter(options: RouterOptions) {
         const fetching = performance.now();
         try {
           response = await fetcher(upstream, { ...init, mode: "cors", credentials: "omit", redirect: "error" });
-          activity.transferredBytes = response.headers.has("content-length") ? Number(response.headers.get("content-length")) : null;
+          const size = response.headers.get("content-length");
+          activity.transferredBytes = size === null || activity.transferredBytes === null ? null : activity.transferredBytes + Number(size);
           if (!response.ok) throw Object.assign(new RuntimeFailure({ phase: "fetch", file: path, message: `${conversion ? "converter" : "package origin"} returned HTTP ${response.status} for ${path}` }), { transient: transientStatus(response.status) });
           content = new Uint8Array(await response.clone().arrayBuffer()); activity.decodedBytes = content.byteLength;
         } finally { activity.fetchMs += performance.now() - fetching; }
