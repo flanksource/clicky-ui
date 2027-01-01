@@ -39,6 +39,9 @@ packages/ui/src/icons/
 # Playground feedback (local scratch notes)
 apps/playground/.playground/
 
+# Cloudflare's local state
+.wrangler/
+
 # Probe artefacts
 .playwright-mcp/
 
