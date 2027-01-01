@@ -90,6 +90,18 @@ export function allowsDependency(policy: RuntimePolicy, name: string): boolean {
   return policy.dependencies === "any" || (policy.allow ?? []).some((pattern) => new RegExp(`^${pattern.split("*").map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(name));
 }
 
+/** A shared library's newest allowed release, with the import map and barrel index it publishes. */
+async function fetchLibrary(options: { name: string; range: string; profile: RuntimeProfile; now: number; fetcher: typeof fetch }): Promise<{ version: string; manifest: PackageManifest; fragment: Fragment; barrels: BarrelIndex }> {
+  const { name, range, profile, now, fetcher } = options;
+  const metadata = await fetchJson<Metadata>(fetcher, `${profile.registry.replace(/\/$/, "")}/${encodeURIComponent(name)}`);
+  const version = chooseVersion({ name, range, times: metadata.time, ageDays: profile.minReleaseAgeDays, now });
+  const manifest = metadata.versions[version];
+  if (!manifest) throw new Error(`${name}: metadata missing ${version}`);
+  const runtime = `${profile.packageOrigin.replace(/\/$/, "")}/${name}@${version}/dist/runtime`;
+  const [fragment, index] = await Promise.all([fetchJson<Fragment>(fetcher, `${runtime}/importmap.json`), fetchJson<BarrelIndex>(fetcher, `${runtime}/barrels.json`)]);
+  return { version, manifest, fragment, barrels: guardedBarrels({ index, name, version, ...(manifest.sideEffects !== undefined ? { sideEffects: manifest.sideEffects } : {}) }) };
+}
+
 export async function resolvePage(options: ResolveOptions): Promise<PageLock> {
   const profile = validateProfile(options.profile);
   const links = [...(options.links ?? [])];
@@ -105,26 +117,20 @@ export async function resolvePage(options: ResolveOptions): Promise<PageLock> {
   const fetcher = options.fetch ?? fetch; const now = options.now ?? Date.now();
   const requests = { ...profile.managed, ...profile.dependencies, ...options.manifest.dependencies, ...options.manifest.pageRuntime?.pages?.[options.page] };
   if (profile.runtimeExports) Object.assign(requests, profile.managed);
-  const versions: Record<string, string> = {}; const manifests: PackageManifest[] = []; const fragments: Fragment[] = []; const indices: BarrelIndex[] = [];
   const required = ["@flanksource/clicky-ui", "@flanksource/facet"];
-  for (const name of [...required, ...Object.keys(profile.managed).filter(name => !required.includes(name)).sort()]) {
-    if (!requests[name]) throw new Error(`${options.page}: missing managed range for ${name}`);
-    const local = links.find(link => link.build.library === name);
-    if (local) {
-      versions[name] = local.build.version;
-      manifests.push({ name, version: local.build.version, ...local.build.package });
-      fragments.push(local.build.fragment); indices.push(local.build.barrels);
-      continue;
-    }
-    const metadata = await fetchJson<Metadata>(fetcher, `${profile.registry.replace(/\/$/, "")}/${encodeURIComponent(name)}`);
-    const chosen = chooseVersion({ name, range: requests[name], times: metadata.time, ageDays: profile.minReleaseAgeDays, now });
-    const manifest = metadata.versions[chosen];
-    if (!manifest) throw new Error(`${name}: metadata missing ${chosen}`);
-    versions[name] = chosen; manifests.push(manifest);
-    fragments.push(await fetchJson<Fragment>(fetcher, `${profile.packageOrigin.replace(/\/$/, "")}/${name}@${chosen}/dist/runtime/importmap.json`));
-    const index = await fetchJson<BarrelIndex>(fetcher, `${profile.packageOrigin.replace(/\/$/, "")}/${name}@${chosen}/dist/runtime/barrels.json`);
-    indices.push(guardedBarrels({ index, name, version: chosen, ...(manifest.sideEffects !== undefined ? { sideEffects: manifest.sideEffects } : {}) }));
-  }
+  const names = [...required, ...Object.keys(profile.managed).filter(name => !required.includes(name)).sort()];
+  const localBuilds = new Map(links.map(link => [link.build.library, link.build]));
+  const libraries = await Promise.all(names.map(async (name) => {
+    const range = requests[name];
+    if (!range) throw new Error(`${options.page}: missing managed range for ${name}`);
+    const local = localBuilds.get(name);
+    return local
+      ? { version: local.version, manifest: { name, version: local.version, ...local.package }, fragment: local.fragment, barrels: local.barrels }
+      : fetchLibrary({ name, range, profile, now, fetcher });
+  }));
+  const manifests: PackageManifest[] = libraries.map(library => library.manifest);
+  const fragments = libraries.map(library => library.fragment); const indices = libraries.map(library => library.barrels);
+  const versions: Record<string, string> = Object.fromEntries(libraries.map((library, index) => [names[index]!, library.version]));
   const composed = composeFragments({ fragments });
   for (const name of BASE_PACKAGES) {
     const mapped = composed.map.imports[name];
