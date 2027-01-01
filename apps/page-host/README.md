@@ -186,7 +186,9 @@ Deploy `apps/page-host/dist` to a static host. Deploy the runtime’s `dist/stat
 
 Two Workers serve static files only: the playground at `https://clicky-ui-playground.flanksource.workers.dev` and its page runtime at `https://clicky-ui-page-runtime.flanksource.workers.dev`. They are separate origins, and neither is under `flanksource.com`, so page code is never same-site with our other apps.
 
-Assemble both into `dist/`, then deploy the runtime before the playground that uses it. Deploying needs `wrangler login` with access to the Flanksource account.
+Merging to `main` deploys both, through [`page-host.yml`](../../.github/workflows/page-host.yml). No Cloudflare token is stored: the job signs in with the token GitHub makes for it, at the gateway whose policy is `cloudflare/gateway/policy.cedar` in `azure-production`. The policy names the workflow file, its `production` environment and the two Workers, so change it first when you rename any of them or add a Worker.
+
+To deploy from a laptop instead, assemble both into `dist/`, then deploy the runtime before the playground that uses it. This needs `wrangler login` with access to the Flanksource account.
 
 ```bash
 pnpm --filter page-host build:deploy
