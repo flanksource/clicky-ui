@@ -194,7 +194,7 @@ pnpm --filter page-host deploy:runtime
 pnpm --filter page-host deploy:playground
 ```
 
-Only the origins in the runtime's `profile.json` may show pages through it. The playground is always one; add other apps, such as a hosted gavel, in `PAGE_EMBEDDERS`, separated by spaces, when assembling. `PAGE_RUNTIME_ORIGIN` and `PAGE_HOST_ORIGIN` change the two addresses. The profile is public and holds no credentials.
+Only the origins in the runtime's `profile.json` may show pages through it. The playground is always one; add other apps, such as a hosted gavel, in `PAGE_EMBEDDERS`, separated by spaces, when assembling. `PAGE_RUNTIME_ORIGIN` and `PAGE_HOST_ORIGIN` tell the build which addresses the two sites will have; they don't move the Workers. To use another address, also add its route in `deploy/runtime.toml` or `deploy/playground.toml`, then assemble and deploy both sites: the runtime refuses a playground that is served from any origin but `PAGE_HOST_ORIGIN`. The profile is public and holds no credentials.
 
 ## Focused verification
 
