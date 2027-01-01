@@ -1,0 +1,9 @@
+# The playground: this app, built against the runtime in runtime.toml.
+name = "clicky-ui-playground"
+account_id = "2d7db74ec53f943455b604a395b3d4e5"
+compatibility_date = "2026-07-01"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "../dist/playground"

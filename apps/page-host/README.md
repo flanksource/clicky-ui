@@ -182,6 +182,22 @@ pnpm --filter page-host build
 
 Deploy `apps/page-host/dist` to a static host. Deploy the runtime’s `dist/static` to a separate origin, supply that deployment’s validated `profile.json`, and serve `bootstrap.html` for `/frame/*`. Build the host with `VITE_PAGE_RUNTIME_ORIGIN` set to that runtime origin. The local runtime server’s profile is a development example, not a deployment configuration.
 
+### Cloudflare
+
+Two Workers serve static files only: the playground at `https://clicky-ui-playground.flanksource.workers.dev` and its page runtime at `https://clicky-ui-page-runtime.flanksource.workers.dev`. They are separate origins, and neither is under `flanksource.com`, so page code is never same-site with our other apps.
+
+Merging to `main` deploys both, through [`page-host.yml`](../../.github/workflows/page-host.yml). No Cloudflare token is stored: the job signs in with the token GitHub makes for it, at the gateway whose policy is `cloudflare/gateway/policy.cedar` in `azure-production`. The policy names the workflow file and the two Workers, so change it first when you rename any of them or add a Worker.
+
+To deploy from a laptop instead, assemble both into `dist/`, then deploy the runtime before the playground that uses it. This needs `wrangler login` with access to the Flanksource account.
+
+```bash
+pnpm --filter page-host build:deploy
+pnpm --filter page-host deploy:runtime
+pnpm --filter page-host deploy:playground
+```
+
+Only the origins in the runtime's `profile.json` may show pages through it. The playground is always one; add other apps, such as a hosted gavel, in `PAGE_EMBEDDERS`, separated by spaces, when assembling. `PAGE_RUNTIME_ORIGIN` and `PAGE_HOST_ORIGIN` tell the build which addresses the two sites will have; they don't move the Workers. To use another address, also add its route in `deploy/runtime.toml` or `deploy/playground.toml`, then assemble and deploy both sites: the runtime refuses a playground that is served from any origin but `PAGE_HOST_ORIGIN`. The profile is public and holds no credentials.
+
 ## Focused verification
 
 ```bash

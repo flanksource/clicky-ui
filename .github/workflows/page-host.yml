@@ -1,0 +1,100 @@
+name: Page host
+
+# Puts the page playground and its page runtime live on Cloudflare after a merge to main that
+# changes them. "Run workflow" on main does it again.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/page-host/**
+      - packages/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/page-host.yml
+      - .github/scripts/with-cloudflare.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: page-host
+  cancel-in-progress: false
+
+env:
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+jobs:
+  # Has no access to Cloudflare.
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Enable pnpm
+        run: corepack enable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build library
+        run: pnpm --filter @flanksource/clicky-ui run build
+      - name: Assemble both sites
+        run: pnpm --filter page-host run build:deploy
+      - run: pnpm --filter @flanksource/page-runtime run test
+      - run: pnpm --filter page-host run test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: page-host
+          path: |
+            apps/page-host/dist/runtime
+            apps/page-host/dist/playground
+          if-no-files-found: error
+          retention-days: 7
+
+  # Runs none of this repository's packages, only Wrangler, on what build assembled. What it may do
+  # is in azure-production, cloudflare/gateway/policy.cedar, which names this file.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://clicky-ui-playground.flanksource.workers.dev
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: page-host
+          path: apps/page-host/dist
+      # Before the playground, which uses it. The gateway is tested with this version of Wrangler.
+      - name: Deploy the runtime
+        run: .github/scripts/with-cloudflare.sh npx --yes wrangler@4.112.0 deploy --config apps/page-host/deploy/runtime.toml --message "$GITHUB_SHA"
+      - name: Deploy the playground
+        run: .github/scripts/with-cloudflare.sh npx --yes wrangler@4.112.0 deploy --config apps/page-host/deploy/playground.toml --message "$GITHUB_SHA"
+      - name: Check that both are live
+        run: |
+          live() {
+            for _ in $(seq 12); do
+              if curl -fsS "$1" | cmp -s - "$2"; then echo "$1 is live"; return; fi
+              sleep 5
+            done
+            echo "::error::$1 does not serve this build"
+            return 1
+          }
+          live https://clicky-ui-page-runtime.flanksource.workers.dev/sw.js apps/page-host/dist/runtime/sw.js
+          live https://clicky-ui-playground.flanksource.workers.dev/ apps/page-host/dist/playground/index.html

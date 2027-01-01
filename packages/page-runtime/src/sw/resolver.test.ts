@@ -71,6 +71,21 @@ describe("resolvePage", () => {
     };
     return { calls, fetcher };
   }
+  it("looks shared libraries up together, and locks them in the same order whichever answers first", { timeout: 2000 }, async () => {
+    const { fetcher } = registryFixture();
+    const open = (fetch: typeof fetcher) => resolvePage({ page: "report.tsx", profile: PROFILE, manifest: { dependencies: {} }, now: Date.parse("2026-02-01"), fetch });
+    const expected = await open(fetcher);
+    let facetAnswered!: () => void;
+    const facet = new Promise<void>((done) => { facetAnswered = done; });
+    const facetFirst: typeof fetcher = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith(PROFILE.registry) && url.endsWith(encodeURIComponent(UI))) await facet;
+      const response = await fetcher(input, init);
+      if (url.startsWith(PROFILE.registry) && url.endsWith(encodeURIComponent(FACET))) facetAnswered();
+      return response;
+    };
+    expect(JSON.stringify(await open(facetFirst))).toBe(JSON.stringify(expected));
+  });
   it("uses a pinned export catalog for undeclared imports and ignores conflicting project ranges", async () => {
     const { fetcher, calls } = registryFixture();
     const target = "@acme/icons@1.0.0/mi.js";

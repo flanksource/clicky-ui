@@ -4,6 +4,8 @@ import type { LinkActivity } from "./link-activity.ts";
 export class RuntimeFailure extends Error {
   readonly detail: RuntimeError;
   activity?: LinkActivity;
+  /** The same request may succeed a moment later; see retry.ts. */
+  transient = false;
   constructor(options: RuntimeError) { super(options.message); this.name = "RuntimeFailure"; this.detail = options; }
 }
 

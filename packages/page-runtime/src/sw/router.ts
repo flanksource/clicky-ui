@@ -10,6 +10,7 @@ import { keys, permitsNetwork, record, validateProfile } from "./profile.ts";
 import { resolvePage } from "./resolver.ts";
 import { stylesheetModule } from "./module-transform.ts";
 import { digest, verifyIntegrity } from "./integrity.ts";
+import { transientStatus, withRetries } from "./retry.ts";
 import { createLinkRoutes } from "./link-route.ts";
 import { RUNTIME_MODULES, runtimeModuleSource } from "./runtime-module.ts";
 import type { WorkerActivity } from "../activity-schema.ts";
@@ -194,19 +195,27 @@ export function createRouter(options: RouterOptions) {
     activity.origin = upstream;
     let bytes: Uint8Array<ArrayBuffer>;
     if (!original) {
-      const fetching = performance.now();
-      try {
-        original = await fetcher(activity.origin, { mode: "cors", credentials: "omit", redirect: "error" });
-        activity.transferredBytes = original.headers.has("content-length") ? Number(original.headers.get("content-length")) : null;
-        if (!original.ok) throw new RuntimeFailure({ phase: "fetch", file: path, message: `${conversion ? "converter" : "package origin"} returned HTTP ${original.status} for ${path}` });
-        bytes = new Uint8Array(await original.clone().arrayBuffer()); activity.decodedBytes = bytes.byteLength;
-      } finally { activity.fetchMs = performance.now() - fetching; }
-      const checking = performance.now();
-      try { await verifyIntegrity(bytes, expected, path); }
-      catch (error) {
-        if (!conversion || !(error instanceof RuntimeFailure)) throw error;
-        throw new RuntimeFailure({ phase: "fetch", file: path, message: `${conversion.root}: integrity mismatch for ${path}; re-resolve the page's lock, or pin the converter to a fixed self-hosted esm.sh image` });
-      } finally { activity.integrityMs = performance.now() - checking; }
+      const downloaded = await withRetries(async (init) => {
+        let response: Response; let content: Uint8Array<ArrayBuffer>;
+        const fetching = performance.now();
+        try {
+          response = await fetcher(upstream, { ...init, mode: "cors", credentials: "omit", redirect: "error" });
+          const size = response.headers.get("content-length");
+          activity.transferredBytes = size === null || activity.transferredBytes === null ? null : activity.transferredBytes + Number(size);
+          if (!response.ok) throw Object.assign(new RuntimeFailure({ phase: "fetch", file: path, message: `${conversion ? "converter" : "package origin"} returned HTTP ${response.status} for ${path}` }), { transient: transientStatus(response.status) });
+          content = new Uint8Array(await response.clone().arrayBuffer()); activity.decodedBytes = content.byteLength;
+        } finally { activity.fetchMs += performance.now() - fetching; }
+        const checking = performance.now();
+        try { await verifyIntegrity(content, expected, path); }
+        catch (error) {
+          if (!(error instanceof RuntimeFailure)) throw error;
+          // A published file never changes, so a mismatch is a damaged download. A converter's output can change for good.
+          if (!conversion) throw Object.assign(error, { transient: true });
+          throw new RuntimeFailure({ phase: "fetch", file: path, message: `${conversion.root}: integrity mismatch for ${path}; re-resolve the page's lock, or pin the converter to a fixed self-hosted esm.sh image` });
+        } finally { activity.integrityMs += performance.now() - checking; }
+        return { response, content };
+      });
+      original = downloaded.response; bytes = downloaded.content;
       await (await packages).put(cacheKey, original.clone());
     } else bytes = new Uint8Array(await original.arrayBuffer());
     activity.decodedBytes = bytes.byteLength;

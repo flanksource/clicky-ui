@@ -89,6 +89,8 @@ Serve `dist/static/` over HTTPS on an origin separate from the host (localhost i
 - `/sw.js`, `/boot.js`, `/page-agent.js`, `/export-compiler.js`, `/devtools-hook.js` and `/profile.json` from the origin root.
 - Keep `/frame/` reserved for runtime documents — it is the worker's scope.
 
+The worker tries each library download up to three times, so a dropped connection or a cut-off response doesn't fail the page. Refused requests, such as a 404, are not repeated.
+
 ### 2. Configure `profile.json`
 
 The profile is required and validated on worker start; a change requires a worker upgrade/reload.
