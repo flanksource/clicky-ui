@@ -57,7 +57,7 @@ jobs:
           retention-days: 7
 
   # Runs none of this repository's packages, only Wrangler, on what build assembled. What it may do
-  # is in azure-production, cloudflare/gateway/policy.cedar, which names this file and environment.
+  # is in azure-production, cloudflare/gateway/policy.cedar, which names this file.
   deploy:
     needs: build
     runs-on: ubuntu-latest
