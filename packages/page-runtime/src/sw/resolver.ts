@@ -4,6 +4,7 @@ import { chooseVersion, satisfiesVersion } from "./versions.ts";
 import { validateProfile } from "./profile.ts";
 import { guardedBarrels } from "./barrels.ts";
 import { digest } from "./integrity.ts";
+import { transientStatus, withRetries } from "./retry.ts";
 import { CONVERTED_ENTRY, crawlConvertedPackage } from "./converted.ts";
 import type { LibraryLink } from "../link/types.ts";
 import { assertLinksAllowed, validateLink } from "../link/validation.ts";
@@ -15,10 +16,12 @@ type Metadata = { versions: Record<string, PackageManifest>; time: Record<string
 export type ResolveOptions = { page: string; profile: RuntimeProfile; manifest: FolderManifest; lock?: PageLock; fetch?: typeof fetch; now?: number; links?: readonly LibraryLink[]; developerOverrides?: boolean; runtimeExportsUrl?: string };
 class CommonJsOnlyError extends Error {}
 
-export async function fetchJson<T>(fetcher: typeof fetch, url: string): Promise<T> {
-  const response = await fetcher(url, { credentials: "omit", mode: "cors" });
-  if (!response.ok) throw new Error(`fetch ${url}: HTTP ${response.status}`);
-  return response.json() as Promise<T>;
+export function fetchJson<T>(fetcher: typeof fetch, url: string): Promise<T> {
+  return withRetries(async (init) => {
+    const response = await fetcher(url, { ...init, credentials: "omit", mode: "cors" });
+    if (!response.ok) throw Object.assign(new Error(`fetch ${url}: HTTP ${response.status}`), { transient: transientStatus(response.status) });
+    return await response.json() as T;
+  });
 }
 
 export function checkPeers(options: { manifest: PackageManifest; versions: Record<string, string>; declaration: string }): void {
