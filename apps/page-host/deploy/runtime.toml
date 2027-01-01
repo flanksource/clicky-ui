@@ -1,0 +1,12 @@
+# The page runtime: static files on an origin of their own, so page code never
+# shares an origin with an app that shows it. See README.md, Deploying.
+name = "clicky-ui-page-runtime"
+account_id = "2d7db74ec53f943455b604a395b3d4e5"
+compatibility_date = "2026-07-01"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "../dist/runtime"
+# Serves each file under its own name: a redirect would break the frame document.
+html_handling = "none"

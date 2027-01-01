@@ -6,6 +6,9 @@
     "dev": "pnpm --filter @flanksource/clicky-ui build:icons && vite dev --port 5810",
     "dev:runtime": "node dev/runtime-server.mjs",
     "build": "pnpm --filter @flanksource/clicky-ui build:icons && tsrs -b --noEmit && vite build",
+    "build:deploy": "pnpm --filter @flanksource/clicky-ui build:icons && pnpm --filter @flanksource/page-runtime build && node deploy/build.mjs",
+    "deploy:runtime": "wrangler deploy --config deploy/runtime.toml",
+    "deploy:playground": "wrangler deploy --config deploy/playground.toml",
     "preview": "vite preview",
     "lint": "oxlint src vite.config.ts --deny-warnings",
     "test": "vitest run"
